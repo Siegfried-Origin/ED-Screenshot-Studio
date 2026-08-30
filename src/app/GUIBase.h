@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include <array>
+#include <filesystem>
 
 
 class GUIBase
@@ -37,11 +38,13 @@ public:
         VkImageLayout targetLayout
     ) = 0;
 
+    virtual void eventFileDropped(const std::filesystem::path& filepath) = 0;
+
 protected:
     GPU::Device* device() const { return _pDevice; }
     GPU::PipelineCache* pipelineCache() const { return _pPipelineCache; }
     std::string& gpuName() { return _gpuName; }
-    bool boderlessWindow() const { return _borderlessWindow; }
+    bool borderlessWindow() const { return _borderlessWindow; }
 
 private:
     void createSDL();

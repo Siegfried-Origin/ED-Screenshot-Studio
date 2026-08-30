@@ -76,6 +76,10 @@ GUI::GUI()
 
 GUI::~GUI()
 {
+    if (_image) {
+        delete _image;
+        _image = nullptr;
+    }
 }
 
 
@@ -126,11 +130,31 @@ void GUI::render(
 }
 
 
+void GUI::eventFileDropped(const std::filesystem::path& filepath)
+{
+    std::string ext = filepath.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+
+    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp") {
+        if (_image) {
+            delete _image;
+            _image = nullptr;
+        }
+        try {
+            //_image = new GPU::Image(device());
+        }
+        catch (const std::exception& e) {
+            //std::cerr << "Failed to load image: " << e.what() << std::endl;
+        }
+    }
+}
+
+
 void GUI::beginMainWindow()
 {
     ImGuiViewport* pViewport = ImGui::GetMainViewport();
 
-    if (boderlessWindow()) {
+    if (borderlessWindow()) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));

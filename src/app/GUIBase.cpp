@@ -51,6 +51,7 @@ void GUIBase::run()
                     _quit = true;
                     break;
                 case SDL_EVENT_DROP_FILE:
+                    eventFileDropped(event.drop.data);
                     break;
                 case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
                     {
@@ -457,7 +458,7 @@ void GUIBase::resizeImGui()
         _pDevice->queueFamilyIdx(Queue::Graphics),      // QueueFamily
         _pDevice->queue(Queue::Graphics),               // Queue
         VK_NULL_HANDLE,                                 // DescriptorPool
-        10,                                             // DescriptorPoolSize
+        1024,                                           // DescriptorPoolSize
         _pSwapchain->minImages(),                       // MinImageCount
         _pSwapchain->nSwapchainImages(),                // ImageCount
         _pPipelineCache->pipelineCache(),               // PipelineCache
