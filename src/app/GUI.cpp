@@ -6,6 +6,8 @@
 #include <fonts/eurostile.h>
 #include <fonts/eurocaps.h>
 
+#include <io/Image.h>
+
 #include <vkutils/util.h>
 
 #include <imgui.h>
@@ -14,6 +16,7 @@
 
 #include <sstream>
 #include <stdexcept>
+
 
 
 GUI::GUI()

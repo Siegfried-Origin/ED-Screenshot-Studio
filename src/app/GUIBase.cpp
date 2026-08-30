@@ -53,6 +53,15 @@ void GUIBase::run()
                 case SDL_EVENT_DROP_FILE:
                     break;
                 case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+                    {
+                        const float currentScale = SDL_GetWindowDisplayScale(_window);
+
+                        ImGuiStyle& style = ImGui::GetStyle();
+                        style.FontScaleDpi = currentScale;
+                        style.ScaleAllSizes(currentScale / _displayScale);
+
+                        _displayScale = currentScale;
+                    }
                     break;
                 case SDL_EVENT_WINDOW_RESIZED:
                     _requestResize = true;
