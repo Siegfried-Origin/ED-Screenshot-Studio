@@ -62,7 +62,7 @@ void GUIBase::run()
             ImGui_ImplSDL3_ProcessEvent(&event);
         }
 
-        VK_THROW_IF_FAILED(vkWaitForFences(device()->device(), 1, &_fence, VK_TRUE, UINT64_MAX));
+        VK_THROW_IF_FAILED(vkWaitForFences(device()->device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
 
         // Acquire an image
         uint32_t iSwapchainImage = 0;
@@ -84,24 +84,26 @@ void GUIBase::run()
             continue;
         }
 
-        VK_THROW_IF_FAILED(vkResetFences(device()->device(), 1, &_fence));
+        VK_THROW_IF_FAILED(vkResetFences(_pDevice->device(), 1, &_fences[Queue::Graphics]));
+
+        //if (_minimized) {
+        //    SDL_Delay(100);
+        //    continue;
+        //}
 
         const VkCommandBufferBeginInfo commandBufferBeginInfo = {
             VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,   // sType, pNext
             0, nullptr                                              // flags, pInheritanceInfo
         };
 
-        VK_THROW_IF_FAILED(vkBeginCommandBuffer(_commandBuffer, &commandBufferBeginInfo));
-
-        //if (!_mainWindow->minimized()) {
-        //    _mainWindow->beginFrame();
+        VK_THROW_IF_FAILED(vkBeginCommandBuffer(_commandBuffers[Queue::Graphics], &commandBufferBeginInfo));
 
         ImGui_ImplVulkan_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
 
         render(
-            _commandBuffer,
+            _commandBuffers[Queue::Graphics],
             _pSwapchain->image(iSwapchainImage),
             _pSwapchain->imageView(iSwapchainImage),
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
@@ -111,7 +113,7 @@ void GUIBase::run()
         //ImGui::UpdatePlatformWindows();
         //ImGui::RenderPlatformWindowsDefault();
 
-        cmdRenderImGui(_commandBuffer, _pSwapchain->imageView(iSwapchainImage));
+        cmdRenderImGui(_commandBuffers[Queue::Graphics], _pSwapchain->imageView(iSwapchainImage));
 
         // ------------------------------------------------------------------------
         // Barriers to final layout
@@ -136,7 +138,7 @@ void GUIBase::run()
         };
 
         vkCmdPipelineBarrier(
-            _commandBuffer,                                 // commandBuffer
+            _commandBuffers[Queue::Graphics],               // commandBuffer
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,  // srcStageMask
             VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,             // dstStageMask
             0,                                              // dependencyFlags
@@ -149,7 +151,7 @@ void GUIBase::run()
         // Submit command buffer
         // ------------------------------------------------------------------------
 
-        VK_THROW_IF_FAILED(vkEndCommandBuffer(_commandBuffer));
+        VK_THROW_IF_FAILED(vkEndCommandBuffer(_commandBuffers[Queue::Graphics]));
 
         const VkPipelineStageFlags waitStage = {
             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
@@ -159,26 +161,23 @@ void GUIBase::run()
         const uint64_t signalSemaphoreValues[] = { 0, signalTimelineValue };
 
         const VkTimelineSemaphoreSubmitInfo timelineInfo = {
-            VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, nullptr,      // sType, pNext
-            0, nullptr,                                                     // pWaitSemaphoreValues
-            C_ARRAY_SIZE(signalSemaphoreValues),            // signalSemaphoreValueCount
-            signalSemaphoreValues,                          // pSignalSemaphoreValues
+            VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, nullptr,  // sType, pNext
+            0, nullptr,                                                 // pWaitSemaphoreValues
+            C_ARRAY_SIZE(signalSemaphoreValues),                        // signalSemaphoreValueCount
+            signalSemaphoreValues,                                      // pSignalSemaphoreValues
         };
 
         const VkSubmitInfo submitInfo = {
             VK_STRUCTURE_TYPE_SUBMIT_INFO, &timelineInfo,   // sType, pNext
             1, &semaphoreImageAcquired, &waitStage,         // waitSemaphores, pWaitDstStageMask
-            1, &_commandBuffer,                             // commandBuffers
+            1, &_commandBuffers[Queue::Graphics],           // commandBuffers
             C_ARRAY_SIZE(signalSemaphores),                 // signalSemaphoreCount
             signalSemaphores                                // signalSemaphores
         };
 
-        VK_THROW_IF_FAILED(vkQueueSubmit(_pDevice->queue(0), 1, &submitInfo, _fence));
+        VK_THROW_IF_FAILED(vkQueueSubmit(_pDevice->queue(Queue::Graphics), 1, &submitInfo, _fences[Queue::Graphics]));
 
-        _pSwapchain->present(_pDevice->queue(0));
-
-        //    _mainWindow->endFrame();
-        //}
+        _pSwapchain->present(_pDevice->queue(Queue::Graphics));
     }
 }
 
@@ -309,8 +308,11 @@ void GUIBase::createVulkan()
         VK_KHR_16BIT_STORAGE_EXTENSION_NAME
     };
 
-    VkQueueFlags queueFlags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT;
-    VkPhysicalDevice physicalDevice = _pInstance->findDevice({ queueFlags }, deviceExtensions, _surface);
+    std::vector<VkQueueFlags> queueFlags(Queue::Count);
+    queueFlags[Queue::Graphics] = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+    queueFlags[Queue::Transfer] = VK_QUEUE_TRANSFER_BIT;
+
+    VkPhysicalDevice physicalDevice = _pInstance->findDevice(queueFlags, deviceExtensions, _surface);
 
     if (physicalDevice == VK_NULL_HANDLE) {
         std::stringstream ss;
@@ -325,47 +327,55 @@ void GUIBase::createVulkan()
     _gpuName = physicalDeviceProperties.deviceName;
     
     void* features = GUIBase::allocRequiredFeatures();
-    _pDevice = new GPU::Device(_pInstance->instance(), physicalDevice, { queueFlags }, deviceExtensions, features);
+    _pDevice = new GPU::Device(_pInstance->instance(), physicalDevice, queueFlags, deviceExtensions, features);
     _pPipelineCache = new GPU::PipelineCache(_pDevice, "pipeline_cache.bin");
     _pSwapchain = new GPU::Swapchain(_pDevice, _surface, _width, _height, true);
 
     freeRequiredFeatures(features);
 
     // Init Vulkan resources
-    const VkCommandPoolCreateInfo commandPoolCreateInfo = {
-            VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr,
-            VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-            device()->queueFamilyIdx(0)
-    };
+    for (uint32_t iQueue = 0; iQueue < Queue::Count; iQueue++) {
 
-    VK_THROW_IF_FAILED(vkCreateCommandPool(device()->device(), &commandPoolCreateInfo, nullptr, &_commandPool));
+        const VkCommandPoolCreateInfo commandPoolCreateInfo = {
+                VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr,
+                VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+                device()->queueFamilyIdx(iQueue)
+        };
 
-    const VkCommandBufferAllocateInfo commandBufferAllocateInfo = {
-        VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr,
-        _commandPool,
-        VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-        1
-    };
+        VK_THROW_IF_FAILED(vkCreateCommandPool(device()->device(), &commandPoolCreateInfo, nullptr, &_commandPools[iQueue]));
 
-    VK_THROW_IF_FAILED(vkAllocateCommandBuffers(device()->device(), &commandBufferAllocateInfo, &_commandBuffer));
+        const VkCommandBufferAllocateInfo commandBufferAllocateInfo = {
+            VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr,
+            _commandPools[iQueue],
+            VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+            1
+        };
 
-    // Synchronization for command buffers
-    const VkFenceCreateInfo fenceCreateInfo = {
-        VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr,               // sType, pNext
-        VK_FENCE_CREATE_SIGNALED_BIT                                // flags
-    };
+        VK_THROW_IF_FAILED(vkAllocateCommandBuffers(device()->device(), &commandBufferAllocateInfo, &_commandBuffers[iQueue]));
 
-    VK_THROW_IF_FAILED(vkCreateFence(device()->device(), &fenceCreateInfo, nullptr, &_fence));
+        // Synchronization for command buffers
+        const VkFenceCreateInfo fenceCreateInfo = {
+            VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr,               // sType, pNext
+            VK_FENCE_CREATE_SIGNALED_BIT                                // flags
+        };
+
+        VK_THROW_IF_FAILED(vkCreateFence(device()->device(), &fenceCreateInfo, nullptr, &_fences[iQueue]));
+    }
 }
 
 
 void GUIBase::destroyVulkan()
 {
-    VK_THROW_IF_FAILED(vkWaitForFences(_pDevice->device(), 1, &_fence, VK_TRUE, UINT64_MAX));
-    VK_THROW_IF_FAILED(vkQueueWaitIdle(_pDevice->queue(0)));
+    VK_THROW_IF_FAILED(vkWaitForFences(_pDevice->device(), _fences.size(), _fences.data(), VK_TRUE, UINT64_MAX));
 
-    vkDestroyFence(_pDevice->device(), _fence, nullptr);
-    vkDestroyCommandPool(_pDevice->device(), _commandPool, nullptr);
+    for (uint32_t iQueue = 0; iQueue < Queue::Count; iQueue++) {
+        VK_THROW_IF_FAILED(vkQueueWaitIdle(_pDevice->queue(iQueue)));
+    }
+
+    for (uint32_t iQueue = 0; iQueue < Queue::Count; iQueue++) {
+        vkDestroyFence(_pDevice->device(), _fences[iQueue], nullptr);
+        vkDestroyCommandPool(_pDevice->device(), _commandPools[iQueue], nullptr);
+    }
 
     delete _pSwapchain;
     _pSwapchain = nullptr;
@@ -435,8 +445,8 @@ void GUIBase::resizeImGui()
         _pInstance->instance(),                         // Instance
         _pDevice->physicalDevice(),                     // PhysicalDevice
         _pDevice->device(),                             // Device
-        _pDevice->queueFamilyIdx(0),                    // QueueFamily
-        _pDevice->queue(0),                             // Queue
+        _pDevice->queueFamilyIdx(Queue::Graphics),      // QueueFamily
+        _pDevice->queue(Queue::Graphics),               // Queue
         VK_NULL_HANDLE,                                 // DescriptorPool
         10,                                             // DescriptorPoolSize
         _pSwapchain->minImages(),                       // MinImageCount
@@ -510,7 +520,7 @@ void GUIBase::cmdRenderImGui(VkCommandBuffer commandBuffer, VkImageView targetIm
 
 void GUIBase::destroyImGui()
 {
-    vkWaitForFences(_pDevice->device(), 1, &_fence, VK_TRUE, UINT64_MAX);
+    vkWaitForFences(_pDevice->device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX);
     ImGui_ImplVulkan_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
@@ -525,8 +535,8 @@ void GUIBase::onWindowResized()
 
     // Check if a resize is necessary
     if (width > 0 && height > 0 && !minimized) {
-        VK_THROW_IF_FAILED(vkWaitForFences(_pDevice->device(), 1, &_fence, VK_TRUE, UINT64_MAX));
-        VK_THROW_IF_FAILED(vkQueueWaitIdle(_pDevice->queue(0)));
+        VK_THROW_IF_FAILED(vkWaitForFences(_pDevice->device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
+        VK_THROW_IF_FAILED(vkQueueWaitIdle(_pDevice->queue(Queue::Graphics)));
 
         _pSwapchain->updateSwapchain(
             width, height,

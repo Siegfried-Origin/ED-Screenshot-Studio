@@ -8,9 +8,18 @@
 #include <SDL3/SDL.h>
 #include <imgui.h>
 
+#include <array>
+
 
 class GUIBase
 {
+protected:
+    enum Queue {
+        Graphics = 0,
+        Transfer,
+        Count
+    };
+
 public:
     GUIBase(uint32_t width = 1280, uint32_t height = 720);
     ~GUIBase();
@@ -74,9 +83,9 @@ private:
     GPU::Swapchain* _pSwapchain = nullptr;
 
     // Vulkan resources
-    VkCommandPool _commandPool = VK_NULL_HANDLE;
-    VkCommandBuffer _commandBuffer = VK_NULL_HANDLE;
-    VkFence _fence = VK_NULL_HANDLE;
+    std::array<VkCommandPool, Queue::Count> _commandPools;
+    std::array<VkCommandBuffer, Queue::Count> _commandBuffers;
+    std::array<VkFence, Queue::Count> _fences;
 
     std::string _gpuName;
 
