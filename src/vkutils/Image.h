@@ -1,0 +1,77 @@
+#pragma once
+
+#include <vulkan/vulkan.h>
+
+#include <vkutils/Device.h>
+#include <vkutils/Buffer.h>
+
+
+namespace GPU
+{
+    class Image
+    {
+    public:
+        Image(
+            Device* pDevice,
+            VkImageUsageFlags usage,
+            VkFormat format,
+            uint32_t width, uint32_t height,
+            uint32_t mips = 1,
+            uint32_t arrayLayers = 1,
+            bool isCubeMap = false,
+            VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT,
+            VkSharingMode sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+            std::vector<uint32_t> iQueueFamilyIdx = {}
+        );
+
+        Image(
+            const char* debugName,
+            Device* pDevice,
+            VkImageUsageFlags usage,
+            VkFormat format,
+            uint32_t width, uint32_t height,
+            uint32_t mips = 1,
+            uint32_t arrayLayers = 1,
+            bool isCubeMap = false,
+            VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT,
+            VkSharingMode sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+            std::vector<uint32_t> iQueueFamilyIdx = {}
+        );
+
+        virtual ~Image();
+
+        VkImage image() const { return _image; }
+        VkImageView imageView() const { return _imageView; }
+        VkImageSubresourceRange wholeRange() const { return _wholeRange; }
+        VkFormat format() const { return _format; }
+
+        uint32_t width() const { return _extent.width; }
+        uint32_t height() const { return _extent.height; }
+
+        // Texture size in bytes
+        VkDeviceSize textureSize() const { return _textureSize; }
+
+    private:
+        void initImage(
+            VkImageUsageFlags usage,
+            uint32_t mips,
+            uint32_t arrayLayers,
+            bool isCubeMap,
+            VkSampleCountFlagBits samples,
+            VkSharingMode sharingMode,
+            std::vector<uint32_t> iQueueFamilyIdx
+        );
+
+        Device* _pDevice = nullptr;
+
+        VkImage _image              = VK_NULL_HANDLE;
+        VkImageView _imageView      = VK_NULL_HANDLE;
+        VkDeviceMemory _imageMemory = VK_NULL_HANDLE;
+
+        VkImageSubresourceRange _wholeRange;
+        VkFormat _format;
+        VkExtent3D _extent;
+
+        VkDeviceSize _textureSize = 0;
+    };
+}

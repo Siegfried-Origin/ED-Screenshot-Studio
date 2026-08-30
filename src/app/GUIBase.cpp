@@ -1,0 +1,682 @@
+#include <app/GUIBase.h>
+
+#include <fonts/icons.h>
+#include <fonts/inter.h>
+#include <fonts/IconsMaterialDesign.h>
+#include <fonts/eurostile.h>
+#include <fonts/eurocaps.h>
+
+#include <vkutils/util.h>
+
+#include <SDL3/SDL_vulkan.h>
+#include <backends/imgui_impl_sdl3.h>
+#include <backends/imgui_impl_vulkan.h>
+
+#include <sstream>
+#include <stdexcept>
+
+#include <config.h>
+
+
+GUIBase::GUIBase(uint32_t width, uint32_t height)
+    : _width(width), _height(height)
+{
+    createSDL();
+    createVulkan();
+    createImGui();
+}
+
+
+GUIBase::~GUIBase()
+{
+    destroyImGui();
+    destroyVulkan();
+    destroySDL();
+}
+
+
+void GUIBase::run()
+{
+    SDL_Event event;
+
+    while (!_quit) {
+        if (_requestResize) {
+            onWindowResized();
+            _requestResize = false;
+        }
+
+        while (SDL_PollEvent(&event)) {
+            switch (event.type) {
+                case SDL_EVENT_QUIT:
+                    _quit = true;
+                    break;
+                case SDL_EVENT_DROP_FILE:
+                    break;
+                case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+                    break;
+                case SDL_EVENT_WINDOW_RESIZED:
+                    _requestResize = true;
+                    break;
+            }
+
+            ImGui_ImplSDL3_ProcessEvent(&event);
+        }
+
+        VK_THROW_IF_FAILED(vkWaitForFences(device()->device(), 1, &_fence, VK_TRUE, UINT64_MAX));
+
+        // Acquire an image
+        uint32_t iSwapchainImage = 0;
+        VkSemaphore semaphoreImageAcquired = VK_NULL_HANDLE;
+        VkSemaphore semaphoreTimeline = VK_NULL_HANDLE;
+        uint64_t signalTimelineValue = 0;
+        VkSemaphore semaphoreRenderReady = VK_NULL_HANDLE;
+
+        VkResult acquireOk = _pSwapchain->acquireNextImage(
+            &iSwapchainImage,
+            &semaphoreImageAcquired,
+            &semaphoreRenderReady,
+            &semaphoreTimeline,
+            &signalTimelineValue
+        );
+
+        if (acquireOk != VK_SUCCESS) {
+            _requestResize = true;
+            continue;
+        }
+
+        VK_THROW_IF_FAILED(vkResetFences(device()->device(), 1, &_fence));
+
+        const VkCommandBufferBeginInfo commandBufferBeginInfo = {
+            VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,   // sType, pNext
+            0, nullptr                                              // flags, pInheritanceInfo
+        };
+
+        VK_THROW_IF_FAILED(vkBeginCommandBuffer(_commandBuffer, &commandBufferBeginInfo));
+
+        //if (!_mainWindow->minimized()) {
+        //    _mainWindow->beginFrame();
+
+        ImGui_ImplVulkan_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
+        ImGui::NewFrame();
+
+        render(
+            _commandBuffer,
+            _pSwapchain->image(iSwapchainImage),
+            _pSwapchain->imageView(iSwapchainImage),
+            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+        );
+
+        ImGui::Render();
+        //ImGui::UpdatePlatformWindows();
+        //ImGui::RenderPlatformWindowsDefault();
+
+        cmdRenderImGui(_commandBuffer, _pSwapchain->imageView(iSwapchainImage));
+
+        // ------------------------------------------------------------------------
+        // Barriers to final layout
+        // ------------------------------------------------------------------------
+
+        const VkImageMemoryBarrier barrierImageToPresent = {
+             VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr,
+             VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,          // srcAccessMask
+             VK_ACCESS_MEMORY_READ_BIT,                     // destAccessMask
+             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,      // oldLayout
+             VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,               // newLayout
+             VK_QUEUE_FAMILY_IGNORED,                       // srcQueueFamilyIndex
+             VK_QUEUE_FAMILY_IGNORED,                       // dstQueueFamilyIndex
+             _pSwapchain->image(iSwapchainImage),           // image
+             {                                              // imageSubresourceRange
+                 VK_IMAGE_ASPECT_COLOR_BIT,                 // aspect
+                 0,                                         // mipLevel
+                 1,                                         // levelCount
+                 0,                                         // baseArrayLayer
+                 1,                                         // layerCount
+             }
+        };
+
+        vkCmdPipelineBarrier(
+            _commandBuffer,                                 // commandBuffer
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,  // srcStageMask
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,             // dstStageMask
+            0,                                              // dependencyFlags
+            0, nullptr,                                     // pMemoryBarriers
+            0, nullptr,                                     // pBufferMemoryBarriers
+            1, &barrierImageToPresent                       // pImageMemoryBarriers
+        );
+
+        // ------------------------------------------------------------------------
+        // Submit command buffer
+        // ------------------------------------------------------------------------
+
+        VK_THROW_IF_FAILED(vkEndCommandBuffer(_commandBuffer));
+
+        const VkPipelineStageFlags waitStage = {
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+        };
+
+        const VkSemaphore signalSemaphores[] = { semaphoreRenderReady, semaphoreTimeline };
+        const uint64_t signalSemaphoreValues[] = { 0, signalTimelineValue };
+
+        const VkTimelineSemaphoreSubmitInfo timelineInfo = {
+            VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, nullptr,      // sType, pNext
+            0, nullptr,                                                     // pWaitSemaphoreValues
+            C_ARRAY_SIZE(signalSemaphoreValues),            // signalSemaphoreValueCount
+            signalSemaphoreValues,                          // pSignalSemaphoreValues
+        };
+
+        const VkSubmitInfo submitInfo = {
+            VK_STRUCTURE_TYPE_SUBMIT_INFO, &timelineInfo,   // sType, pNext
+            1, &semaphoreImageAcquired, &waitStage,         // waitSemaphores, pWaitDstStageMask
+            1, &_commandBuffer,                             // commandBuffers
+            C_ARRAY_SIZE(signalSemaphores),                 // signalSemaphoreCount
+            signalSemaphores                                // signalSemaphores
+        };
+
+        VK_THROW_IF_FAILED(vkQueueSubmit(_pDevice->queue(0), 1, &submitInfo, _fence));
+
+        _pSwapchain->present(_pDevice->queue(0));
+
+        //    _mainWindow->endFrame();
+        //}
+    }
+}
+
+
+
+void GUIBase::minimizeWindow()
+{
+    SDL_MinimizeWindow(_window);
+}
+
+
+void GUIBase::maximizeRestoreWindow()
+{
+    if (_isMaximized) {
+        SDL_RestoreWindow(_window);
+    }
+    else {
+        SDL_MaximizeWindow(_window);
+    }
+
+    _isMaximized = !_isMaximized;
+}
+
+
+
+void GUIBase::createSDL()
+{
+    // Init SDL
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        std::stringstream ss;
+        ss << "Could not initialize SDL: " << SDL_GetError();
+        throw std::runtime_error(ss.str());
+    }
+
+    SDL_SetAppMetadata(APP_NAME_STR, APP_VERSION_STR, APP_IDENTIFIER_STR);
+
+    _window = SDL_CreateWindow(
+        APP_NAME_STR,
+        _width, _height,
+        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIGH_PIXEL_DENSITY
+    );
+
+    if (!_window) {
+        std::stringstream ss;
+        ss << "Could not create a window: " << SDL_GetError();
+        throw std::runtime_error(ss.str());
+    }
+
+    SDL_SetWindowHitTest(_window, sdlHitTest, this);
+
+    // Get the actual window size (may be different from requested size due to DPI scaling)
+    SDL_GetWindowSizeInPixels(_window, &_width, &_height);
+    _displayScale = SDL_GetWindowDisplayScale(_window);
+}
+
+
+void GUIBase::destroySDL()
+{
+    if (_window) {
+        SDL_DestroyWindow(_window);
+        _window = nullptr;
+    }
+
+    SDL_Quit();
+}
+
+
+void GUIBase::createVulkan()
+{
+    // Query SDL for required Vulkan instance extensions
+    uint32_t sdlINstsanceExtensionsCount = 0;
+    const char* const* sdlInstanceExt = SDL_Vulkan_GetInstanceExtensions(&sdlINstsanceExtensionsCount);
+
+    if (!sdlInstanceExt) {
+        std::stringstream ss;
+        ss << "Could not load required instance extensions: " << SDL_GetError();
+        throw std::runtime_error(ss.str());
+    }
+
+    std::vector<const char*> enabledLayers;
+    std::vector<const char*> instanceExtensions;
+
+    for (uint32_t i = 0; i < sdlINstsanceExtensionsCount; i++) {
+        instanceExtensions.push_back(sdlInstanceExt[i]);
+    }
+
+    // Activate validation layer in debug builds
+#ifndef NDEBUG
+    enabledLayers.push_back("VK_LAYER_KHRONOS_validation");
+    SDL_Log("Enabling Vulkan validation layer");
+    instanceExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+#endif // _DEBUG
+
+    _pInstance = new GPU::Instance(enabledLayers, instanceExtensions);
+
+    // Redirect Vulkan validation layer messages to SDL Log
+#ifndef NDEBUG
+    const VkDebugUtilsMessengerCreateInfoEXT debugUtilsMessengerCreateInfo = {
+        VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT, nullptr, 0,    // sType, pNext, flags
+        //VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT |                     // messageSeverity
+        //VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT |
+        VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+        VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+        VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |                           // messageType
+        VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+        VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,// |
+        //VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT,
+        GUIBase::debugCallback                                                  // pfnUserCallback
+    };
+
+    PFN_vkCreateDebugUtilsMessengerEXT vkCreateDebugUtilsMessengerEXT =
+        (PFN_vkCreateDebugUtilsMessengerEXT)vkGetInstanceProcAddr(_pInstance->instance(), "vkCreateDebugUtilsMessengerEXT");
+
+    VK_THROW_IF_FAILED(vkCreateDebugUtilsMessengerEXT(_pInstance->instance(), &debugUtilsMessengerCreateInfo, nullptr, &_debugUtilsMessenger));
+    SDL_Log("Vulkan validation layers activated");
+#endif // _DEBUG
+
+    // Create Vulkan surface for SDL window
+    if (!SDL_Vulkan_CreateSurface(_window, _pInstance->instance(), nullptr, &_surface)) {
+        std::stringstream ss;
+        ss << "Could not create a Vulkan surface: " << SDL_GetError();
+        throw std::runtime_error(ss.str());
+    }
+
+    // Find suitable physical device and create logical device
+    std::vector<const char*> deviceExtensions = {
+        VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+        VK_KHR_16BIT_STORAGE_EXTENSION_NAME
+    };
+
+    VkQueueFlags queueFlags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT;
+    VkPhysicalDevice physicalDevice = _pInstance->findDevice({ queueFlags }, deviceExtensions, _surface);
+
+    if (physicalDevice == VK_NULL_HANDLE) {
+        std::stringstream ss;
+        ss << "Could not find a suitable Vulkan device";
+        throw std::runtime_error(ss.str());
+    }
+
+    // A small log to display the selected device
+    VkPhysicalDeviceProperties physicalDeviceProperties;
+    vkGetPhysicalDeviceProperties(physicalDevice, &physicalDeviceProperties);
+    SDL_Log("Selected device: %s", physicalDeviceProperties.deviceName);
+    _gpuName = physicalDeviceProperties.deviceName;
+    
+    void* features = GUIBase::allocRequiredFeatures();
+    _pDevice = new GPU::Device(_pInstance->instance(), physicalDevice, { queueFlags }, deviceExtensions, features);
+    _pPipelineCache = new GPU::PipelineCache(_pDevice, "pipeline_cache.bin");
+    _pSwapchain = new GPU::Swapchain(_pDevice, _surface, _width, _height, true);
+
+    freeRequiredFeatures(features);
+
+    // Init Vulkan resources
+    const VkCommandPoolCreateInfo commandPoolCreateInfo = {
+            VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr,
+            VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+            device()->queueFamilyIdx(0)
+    };
+
+    VK_THROW_IF_FAILED(vkCreateCommandPool(device()->device(), &commandPoolCreateInfo, nullptr, &_commandPool));
+
+    const VkCommandBufferAllocateInfo commandBufferAllocateInfo = {
+        VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr,
+        _commandPool,
+        VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+        1
+    };
+
+    VK_THROW_IF_FAILED(vkAllocateCommandBuffers(device()->device(), &commandBufferAllocateInfo, &_commandBuffer));
+
+    // Synchronization for command buffers
+    const VkFenceCreateInfo fenceCreateInfo = {
+        VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr,               // sType, pNext
+        VK_FENCE_CREATE_SIGNALED_BIT                                // flags
+    };
+
+    VK_THROW_IF_FAILED(vkCreateFence(device()->device(), &fenceCreateInfo, nullptr, &_fence));
+}
+
+
+void GUIBase::destroyVulkan()
+{
+    VK_THROW_IF_FAILED(vkWaitForFences(_pDevice->device(), 1, &_fence, VK_TRUE, UINT64_MAX));
+    VK_THROW_IF_FAILED(vkQueueWaitIdle(_pDevice->queue(0)));
+
+    vkDestroyFence(_pDevice->device(), _fence, nullptr);
+    vkDestroyCommandPool(_pDevice->device(), _commandPool, nullptr);
+
+    delete _pSwapchain;
+    _pSwapchain = nullptr;
+
+    delete _pPipelineCache;
+    _pPipelineCache = nullptr;
+
+    delete _pDevice;
+    _pDevice = nullptr;
+
+#ifndef NDEBUG
+    PFN_vkDestroyDebugUtilsMessengerEXT vkDestroyDebugUtilsMessengerEXT =
+        (PFN_vkDestroyDebugUtilsMessengerEXT)vkGetInstanceProcAddr(_pInstance->instance(), "vkDestroyDebugUtilsMessengerEXT");
+
+    vkDestroyDebugUtilsMessengerEXT(_pInstance->instance(), _debugUtilsMessenger, nullptr);
+#endif // _DEBUG
+    SDL_Vulkan_DestroySurface(_pInstance->instance(), _surface, nullptr);
+
+    delete _pInstance;
+    _pInstance = nullptr;
+}
+
+
+void GUIBase::createImGui()
+{
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+
+    ImGuiIO& io = ImGui::GetIO();
+
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     // Enable Keyboard Controls
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
+    //io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;         // Enable Docking
+    //io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;       // Enable Multi-Viewport / Platform Windows
+
+    // Setup Dear ImGui style
+    ImGui::StyleColorsDark();
+    //ImGui::StyleColorsLight();
+
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.ScaleAllSizes(_displayScale);
+    style.FontScaleDpi = _displayScale;
+    style.FontSizeBase = 16.f;
+
+    style.WindowRounding = 0.0f;
+    style.Colors[ImGuiCol_WindowBg].w = 1.0f;
+
+    ImGui_ImplSDL3_InitForVulkan(_window);
+    resizeImGui();
+
+    ImFont* font = io.Fonts->AddFontFromMemoryCompressedTTF(inter_compressed_data, inter_compressed_size);
+}
+
+
+void GUIBase::resizeImGui()
+{
+    ImGuiIO& io = ImGui::GetIO();
+
+    if (io.BackendRendererUserData != nullptr) {
+        ImGui_ImplVulkan_Shutdown();
+    }
+
+    VkFormat swapchainFormat = _pSwapchain->format();
+
+    ImGui_ImplVulkan_InitInfo initInfo{
+        GPU::Instance::API_VERSION,                     // ApiVersion
+        _pInstance->instance(),                         // Instance
+        _pDevice->physicalDevice(),                     // PhysicalDevice
+        _pDevice->device(),                             // Device
+        _pDevice->queueFamilyIdx(0),                    // QueueFamily
+        _pDevice->queue(0),                             // Queue
+        VK_NULL_HANDLE,                                 // DescriptorPool
+        10,                                             // DescriptorPoolSize
+        _pSwapchain->minImages(),                       // MinImageCount
+        _pSwapchain->nSwapchainImages(),                // ImageCount
+        _pPipelineCache->pipelineCache(),               // PipelineCache
+        { // PipelineInfoMain
+            VK_NULL_HANDLE,                             // RenderPass
+            0,                                          // Subpass
+            VK_SAMPLE_COUNT_1_BIT,                      // MSAASamples
+            {},                                         // ExtraDynamicStates
+            { // PipelineRenderingCreateInfo
+                VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR, nullptr,  // sType, pNext
+                0,                                                              // viewMask
+                1, &swapchainFormat,                                            // colorAttachmentCount, pColorAttachmentFormats
+                VK_FORMAT_UNDEFINED,                                            // depthAttachmentFormat
+                VK_FORMAT_UNDEFINED                                             // stencilAttachmentFormat
+            }
+        },
+        //{},                                             // PipelineInfoForViewports
+        true,                                           // UseDynamicRendering
+        nullptr,                                        // Allocator
+        nullptr,                                        // CheckVkResultFn
+        1024 * 1024,                                    // MinAllocationSize
+        {},                                             // CustomShaderVertCreateInfo
+        {}                                              // CustomShaderVertCreateInfo
+    };
+
+    ImGui_ImplVulkan_Init(&initInfo);
+}
+
+
+void GUIBase::cmdRenderImGui(VkCommandBuffer commandBuffer, VkImageView targetImageView)
+{
+    ImDrawData* draw_data = ImGui::GetDrawData();
+
+    const VkRenderingAttachmentInfo colorAttachmentInfo = {
+        VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, nullptr,   // sType, pNext
+        targetImageView,                                        // imageView
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,               // imageLayout
+
+        VK_RESOLVE_MODE_NONE,                                   // resolveMode
+        VK_NULL_HANDLE,                                         // resolveImageView
+        VK_IMAGE_LAYOUT_UNDEFINED,                              // resolveImageLayout
+
+        VK_ATTACHMENT_LOAD_OP_LOAD,                             // loadOp
+        VK_ATTACHMENT_STORE_OP_STORE,                           // storeOp
+
+        {0.f, 0.f, 0.f, 1.f}
+    };
+
+    const VkRenderingInfo renderingInfo = {
+        VK_STRUCTURE_TYPE_RENDERING_INFO, nullptr, 0,           // sType, pNext, flags
+        {                                                       // renderArea
+            {0, 0},                                             // offset
+            {
+                _width,
+                _height
+            },                                                  // extent
+        },
+        1, 0,                                                   // layerCount, viewMask
+        1, &colorAttachmentInfo,                                // colorAttachmentCount, pColorAttachments
+        nullptr,                                                // pDepthAttachment
+        nullptr                                                 // pStencilAttachment
+    };
+
+    vkCmdBeginRendering(commandBuffer, &renderingInfo);
+    ImGui_ImplVulkan_RenderDrawData(draw_data, commandBuffer);
+    vkCmdEndRendering(commandBuffer);
+}
+
+
+void GUIBase::destroyImGui()
+{
+    vkWaitForFences(_pDevice->device(), 1, &_fence, VK_TRUE, UINT64_MAX);
+    ImGui_ImplVulkan_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext();
+}
+
+
+void GUIBase::onWindowResized()
+{
+    int width, height;
+    SDL_GetWindowSizeInPixels(_window, &width, &height);
+    const bool minimized = SDL_GetWindowFlags(_window) & SDL_WINDOW_MINIMIZED;
+
+    // Check if a resize is necessary
+    if (width > 0 && height > 0 && !minimized) {
+        VK_THROW_IF_FAILED(vkWaitForFences(_pDevice->device(), 1, &_fence, VK_TRUE, UINT64_MAX));
+        VK_THROW_IF_FAILED(vkQueueWaitIdle(_pDevice->queue(0)));
+
+        _pSwapchain->updateSwapchain(
+            width, height,
+            true
+        );
+
+        _width  = _pSwapchain->width();
+        _height = _pSwapchain->height();
+
+        resizeImGui();
+    }
+}
+
+
+#ifndef NDEBUG
+VKAPI_ATTR VkBool32 VKAPI_CALL GUIBase::debugCallback(
+    VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+    VkDebugUtilsMessageTypeFlagsEXT type,
+    const VkDebugUtilsMessengerCallbackDataEXT* callbackData,
+    void* userData)
+{
+    switch (severity) {
+    case VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT:
+        SDL_LogVerbose(0, callbackData->pMessage);
+        break;
+    case VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT:
+        SDL_LogInfo(0, callbackData->pMessage);
+        break;
+    case VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT:
+        SDL_LogWarn(0, callbackData->pMessage);
+        break;
+    case VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT:
+        SDL_LogError(0, callbackData->pMessage);
+        break;
+    case VK_DEBUG_UTILS_MESSAGE_SEVERITY_FLAG_BITS_MAX_ENUM_EXT:
+        break;
+    }
+
+    return VK_FALSE;
+}
+#endif // _DEBUG
+
+
+#define VK_APPEND_FEATURE(_Type, _Var, _Prev) \
+    _Type* _Var = (_Type*)std::malloc(sizeof(_Type)); \
+    std::memset(_Var, 0, sizeof(_Type)); \
+    _Prev->pNext = (void*)_Var; \
+    _Prev = (VkPhysicalDeviceFeatures2*)_Var;
+
+
+void* GUIBase::allocRequiredFeatures()
+{
+    VkPhysicalDeviceFeatures2* lastFeaturePtr = nullptr;
+
+    VkPhysicalDeviceFeatures2* features = (VkPhysicalDeviceFeatures2*)std::malloc(sizeof(VkPhysicalDeviceFeatures2));
+    std::memset(features, 0, sizeof(VkPhysicalDeviceFeatures2));
+    lastFeaturePtr = features;
+
+    features->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+
+    features->features.multiDrawIndirect = VK_TRUE;
+    features->features.samplerAnisotropy = VK_TRUE;
+    features->features.geometryShader = VK_TRUE;
+
+    //VkPhysicalDeviceVulkan11Features* vulkan11Features;
+    VK_APPEND_FEATURE(VkPhysicalDeviceVulkan11Features, vulkan11Features, lastFeaturePtr);
+    vulkan11Features->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+    vulkan11Features->shaderDrawParameters = VK_TRUE;
+    vulkan11Features->storageBuffer16BitAccess = VK_TRUE;
+
+    VK_APPEND_FEATURE(VkPhysicalDeviceVulkan12Features, vulkan12Features, lastFeaturePtr);
+    vulkan12Features->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+    vulkan12Features->shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+    vulkan12Features->runtimeDescriptorArray = VK_TRUE;
+    vulkan12Features->timelineSemaphore = VK_TRUE;
+    vulkan12Features->shaderFloat16 = VK_TRUE;
+    vulkan12Features->shaderStorageBufferArrayNonUniformIndexing = VK_TRUE;
+    vulkan12Features->vulkanMemoryModel = VK_TRUE;
+    vulkan12Features->vulkanMemoryModelDeviceScope = VK_TRUE;
+
+    // Dynamic rendering
+    VK_APPEND_FEATURE(VkPhysicalDeviceVulkan13Features, vulkan13Features, lastFeaturePtr);
+    vulkan13Features->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+    vulkan13Features->dynamicRendering = VK_TRUE;
+
+    return features;
+}
+
+
+void GUIBase::freeRequiredFeatures(void* features)
+{
+    if (features) {
+        void* nextFeature = ((VkPhysicalDeviceFeatures2*)features)->pNext;
+
+        if (nextFeature) {
+            freeRequiredFeatures(nextFeature);
+        }
+
+        std::free(features);
+        features = NULL;
+    }
+}
+
+
+SDL_HitTestResult SDLCALL GUIBase::sdlHitTest(SDL_Window* win, const SDL_Point* area, void* data)
+{
+    GUIBase* obj = (GUIBase*)data;
+    assert(win == obj->_window);
+
+    int width, height;
+    SDL_GetWindowSize(obj->_window, &width, &height);
+
+    const int borderX = 8; // Horizontal resize border thickness in pixels
+    const int borderY = 8; // Vertical resize border thickness in pixels
+
+    int x = area->x;
+    int y = area->y;
+
+    enum RegionMask {
+        client = 0b0000,
+        left = 0b0001,
+        right = 0b0010,
+        top = 0b0100,
+        bottom = 0b1000,
+    };
+
+    int result =
+        ((x < borderX) ? left : 0) |
+        ((x >= (width - borderX)) ? right : 0) |
+        ((y < borderY) ? top : 0) |
+        ((y >= (height - borderY)) ? bottom : 0);
+
+    switch (result) {
+    case left:              return SDL_HITTEST_RESIZE_LEFT;
+    case right:             return SDL_HITTEST_RESIZE_RIGHT;
+    case top:               return SDL_HITTEST_RESIZE_TOP;
+    case bottom:            return SDL_HITTEST_RESIZE_BOTTOM;
+    case top | left:        return SDL_HITTEST_RESIZE_TOPLEFT;
+    case top | right:       return SDL_HITTEST_RESIZE_TOPRIGHT;
+    case bottom | left:     return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+    case bottom | right:    return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+    case client: {
+        // Title bar area � allow dragging the window
+        if (y < obj->_titlebarHeight && x < (width - obj->_totalButtonWidth)) {
+            return SDL_HITTEST_DRAGGABLE;
+        }
+        else {
+            return SDL_HITTEST_NORMAL;
+        }
+    }
+    default:                return SDL_HITTEST_NORMAL;
+    }
+}

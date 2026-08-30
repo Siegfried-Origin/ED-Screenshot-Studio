@@ -1,0 +1,93 @@
+#pragma once
+
+#include <vkutils/Device.h>
+#include <vkutils/Instance.h>
+#include <vkutils/PipelineCache.h>
+#include <vkutils/Swapchain.h>
+
+#include <SDL3/SDL.h>
+#include <imgui.h>
+
+
+class GUIBase
+{
+public:
+    GUIBase(uint32_t width = 1280, uint32_t height = 720);
+    ~GUIBase();
+
+    virtual void run();
+    virtual void quit() { _quit = true; }
+
+    void minimizeWindow();
+    void maximizeRestoreWindow();
+
+    virtual void render(
+        VkCommandBuffer commandBuffer,
+        VkImage targetImage,
+        VkImageView targetImageView,
+        VkImageLayout targetLayout
+    ) = 0;
+
+protected:
+    GPU::Device* device() const { return _pDevice; }
+    GPU::PipelineCache* pipelineCache() const { return _pPipelineCache; }
+    std::string& gpuName() { return _gpuName; }
+    bool boderlessWindow() const { return _borderlessWindow; }
+
+private:
+    void createSDL();
+    void destroySDL();
+
+    void createVulkan();
+    void destroyVulkan();
+
+    void createImGui();
+    void resizeImGui();
+    void cmdRenderImGui(VkCommandBuffer commandBuffer, VkImageView targetImageView);
+    void destroyImGui();
+
+    void onWindowResized();
+
+#ifndef NDEBUG
+    VkDebugUtilsMessengerEXT _debugUtilsMessenger = VK_NULL_HANDLE;
+
+    static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(
+        VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+        VkDebugUtilsMessageTypeFlagsEXT type,
+        const VkDebugUtilsMessengerCallbackDataEXT* callbackData,
+        void* userData);
+#endif // _DEBUG
+
+    static void* allocRequiredFeatures();
+    static void freeRequiredFeatures(void* features);
+    static SDL_HitTestResult SDLCALL sdlHitTest(SDL_Window* win, const SDL_Point* area, void* data);
+
+    // createSDL
+    SDL_Window* _window = nullptr;
+    float _displayScale = 1.f;
+
+    // createVulkan
+    VkSurfaceKHR _surface = VK_NULL_HANDLE;
+    GPU::Instance* _pInstance = nullptr;
+    GPU::Device* _pDevice = nullptr;
+    GPU::PipelineCache* _pPipelineCache = nullptr;
+    GPU::Swapchain* _pSwapchain = nullptr;
+
+    // Vulkan resources
+    VkCommandPool _commandPool = VK_NULL_HANDLE;
+    VkCommandBuffer _commandBuffer = VK_NULL_HANDLE;
+    VkFence _fence = VK_NULL_HANDLE;
+
+    std::string _gpuName;
+
+    bool _quit = false;
+    bool _requestResize = true;
+    bool _isMaximized;
+    bool _borderlessWindow = true;
+    int _width, _height;
+
+protected:
+    const float _titlebarHeight = 32.f;
+    const float _buttonWidth = 55.f;
+    const float _totalButtonWidth = 3 * 55.f;
+};
