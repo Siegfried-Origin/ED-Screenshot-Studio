@@ -7,20 +7,20 @@
 
 namespace io
 {
-	class Image
-	{
-	public:
-		static void load_tiff(
-			std::filesystem::path filepath,
-			std::vector<float>& rgb,
-			std::vector<float>& z,
-			uint32_t& width, uint32_t& height
-		);
+    class Image
+    {
+    public:
+        static void load_tiff(
+            std::filesystem::path filepath,
+            std::vector<float>& rgb,
+            std::vector<float>& z,
+            uint32_t& width, uint32_t& height
+        );
 
-		static void save_image_ldr(
-			std::filesystem::path filepath,
-			const std::vector<uint8_t>& rgb,
-			uint32_t width, uint32_t height
-		);
-	};
+        static void save_image_ldr(
+            std::filesystem::path filepath,
+            const std::vector<uint8_t>& rgb,
+            uint32_t width, uint32_t height
+        );
+    };
 };
