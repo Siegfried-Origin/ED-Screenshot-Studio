@@ -65,9 +65,15 @@ private:
     void createVulkanCommandBuffers();
     void destroyVulkanCommandBuffers();
 
+    void createVulkanRenderPass();
+    void destroyVulkanRenderPass();
+
+    void createVulkanFramebuffers();
+    void destroyVulkanFramebuffers();
+
     void createImGui();
     void resizeImGui();
-    void cmdRenderImGui(VkCommandBuffer commandBuffer, VkImageView targetImageView);
+    void cmdRenderImGui(VkCommandBuffer commandBuffer, uint32_t imageIndex);
     void destroyImGui();
 
     void onWindowResized();
@@ -107,6 +113,12 @@ private:
     std::array<VkCommandPool, Queue::Count> _commandPools;
     std::array<VkCommandBuffer, Queue::Count> _commandBuffers;
     std::array<VkFence, Queue::Count> _fences;
+
+    // createVulkanRenderPass
+    VkRenderPass _renderPass = VK_NULL_HANDLE;
+    
+    // createVulkanFramebuffer
+    std::vector<VkFramebuffer> _framebuffers;
 
     std::string _gpuName;
 

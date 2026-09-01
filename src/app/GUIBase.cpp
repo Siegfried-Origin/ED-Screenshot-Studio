@@ -123,7 +123,7 @@ void GUIBase::run()
         //ImGui::UpdatePlatformWindows();
         //ImGui::RenderPlatformWindowsDefault();
 
-        cmdRenderImGui(_commandBuffers[Queue::Graphics], _pSwapchain->imageView(iSwapchainImage));
+        cmdRenderImGui(_commandBuffers[Queue::Graphics], iSwapchainImage);
 
         // ------------------------------------------------------------------------
         // Barriers to final layout
@@ -260,6 +260,8 @@ void GUIBase::createVulkan()
     createVulkanInstance();
     createVulkanDevice();
     createVulkanSwapchain();
+    createVulkanRenderPass();
+    createVulkanFramebuffers();
     createVulkanCommandBuffers();
 }
 
@@ -267,6 +269,8 @@ void GUIBase::createVulkan()
 void GUIBase::destroyVulkan()
 {
     destroyVulkanCommandBuffers();
+    destroyVulkanFramebuffers();
+    destroyVulkanRenderPass();
     destroyVulkanSwapchain();
     destroyVulkanDevice();
     destroyVulkanInstance();
@@ -451,6 +455,90 @@ void GUIBase::destroyVulkanCommandBuffers()
 }
 
 
+void GUIBase::createVulkanRenderPass()
+{
+    const VkAttachmentDescription attachmentDescription = {
+        0,                                              // flags
+        _pSwapchain->format(),                          // format
+        VK_SAMPLE_COUNT_1_BIT,                          // samples
+        VK_ATTACHMENT_LOAD_OP_CLEAR,                    // loadOp
+        VK_ATTACHMENT_STORE_OP_STORE,                   // storeOp
+        VK_ATTACHMENT_LOAD_OP_DONT_CARE,                // stencilLoadOp
+        VK_ATTACHMENT_STORE_OP_DONT_CARE,               // stencilStoreOp
+        VK_IMAGE_LAYOUT_UNDEFINED,                      // initialLayout
+        _pSwapchain->optimalLayout(),                   // finalLayout
+    };
+
+    const VkAttachmentReference colorReference = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+
+    const VkSubpassDescription subpassDescription = {
+        0,                                              // flags
+        VK_PIPELINE_BIND_POINT_GRAPHICS,                // pipelineBindPoint
+        0, nullptr,                                     // pInputAttachments
+        1, &colorReference,                             // pColorAttachments
+        nullptr,                                        // pResolveAttachments
+        nullptr,                                        // pDepthStencilAttachment
+        0, nullptr                                      // preserveAttachmentCount
+    };
+
+    const VkSubpassDependency subpassDepency = {
+        VK_SUBPASS_EXTERNAL, 0,                         // srcSubpass, dstSubpass
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,  // srcStageMask
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,  // dstStageMask
+        VK_ACCESS_COLOR_ATTACHMENT_READ_BIT,            // srcAccessMask
+        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,           // dstAccessMask
+        0                                               // dependencyFlags
+    };
+
+    const VkRenderPassCreateInfo renderPassCreateInfo = {
+        VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, nullptr, 0,      // sType, pNext, flags
+        1, &attachmentDescription,                      // attachments
+        1, &subpassDescription,                         // subpasses
+        1, &subpassDepency                              // dependencies
+    };
+
+    VK_THROW_IF_FAILED(vkCreateRenderPass(_pDevice->device(), &renderPassCreateInfo, nullptr, &_renderPass));
+}
+
+
+void GUIBase::destroyVulkanRenderPass()
+{
+    vkDestroyRenderPass(_pDevice->device(), _renderPass, nullptr);
+    _renderPass = VK_NULL_HANDLE;
+}
+
+
+void GUIBase::createVulkanFramebuffers()
+{
+    _framebuffers.resize(_pSwapchain->nSwapchainImages());
+
+    for (uint32_t i = 0; i < _pSwapchain->nSwapchainImages(); i++) {
+        const VkImageView attachments[] = {
+            _pSwapchain->imageView(i)
+        };
+
+        const VkFramebufferCreateInfo framebufferCreateInfo = {
+            VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, nullptr, 0,  // sType, pNext, flags
+            _renderPass,                                            // renderPass
+            C_ARRAY_SIZE(attachments), attachments,                 // attachmentCount, pAttachments
+            _pSwapchain->width(), _pSwapchain->height(), 1          // width, height, layers
+        };
+
+        VK_THROW_IF_FAILED(vkCreateFramebuffer(_pDevice->device(), &framebufferCreateInfo, nullptr, &_framebuffers[i]));
+    }
+}
+
+
+void GUIBase::destroyVulkanFramebuffers()
+{
+    for (uint32_t i = 0; i < _framebuffers.size(); i++) {
+        vkDestroyFramebuffer(_pDevice->device(), _framebuffers[i], nullptr);
+    }
+
+    _framebuffers.clear();
+}
+
+
 void GUIBase::createImGui()
 {
     IMGUI_CHECKVERSION();
@@ -505,33 +593,19 @@ void GUIBase::resizeImGui()
         _pSwapchain->nSwapchainImages(),                // ImageCount
         _pPipelineCache->pipelineCache(),               // PipelineCache
         { // PipelineInfoMain
-            VK_NULL_HANDLE,                             // RenderPass
+            _renderPass,                                // RenderPass
             0,                                          // Subpass
-            VK_SAMPLE_COUNT_1_BIT,                      // MSAASamples
-            {},                                         // ExtraDynamicStates
-            { // PipelineRenderingCreateInfo
-                VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR, nullptr,  // sType, pNext
-                0,                                                              // viewMask
-                1, &swapchainFormat,                                            // colorAttachmentCount, pColorAttachmentFormats
-                VK_FORMAT_UNDEFINED,                                            // depthAttachmentFormat
-                VK_FORMAT_UNDEFINED                                             // stencilAttachmentFormat
-            }
-        },
-        //{},                                             // PipelineInfoForViewports
-        true,                                           // UseDynamicRendering
-        nullptr,                                        // Allocator
-        nullptr,                                        // CheckVkResultFn
-        1024 * 1024,                                    // MinAllocationSize
-        {},                                             // CustomShaderVertCreateInfo
-        {}                                              // CustomShaderVertCreateInfo
+            VK_SAMPLE_COUNT_1_BIT                       // MSAASamples
+        }
     };
 
     ImGui_ImplVulkan_Init(&initInfo);
 }
 
 
-void GUIBase::cmdRenderImGui(VkCommandBuffer commandBuffer, VkImageView targetImageView)
+void GUIBase::cmdRenderImGui(VkCommandBuffer commandBuffer, uint32_t imageIndex)
 {
+    /*
     ImDrawData* draw_data = ImGui::GetDrawData();
 
     const VkRenderingAttachmentInfo colorAttachmentInfo = {
@@ -567,6 +641,26 @@ void GUIBase::cmdRenderImGui(VkCommandBuffer commandBuffer, VkImageView targetIm
     vkCmdBeginRendering(commandBuffer, &renderingInfo);
     ImGui_ImplVulkan_RenderDrawData(draw_data, commandBuffer);
     vkCmdEndRendering(commandBuffer);
+    */
+    const VkClearValue clear = {0.f, 0.f, 0.f, 1.f };
+
+    const VkRenderPassBeginInfo renderPassBeginInfo = {
+        VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr,  // sType, pNext
+        _renderPass,                                        // renderPass
+        _framebuffers[imageIndex],                          // framebuffer
+        {                                                   // renderArea
+            {0, 0},                                         // offset
+            {
+                _pSwapchain->width(),
+                _pSwapchain->height()
+            },                                              // extent
+        },
+        1, &clear                                           // clearValueCount, pClearValues
+    };
+
+    vkCmdBeginRenderPass(commandBuffer, &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
+    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
+    vkCmdEndRenderPass(commandBuffer);
 }
 
 
@@ -597,6 +691,12 @@ void GUIBase::onWindowResized()
 
         _width  = _pSwapchain->width();
         _height = _pSwapchain->height();
+
+        // The swapchain (and its image views) were recreated, so the framebuffers
+        // still reference the old, now-destroyed image views. Recreate them to
+        // avoid using stale VkImageView handles in vkCmdBeginRenderPass.
+        destroyVulkanFramebuffers();
+        createVulkanFramebuffers();
 
         resizeImGui();
     }
@@ -722,23 +822,23 @@ SDL_HitTestResult SDLCALL GUIBase::sdlHitTest(SDL_Window* win, const SDL_Point* 
         ((y >= (height - borderY)) ? bottom : 0);
 
     switch (result) {
-    case left:              return SDL_HITTEST_RESIZE_LEFT;
-    case right:             return SDL_HITTEST_RESIZE_RIGHT;
-    case top:               return SDL_HITTEST_RESIZE_TOP;
-    case bottom:            return SDL_HITTEST_RESIZE_BOTTOM;
-    case top | left:        return SDL_HITTEST_RESIZE_TOPLEFT;
-    case top | right:       return SDL_HITTEST_RESIZE_TOPRIGHT;
-    case bottom | left:     return SDL_HITTEST_RESIZE_BOTTOMLEFT;
-    case bottom | right:    return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
-    case client: {
-        // Title bar area � allow dragging the window
-        if (y < obj->_titlebarHeight && x < (width - obj->_totalButtonWidth)) {
-            return SDL_HITTEST_DRAGGABLE;
+        case left:              return SDL_HITTEST_RESIZE_LEFT;
+        case right:             return SDL_HITTEST_RESIZE_RIGHT;
+        case top:               return SDL_HITTEST_RESIZE_TOP;
+        case bottom:            return SDL_HITTEST_RESIZE_BOTTOM;
+        case top | left:        return SDL_HITTEST_RESIZE_TOPLEFT;
+        case top | right:       return SDL_HITTEST_RESIZE_TOPRIGHT;
+        case bottom | left:     return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+        case bottom | right:    return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+        case client: {
+            // Title bar area � allow dragging the window
+            if (y < obj->_titlebarHeight && x < (width - obj->_totalButtonWidth)) {
+                return SDL_HITTEST_DRAGGABLE;
+            }
+            else {
+                return SDL_HITTEST_NORMAL;
+            }
         }
-        else {
-            return SDL_HITTEST_NORMAL;
-        }
-    }
-    default:                return SDL_HITTEST_NORMAL;
+        default:                return SDL_HITTEST_NORMAL;
     }
 }
