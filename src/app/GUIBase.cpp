@@ -120,8 +120,8 @@ void GUIBase::run()
         );
 
         ImGui::Render();
-        //ImGui::UpdatePlatformWindows();
-        //ImGui::RenderPlatformWindowsDefault();
+        ImGui::UpdatePlatformWindows();
+        ImGui::RenderPlatformWindowsDefault();
 
         cmdRenderImGui(_commandBuffers[Queue::Graphics], iSwapchainImage);
 
@@ -237,6 +237,7 @@ void GUIBase::createSDL()
     }
 
     SDL_SetWindowHitTest(_window, sdlHitTest, this);
+    SDL_SetWindowPosition(_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 
     // Get the actual window size (may be different from requested size due to DPI scaling)
     SDL_GetWindowSizeInPixels(_window, &_width, &_height);
@@ -548,12 +549,13 @@ void GUIBase::createImGui()
 
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     // Enable Keyboard Controls
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
-    //io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;         // Enable Docking
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;         // Enable Docking
     //io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;       // Enable Multi-Viewport / Platform Windows
 
     // Setup Dear ImGui style
     ImGui::StyleColorsDark();
     //ImGui::StyleColorsLight();
+    ImGui_ImplSDL3_InitForVulkan(_window);
 
     ImGuiStyle& style = ImGui::GetStyle();
     style.ScaleAllSizes(_displayScale);
@@ -563,7 +565,6 @@ void GUIBase::createImGui()
     style.WindowRounding = 0.0f;
     style.Colors[ImGuiCol_WindowBg].w = 1.0f;
 
-    ImGui_ImplSDL3_InitForVulkan(_window);
     resizeImGui();
 
     ImFont* font = io.Fonts->AddFontFromMemoryCompressedTTF(inter_compressed_data, inter_compressed_size);
@@ -692,13 +693,10 @@ void GUIBase::onWindowResized()
         _width  = _pSwapchain->width();
         _height = _pSwapchain->height();
 
-        // The swapchain (and its image views) were recreated, so the framebuffers
-        // still reference the old, now-destroyed image views. Recreate them to
-        // avoid using stale VkImageView handles in vkCmdBeginRenderPass.
         destroyVulkanFramebuffers();
         createVulkanFramebuffers();
 
-        resizeImGui();
+        ImGui_ImplVulkan_SetMinImageCount(_pSwapchain->minImages());
     }
 }
 
