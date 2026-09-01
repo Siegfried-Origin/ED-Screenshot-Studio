@@ -2,6 +2,8 @@
 
 #include "util.h"
 
+#include <cassert>
+
 using namespace GPU;
 
 
@@ -18,7 +20,7 @@ Image::Image(
     std::vector<uint32_t> iQueueFamilyIdx)
     : _pDevice(pDevice)
     , _format(format)
-    , _extent({width, height, 1})
+    , _extent({ width, height, 1 })
 {
     initImage(
         usage,
@@ -71,6 +73,102 @@ Image::~Image()
 }
 
 
+void Image::resetImageAccess()
+{
+    _imageBarrier.srcAccessMask = VK_ACCESS_NONE;
+    _imageBarrier.dstAccessMask = VK_ACCESS_NONE;
+    _imageBarrierLastStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+}
+
+
+void Image::cmdBarrierTransition(
+    VkCommandBuffer commandBuffer,
+    VkPipelineStageFlags dstStageMask,
+    VkAccessFlags dstAccessMask,
+    VkImageLayout newLayout)
+{
+    _imageBarrier.dstAccessMask = dstAccessMask;
+    _imageBarrier.newLayout = newLayout;
+
+    vkCmdPipelineBarrier(
+        commandBuffer,
+        _imageBarrierLastStageMask,  // srcStageMask
+        dstStageMask,               // dstStageMask
+        0,                          // dependencyFlags
+        0, nullptr,                 // pMemoryBarriers
+        0, nullptr,                 // pBufferMemoryBarriers
+        1, &_imageBarrier           // pImageMemoryBarriers
+    );
+
+    _imageBarrier.srcAccessMask = dstAccessMask;
+    _imageBarrier.oldLayout = newLayout;
+    _imageBarrierLastStageMask = dstStageMask;
+}
+
+
+void Image::cmdBarrierTransition(
+    std::vector<GPU::Image*> images,
+    VkCommandBuffer commandBuffer,
+    VkPipelineStageFlags dstStageMask,
+    VkAccessFlags dstAccessMask,
+    VkImageLayout newLayout)
+{
+    // Try to combine the barriers if all images have the same source 
+    // stage mask
+    VkPipelineStageFlags srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+    bool commonSrcStageMask = true;
+    std::vector<VkImageMemoryBarrier> imageBarriers(images.size());
+
+    for (size_t i = 0; i < images.size(); ++i) {
+        images[i]->_imageBarrier.dstAccessMask = dstAccessMask;
+        images[i]->_imageBarrier.newLayout = newLayout;
+
+        if (i == 0) {
+            srcStageMask = images[i]->_imageBarrierLastStageMask;
+        }
+        else {
+            // If the source stage mask is different, we cannot combine the
+            // barriers
+            commonSrcStageMask = false;
+            break;
+        }
+
+        imageBarriers[i] = images[i]->_imageBarrier;
+    }
+
+    if (commonSrcStageMask) {
+        vkCmdPipelineBarrier(
+            commandBuffer,
+            srcStageMask,               // srcStageMask
+            dstStageMask,               // dstStageMask
+            0,                          // dependencyFlags
+            0, nullptr,                 // pMemoryBarriers
+            0, nullptr,                 // pBufferMemoryBarriers
+            static_cast<uint32_t>(imageBarriers.size()),
+            imageBarriers.data()        // pImageMemoryBarriers
+        );
+
+        for (size_t i = 0; i < images.size(); ++i) {
+            images[i]->_imageBarrier.srcAccessMask = dstAccessMask;
+            images[i]->_imageBarrier.oldLayout = newLayout;
+            images[i]->_imageBarrierLastStageMask = dstStageMask;
+        }
+    }
+    else {
+        // Combine barriers is not possible, so we need to issue separate
+        // barriers for each image
+        for (size_t i = 0; i < images.size(); ++i) {
+            images[i]->cmdBarrierTransition(
+                commandBuffer,
+                dstStageMask,
+                dstAccessMask,
+                newLayout
+            );
+        }
+    }
+}
+
+
 void Image::initImage(
     VkImageUsageFlags usage,
     uint32_t mips,
@@ -114,28 +212,28 @@ void Image::initImage(
     VK_THROW_IF_FAILED(vkBindImageMemory(_pDevice->device(), _image, _imageMemory, 0));
 
     VkImageAspectFlags aspectMaskWholeRange = VK_IMAGE_ASPECT_NONE;
-    VkImageAspectFlags aspectMaskImageView  = VK_IMAGE_ASPECT_NONE;
+    VkImageAspectFlags aspectMaskImageView = VK_IMAGE_ASPECT_NONE;
 
     if (usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) {
         switch (_format) {
-            case VK_FORMAT_D16_UNORM:
-            case VK_FORMAT_D32_SFLOAT:
-                aspectMaskWholeRange = VK_IMAGE_ASPECT_DEPTH_BIT;
-                break;
-            case VK_FORMAT_D16_UNORM_S8_UINT:
-            case VK_FORMAT_D24_UNORM_S8_UINT:
-            case VK_FORMAT_D32_SFLOAT_S8_UINT:
-                aspectMaskWholeRange = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
-                break;
-            case VK_FORMAT_S8_UINT:
-                aspectMaskWholeRange = VK_IMAGE_ASPECT_STENCIL_BIT;
-                break;
+        case VK_FORMAT_D16_UNORM:
+        case VK_FORMAT_D32_SFLOAT:
+            aspectMaskWholeRange = VK_IMAGE_ASPECT_DEPTH_BIT;
+            break;
+        case VK_FORMAT_D16_UNORM_S8_UINT:
+        case VK_FORMAT_D24_UNORM_S8_UINT:
+        case VK_FORMAT_D32_SFLOAT_S8_UINT:
+            aspectMaskWholeRange = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+            break;
+        case VK_FORMAT_S8_UINT:
+            aspectMaskWholeRange = VK_IMAGE_ASPECT_STENCIL_BIT;
+            break;
         }
         aspectMaskImageView = VK_IMAGE_ASPECT_DEPTH_BIT;
     }
     else {
         aspectMaskWholeRange = VK_IMAGE_ASPECT_COLOR_BIT;
-        aspectMaskImageView  = VK_IMAGE_ASPECT_COLOR_BIT;
+        aspectMaskImageView = VK_IMAGE_ASPECT_COLOR_BIT;
     }
 
     // Create image view
@@ -166,4 +264,17 @@ void Image::initImage(
     };
 
     VK_THROW_IF_FAILED(vkCreateImageView(_pDevice->device(), &imageViewCreateInfo, nullptr, &_imageView));
+
+    // Create a default image barrier for this image
+    _imageBarrier = {
+           VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr,
+           VK_ACCESS_NONE,                                      // srcAccessMask
+           VK_ACCESS_NONE,                                      // dstAccesMask
+           VK_IMAGE_LAYOUT_UNDEFINED,                           // oldLayout
+           VK_IMAGE_LAYOUT_UNDEFINED,                           // newLayout
+           VK_QUEUE_FAMILY_IGNORED,                             // srcQueueFamilyIndex
+           VK_QUEUE_FAMILY_IGNORED,                             // dstQueueFamilyIndex
+           _image,                                              // image
+           _wholeRange
+    };
 }

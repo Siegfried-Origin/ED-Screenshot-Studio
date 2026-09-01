@@ -51,6 +51,28 @@ namespace GPU
         // Texture size in bytes
         VkDeviceSize textureSize() const { return _textureSize; }
 
+        VkImageMemoryBarrier& imageBarrier() { return _imageBarrier; }
+        void setSrcStageMask(VkPipelineStageFlags srcStageMask) { _imageBarrierLastStageMask = srcStageMask; }
+
+        VkPipelineStageFlags lastStageMask() const { return _imageBarrierLastStageMask; }
+
+        void resetImageAccess();
+
+        void cmdBarrierTransition(
+            VkCommandBuffer commandBuffer,
+            VkPipelineStageFlags dstStageMask,
+            VkAccessFlags dstAccessMask,
+            VkImageLayout newLayout
+        );
+
+        static void cmdBarrierTransition(
+            std::vector<GPU::Image*> images,
+            VkCommandBuffer commandBuffer,
+            VkPipelineStageFlags dstStageMask,
+            VkAccessFlags dstAccessMask,
+            VkImageLayout newLayout
+        );
+
     private:
         void initImage(
             VkImageUsageFlags usage,
@@ -64,8 +86,8 @@ namespace GPU
 
         Device* _pDevice = nullptr;
 
-        VkImage _image              = VK_NULL_HANDLE;
-        VkImageView _imageView      = VK_NULL_HANDLE;
+        VkImage _image = VK_NULL_HANDLE;
+        VkImageView _imageView = VK_NULL_HANDLE;
         VkDeviceMemory _imageMemory = VK_NULL_HANDLE;
 
         VkImageSubresourceRange _wholeRange;
@@ -73,5 +95,8 @@ namespace GPU
         VkExtent3D _extent;
 
         VkDeviceSize _textureSize = 0;
+
+        VkImageMemoryBarrier _imageBarrier;
+        VkPipelineStageFlags _imageBarrierLastStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
     };
 }
