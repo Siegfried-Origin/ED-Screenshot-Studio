@@ -53,6 +53,18 @@ private:
     void createVulkan();
     void destroyVulkan();
 
+    void createVulkanInstance();
+    void destroyVulkanInstance();
+
+    void createVulkanDevice();
+    void destroyVulkanDevice();
+
+    void createVulkanSwapchain();
+    void destroyVulkanSwapchain();
+
+    void createVulkanCommandBuffers();
+    void destroyVulkanCommandBuffers();
+
     void createImGui();
     void resizeImGui();
     void cmdRenderImGui(VkCommandBuffer commandBuffer, VkImageView targetImageView);
@@ -79,13 +91,19 @@ private:
     float _displayScale = 1.f;
 
     // createVulkan
-    VkSurfaceKHR _surface = VK_NULL_HANDLE;
+
+    // createVulkanInstance
     GPU::Instance* _pInstance = nullptr;
+    
+    // createVulkanDevice
+    VkSurfaceKHR _surface = VK_NULL_HANDLE;
     GPU::Device* _pDevice = nullptr;
     GPU::PipelineCache* _pPipelineCache = nullptr;
+
+    // createVulkanSwapchain
     GPU::Swapchain* _pSwapchain = nullptr;
 
-    // Vulkan resources
+    // createVulkanCommandBuffers
     std::array<VkCommandPool, Queue::Count> _commandPools;
     std::array<VkCommandBuffer, Queue::Count> _commandBuffers;
     std::array<VkFence, Queue::Count> _fences;

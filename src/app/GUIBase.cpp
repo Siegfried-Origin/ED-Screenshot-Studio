@@ -257,6 +257,24 @@ void GUIBase::destroySDL()
 
 void GUIBase::createVulkan()
 {
+    createVulkanInstance();
+    createVulkanDevice();
+    createVulkanSwapchain();
+    createVulkanCommandBuffers();
+}
+
+
+void GUIBase::destroyVulkan()
+{
+    destroyVulkanCommandBuffers();
+    destroyVulkanSwapchain();
+    destroyVulkanDevice();
+    destroyVulkanInstance();
+}
+
+
+void GUIBase::createVulkanInstance()
+{
     // Query SDL for required Vulkan instance extensions
     uint32_t sdlINstsanceExtensionsCount = 0;
     const char* const* sdlInstanceExt = SDL_Vulkan_GetInstanceExtensions(&sdlINstsanceExtensionsCount);
@@ -282,7 +300,26 @@ void GUIBase::createVulkan()
 #endif // _DEBUG
 
     _pInstance = new GPU::Instance(enabledLayers, instanceExtensions);
+}
 
+
+void GUIBase::destroyVulkanInstance()
+{
+#ifndef NDEBUG
+    PFN_vkDestroyDebugUtilsMessengerEXT vkDestroyDebugUtilsMessengerEXT =
+        (PFN_vkDestroyDebugUtilsMessengerEXT)vkGetInstanceProcAddr(_pInstance->instance(), "vkDestroyDebugUtilsMessengerEXT");
+
+    vkDestroyDebugUtilsMessengerEXT(_pInstance->instance(), _debugUtilsMessenger, nullptr);
+#endif // _DEBUG
+    SDL_Vulkan_DestroySurface(_pInstance->instance(), _surface, nullptr);
+
+    delete _pInstance;
+    _pInstance = nullptr;
+}
+
+
+void GUIBase::createVulkanDevice()
+{
     // Redirect Vulkan validation layer messages to SDL Log
 #ifndef NDEBUG
     const VkDebugUtilsMessengerCreateInfoEXT debugUtilsMessengerCreateInfo = {
@@ -335,21 +372,46 @@ void GUIBase::createVulkan()
     vkGetPhysicalDeviceProperties(physicalDevice, &physicalDeviceProperties);
     SDL_Log("Selected device: %s", physicalDeviceProperties.deviceName);
     _gpuName = physicalDeviceProperties.deviceName;
-    
+
     void* features = GUIBase::allocRequiredFeatures();
     _pDevice = new GPU::Device(_pInstance->instance(), physicalDevice, queueFlags, deviceExtensions, features);
-    _pPipelineCache = new GPU::PipelineCache(_pDevice, "pipeline_cache.bin");
-    _pSwapchain = new GPU::Swapchain(_pDevice, _surface, _width, _height, true);
-
     freeRequiredFeatures(features);
 
+    _pPipelineCache = new GPU::PipelineCache(_pDevice, "pipeline_cache.bin");
+}
+
+
+void GUIBase::destroyVulkanDevice()
+{
+    delete _pPipelineCache;
+    _pPipelineCache = nullptr;
+
+    delete _pDevice;
+    _pDevice = nullptr;
+}
+
+
+void GUIBase::createVulkanSwapchain()
+{
+    _pSwapchain = new GPU::Swapchain(_pDevice, _surface, _width, _height, true);
+}
+
+
+void GUIBase::destroyVulkanSwapchain()
+{
+    delete _pSwapchain;
+    _pSwapchain = nullptr;
+}
+
+
+void GUIBase::createVulkanCommandBuffers()
+{
     // Init Vulkan resources
     for (uint32_t iQueue = 0; iQueue < Queue::Count; iQueue++) {
-
         const VkCommandPoolCreateInfo commandPoolCreateInfo = {
-                VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr,
-                VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-                device()->queueFamilyIdx(iQueue)
+            VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr,
+            VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+            device()->queueFamilyIdx(iQueue)
         };
 
         VK_THROW_IF_FAILED(vkCreateCommandPool(device()->device(), &commandPoolCreateInfo, nullptr, &_commandPools[iQueue]));
@@ -374,7 +436,7 @@ void GUIBase::createVulkan()
 }
 
 
-void GUIBase::destroyVulkan()
+void GUIBase::destroyVulkanCommandBuffers()
 {
     VK_THROW_IF_FAILED(vkWaitForFences(_pDevice->device(), _fences.size(), _fences.data(), VK_TRUE, UINT64_MAX));
 
@@ -386,26 +448,6 @@ void GUIBase::destroyVulkan()
         vkDestroyFence(_pDevice->device(), _fences[iQueue], nullptr);
         vkDestroyCommandPool(_pDevice->device(), _commandPools[iQueue], nullptr);
     }
-
-    delete _pSwapchain;
-    _pSwapchain = nullptr;
-
-    delete _pPipelineCache;
-    _pPipelineCache = nullptr;
-
-    delete _pDevice;
-    _pDevice = nullptr;
-
-#ifndef NDEBUG
-    PFN_vkDestroyDebugUtilsMessengerEXT vkDestroyDebugUtilsMessengerEXT =
-        (PFN_vkDestroyDebugUtilsMessengerEXT)vkGetInstanceProcAddr(_pInstance->instance(), "vkDestroyDebugUtilsMessengerEXT");
-
-    vkDestroyDebugUtilsMessengerEXT(_pInstance->instance(), _debugUtilsMessenger, nullptr);
-#endif // _DEBUG
-    SDL_Vulkan_DestroySurface(_pInstance->instance(), _surface, nullptr);
-
-    delete _pInstance;
-    _pInstance = nullptr;
 }
 
 
