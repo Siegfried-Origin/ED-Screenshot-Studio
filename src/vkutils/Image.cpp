@@ -204,7 +204,7 @@ void Image::initImage(
     const VkMemoryAllocateInfo memoryAllocateInfo = {
         VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, 0,
         _textureSize,
-        chooseMemoryTypeFromFlags(_pDevice->physicalDevice(), memoryRequirements, 0)
+        chooseMemoryTypeFromFlags(_pDevice->physicalDevice(), memoryRequirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
     };
 
     VK_THROW_IF_FAILED(vkAllocateMemory(_pDevice->device(), &memoryAllocateInfo, nullptr, &_imageMemory));
