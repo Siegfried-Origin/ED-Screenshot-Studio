@@ -85,6 +85,6 @@ target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_BINARY_DIR})
 target_compile_definitions(EDScreenshotStudio PRIVATE UNICODE _UNICODE)
 
-target_link_libraries(EDScreenshotStudio PRIVATE SDL3::SDL3 Vulkan::Vulkan imgui)
+target_link_libraries(EDScreenshotStudio PRIVATE SDL3::SDL3 Vulkan::Vulkan imgui zlib tiff tinyexr)
 
 install(TARGETS EDScreenshotStudio DESTINATION .)

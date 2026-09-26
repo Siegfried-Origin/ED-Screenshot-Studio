@@ -24,6 +24,18 @@ set(APP_IDENTIFIER_STR "siegfried.origin")
 
 configure_file(cmake/config.h.in config.h @ONLY)
 
+# Dependencies configuration (must be set before 3rdparty is built)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries" FORCE)
+set(ZLIB_USE_STATIC_LIBS ON CACHE BOOL "Use static zlib" FORCE)
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+
+# libtiff feature toggles
+set(jpeg OFF CACHE BOOL "" FORCE)
+set(webp OFF CACHE BOOL "" FORCE)
+set(zstd OFF CACHE BOOL "" FORCE)
+set(lzma OFF CACHE BOOL "" FORCE)
+set(jbig OFF CACHE BOOL "" FORCE)
+
 # Build
 add_subdirectory(3rdparty)
 add_subdirectory(tools)

@@ -1,2 +1,5 @@
 add_subdirectory(SDL)
 add_subdirectory(imgui)
+add_subdirectory(libtiff)
+add_subdirectory(zlib)
+add_subdirectory(tinyexr)

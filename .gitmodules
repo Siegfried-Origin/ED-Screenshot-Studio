@@ -4,3 +4,15 @@
 [submodule "3rdparty/imgui/imgui"]
 	path = 3rdparty/imgui/imgui
 	url = https://github.com/ocornut/imgui.git
+[submodule "3rdparty/libtiff"]
+	path = 3rdparty/libtiff
+	url = https://github.com/libsdl-org/libtiff
+[submodule "3rdparty/zlib"]
+	path = 3rdparty/zlib
+	url = https://github.com/madler/zlib
+[submodule "3rdparty/stb"]
+	path = 3rdparty/stb
+	url = https://github.com/nothings/stb.git
+[submodule "3rdparty/tinyexr"]
+	path = 3rdparty/tinyexr
+	url = https://github.com/syoyo/tinyexr.git
