@@ -19,9 +19,13 @@ public:
         VkImageLayout targetLayout
     ) override;
 
+private:
+    bool cmdProcessImage(VkCommandBuffer commandBuffer);
+
     virtual void eventFileDropped(const std::filesystem::path& filepath) override;
 
-private:
+    void openDocument(const std::filesystem::path& filepath);
+
     void beginMainWindow();
     void endMainWindow();
 

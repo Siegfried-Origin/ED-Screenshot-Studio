@@ -74,39 +74,13 @@ GUI::GUI()
         &cfgIcons
     );
 
-    const std::filesystem::path testImage = "C:\\samples\\test.tiff";
-
-    _pDocument = new Document(
-        device(),
-        _commandBuffers[Queue::Transfer],
-        _fences[Queue::Transfer],
-        device().queue(Queue::Transfer),
-        testImage
-    );
-
     _imageProcessingRenderer = new ImageProcessingRenderer(
         device(),
         *pipelineCache()
     );
 
-    _imageProcessingRenderer->setInputImage(&_pDocument->imageRGB());
-
-    // Initialize the control values from the renderer's current parameters.
-    _exposure = _imageProcessingRenderer->exposure().x;
-    _gamma    = _imageProcessingRenderer->gamma().x;
-
-    _processedImage = new GPU::Image(
-        device(),
-        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, // TODO
-        COMPOSITING_FORMAT,
-        _pDocument->imageRGB().width(),
-        _pDocument->imageRGB().height()
-    );
-
-    _imageDescriptorSet = ImGui_ImplVulkan_AddTexture(
-        _processedImage->imageView(),
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-    );
+    //const std::filesystem::path testImage = "C:\\samples\\test.tiff";
+    //openDocument(testImage);
 }
 
 
@@ -136,17 +110,7 @@ void GUI::render(
     VkImageLayout targetLayout
 )
 {
-    _imageProcessingRenderer->cmdRender(
-        commandBuffer,
-        *_processedImage
-    );
-
-    _processedImage->cmdBarrierTransition(
-        commandBuffer,
-        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-        VK_ACCESS_SHADER_READ_BIT,
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-    );
+    bool hasImage = cmdProcessImage(commandBuffer);
 
     ImGuiIO& io = ImGui::GetIO();
 
@@ -180,7 +144,10 @@ void GUI::render(
     }
 
     controlsPanel();
-    imageViewer();
+
+    if (hasImage) {
+        imageViewer();
+    }
 
     endMainWindow();
 
@@ -218,6 +185,34 @@ void GUI::render(
 }
 
 
+bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
+{
+    if (!_pDocument || !_processedImage) {
+        return false;
+    }
+
+    VkResult loaded = vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, 0);
+    
+    if (loaded != VK_SUCCESS) {
+        return false;
+    }
+
+    _imageProcessingRenderer->cmdRender(
+        commandBuffer,
+        *_processedImage
+    );
+
+    _processedImage->cmdBarrierTransition(
+        commandBuffer,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        VK_ACCESS_SHADER_READ_BIT,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+    );
+
+    return true;
+}
+
+
 void GUI::controlsPanel()
 {
     if (ImGui::Begin("Controls")) {
@@ -243,10 +238,10 @@ void GUI::imageViewer()
     ImGui::PopStyleVar();
 
     if (open) {
-        const ImVec2 canvasPos = ImGui::GetCursorScreenPos();
+        const ImVec2 canvasPos  = ImGui::GetCursorScreenPos();
         const ImVec2 canvasSize = ImGui::GetContentRegionAvail();
 
-        const float imageWidth = (float)_pDocument->imageRGB().width();
+        const float imageWidth  = (float)_pDocument->imageRGB().width();
         const float imageHeight = (float)_pDocument->imageRGB().height();
 
         const bool canvasValid = canvasSize.x > 0.0f && canvasSize.y > 0.0f;
@@ -419,17 +414,53 @@ void GUI::eventFileDropped(const std::filesystem::path& filepath)
     std::string ext = filepath.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 
-    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp") {
-        if (_pDocument) {
-            delete _pDocument;
-            _pDocument = nullptr;
-        }
+    if (ext == ".tiff" || ext == ".exr") {
         try {
-            //_pDocument = new Document(device());
+            openDocument(filepath);
         }
         catch (const std::exception& e) {
             //std::cerr << "Failed to load image: " << e.what() << std::endl;
         }
+    }
+}
+
+
+void GUI::openDocument(const std::filesystem::path& filepath)
+{
+    if (_pDocument) {
+        delete _pDocument;
+        _pDocument = nullptr;
+    }
+    try {
+        _pDocument = new Document(
+            device(),
+            _commandBuffers[Queue::Transfer],
+            _fences[Queue::Transfer],
+            device().queue(Queue::Transfer),
+            filepath
+        );
+
+        _imageProcessingRenderer->setInputImage(&_pDocument->imageRGB());
+
+        // Initialize the control values from the renderer's current parameters.
+        _exposure   = _imageProcessingRenderer->exposure().x;
+        _gamma      = _imageProcessingRenderer->gamma().x;
+
+        _processedImage = new GPU::Image(
+            device(),
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, // TODO
+            COMPOSITING_FORMAT,
+            _pDocument->imageRGB().width(),
+            _pDocument->imageRGB().height()
+        );
+
+        _imageDescriptorSet = ImGui_ImplVulkan_AddTexture(
+            _processedImage->imageView(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+        );
+    }
+    catch (const std::exception& e) {
+        //std::cerr << "Failed to load image: " << e.what() << std::endl;
     }
 }
 
