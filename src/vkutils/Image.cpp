@@ -8,7 +8,7 @@ using namespace GPU;
 
 
 Image::Image(
-    Device* pDevice,
+    const Device& device,
     VkImageUsageFlags usage,
     VkFormat format,
     uint32_t width, uint32_t height,
@@ -18,7 +18,7 @@ Image::Image(
     VkSampleCountFlagBits samples,
     VkSharingMode sharingMode,
     std::vector<uint32_t> iQueueFamilyIdx)
-    : _pDevice(pDevice)
+    : _device(device)
     , _format(format)
     , _extent({ width, height, 1 })
 {
@@ -36,7 +36,7 @@ Image::Image(
 
 Image::Image(
     const char* debugName,
-    Device* pDevice,
+    const Device& device,
     VkImageUsageFlags usage,
     VkFormat format,
     uint32_t width, uint32_t height,
@@ -46,7 +46,7 @@ Image::Image(
     VkSampleCountFlagBits samples,
     VkSharingMode sharingMode,
     std::vector<uint32_t> iQueueFamilyIdx)
-    : _pDevice(pDevice)
+    : _device(device)
     , _format(format)
     , _extent({ width, height, 1 })
 {
@@ -60,16 +60,16 @@ Image::Image(
         iQueueFamilyIdx
     );
 
-    _pDevice->setObjectName(reinterpret_cast<uint64_t>(_image), VK_OBJECT_TYPE_IMAGE, debugName);
+    _device.setObjectName(reinterpret_cast<uint64_t>(_image), VK_OBJECT_TYPE_IMAGE, debugName);
 }
 
 
 
 Image::~Image()
 {
-    if (_imageView)     vkDestroyImageView(_pDevice->device(), _imageView, nullptr);
-    if (_image)         vkDestroyImage(_pDevice->device(), _image, nullptr);
-    if (_imageMemory)   vkFreeMemory(_pDevice->device(), _imageMemory, nullptr);
+    if (_imageView)     vkDestroyImageView(_device.device(), _imageView, nullptr);
+    if (_image)         vkDestroyImage(_device.device(), _image, nullptr);
+    if (_imageMemory)   vkFreeMemory(_device.device(), _imageMemory, nullptr);
 }
 
 
@@ -194,22 +194,22 @@ void Image::initImage(
         VK_IMAGE_LAYOUT_UNDEFINED
     };
 
-    VK_THROW_IF_FAILED(vkCreateImage(_pDevice->device(), &imageCreateInfo, nullptr, &_image));
+    VK_THROW_IF_FAILED(vkCreateImage(_device.device(), &imageCreateInfo, nullptr, &_image));
 
     VkMemoryRequirements memoryRequirements;
-    vkGetImageMemoryRequirements(_pDevice->device(), _image, &memoryRequirements);
+    vkGetImageMemoryRequirements(_device.device(), _image, &memoryRequirements);
 
     _textureSize = memoryRequirements.size;
 
     const VkMemoryAllocateInfo memoryAllocateInfo = {
         VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, 0,
         _textureSize,
-        chooseMemoryTypeFromFlags(_pDevice->physicalDevice(), memoryRequirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
+        chooseMemoryTypeFromFlags(_device.physicalDevice(), memoryRequirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
     };
 
-    VK_THROW_IF_FAILED(vkAllocateMemory(_pDevice->device(), &memoryAllocateInfo, nullptr, &_imageMemory));
+    VK_THROW_IF_FAILED(vkAllocateMemory(_device.device(), &memoryAllocateInfo, nullptr, &_imageMemory));
 
-    VK_THROW_IF_FAILED(vkBindImageMemory(_pDevice->device(), _image, _imageMemory, 0));
+    VK_THROW_IF_FAILED(vkBindImageMemory(_device.device(), _image, _imageMemory, 0));
 
     VkImageAspectFlags aspectMaskWholeRange = VK_IMAGE_ASPECT_NONE;
     VkImageAspectFlags aspectMaskImageView = VK_IMAGE_ASPECT_NONE;
@@ -263,7 +263,7 @@ void Image::initImage(
         }
     };
 
-    VK_THROW_IF_FAILED(vkCreateImageView(_pDevice->device(), &imageViewCreateInfo, nullptr, &_imageView));
+    VK_THROW_IF_FAILED(vkCreateImageView(_device.device(), &imageViewCreateInfo, nullptr, &_imageView));
 
     // Create a default image barrier for this image
     _imageBarrier = {

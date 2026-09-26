@@ -5,8 +5,11 @@
 using namespace GPU;
 
 
-CommandPool::CommandPool(Device* pDevice, uint32_t queueFamilyIdx, uint32_t nCommandBuffers)
-    : _pDevice(pDevice)
+CommandPool::CommandPool(
+    const Device& device,
+    uint32_t queueFamilyIdx,
+    uint32_t nCommandBuffers)
+    : _device(device)
     , _commandBuffers(nCommandBuffers)
 {
     const VkCommandPoolCreateInfo commandPoolCreateInfo = {
@@ -15,7 +18,7 @@ CommandPool::CommandPool(Device* pDevice, uint32_t queueFamilyIdx, uint32_t nCom
         queueFamilyIdx                                  // queueFamilyIndex
     };
 
-    VK_THROW_IF_FAILED(vkCreateCommandPool(_pDevice->device(), &commandPoolCreateInfo, nullptr, &_commandPool));
+    VK_THROW_IF_FAILED(vkCreateCommandPool(_device.device(), &commandPoolCreateInfo, nullptr, &_commandPool));
 
     const VkCommandBufferAllocateInfo commandBufferAllocateInfo = {
         VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr,    // sType, pNext
@@ -24,13 +27,13 @@ CommandPool::CommandPool(Device* pDevice, uint32_t queueFamilyIdx, uint32_t nCom
         nCommandBuffers                                             // commandBufferCount
     };
 
-    VK_THROW_IF_FAILED(vkAllocateCommandBuffers(_pDevice->device(), &commandBufferAllocateInfo, _commandBuffers.data()));
+    VK_THROW_IF_FAILED(vkAllocateCommandBuffers(_device.device(), &commandBufferAllocateInfo, _commandBuffers.data()));
 }
 
 
 CommandPool::~CommandPool()
 {
-    vkFreeCommandBuffers(_pDevice->device(), _commandPool, (uint32_t)_commandBuffers.size(), _commandBuffers.data());
+    vkFreeCommandBuffers(_device.device(), _commandPool, (uint32_t)_commandBuffers.size(), _commandBuffers.data());
     
-    if (_commandPool) vkDestroyCommandPool(_pDevice->device(), _commandPool, nullptr);
+    if (_commandPool) vkDestroyCommandPool(_device.device(), _commandPool, nullptr);
 }

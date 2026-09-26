@@ -41,7 +41,7 @@ public:
     virtual void eventFileDropped(const std::filesystem::path& filepath) = 0;
 
 protected:
-    GPU::Device* device() const { return _pDevice; }
+    const GPU::Device& device() const { return *_pDevice; }
     GPU::PipelineCache* pipelineCache() const { return _pPipelineCache; }
     std::string& gpuName() { return _gpuName; }
     bool borderlessWindow() const { return _borderlessWindow; }

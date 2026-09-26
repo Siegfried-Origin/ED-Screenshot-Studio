@@ -9,7 +9,7 @@ namespace GPU
     {
     public:
         Buffer(
-            Device* pDevice,
+            const Device& device,
             VkDeviceSize size,
             VkBufferUsageFlags usage,
             VkMemoryPropertyFlags memoryPropertyFlags,
@@ -18,7 +18,7 @@ namespace GPU
 
         Buffer(
             const char* debugName,
-            Device* pDevice,
+            const Device& device,
             VkDeviceSize size,
             VkBufferUsageFlags usage,
             VkMemoryPropertyFlags memoryPropertyFlags,
@@ -47,7 +47,7 @@ namespace GPU
             VkSharingMode sharingMode
         );
 
-        Device* _pDevice = nullptr;
+        const Device& _device;
 
         VkBuffer _buffer                = VK_NULL_HANDLE;
         VkDeviceMemory _bufferMemory    = VK_NULL_HANDLE;

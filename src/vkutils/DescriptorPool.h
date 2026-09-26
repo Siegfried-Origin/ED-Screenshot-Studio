@@ -8,7 +8,7 @@ namespace GPU
     {
     public:
         DescriptorPool(
-            Device* pDevice,
+            const Device& device,
             const std::vector<std::vector<VkDescriptorSetLayoutBinding>>& bindings
         );
 
@@ -17,7 +17,7 @@ namespace GPU
         VkDescriptorPool handle() const { return _descriptorPool; }
 
     private:
-        Device* _rDevice = nullptr;
+        const Device& _device;
 
         VkDescriptorPool _descriptorPool = VK_NULL_HANDLE;
     };

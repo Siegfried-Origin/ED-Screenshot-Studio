@@ -6,13 +6,13 @@ using namespace GPU;
 
 
 Buffer::Buffer(
-    Device* pDevice,
+    const Device& device,
     VkDeviceSize size,
     VkBufferUsageFlags usage,
     VkMemoryPropertyFlags memoryPropertyFlags,
     const std::vector<uint32_t>& iQueueFamilies,
     VkSharingMode sharingMode)
-    : _pDevice(pDevice)
+    : _device(device)
     , _size(size)
 {
     initBuffer(usage, memoryPropertyFlags, iQueueFamilies, sharingMode);
@@ -21,37 +21,37 @@ Buffer::Buffer(
 
 Buffer::Buffer(
     const char* debugName,
-    Device* pDevice,
+    const Device& device,
     VkDeviceSize size,
     VkBufferUsageFlags usage,
     VkMemoryPropertyFlags memoryPropertyFlags,
     const std::vector<uint32_t>& iQueueFamilies,
     VkSharingMode sharingMode)
-    : _pDevice(pDevice)
+    : _device(device)
     , _size(size)
 {
     initBuffer(usage, memoryPropertyFlags, iQueueFamilies, sharingMode);
-    _pDevice->setObjectName(reinterpret_cast<uint64_t>(_buffer), VK_OBJECT_TYPE_BUFFER, debugName);
+    _device.setObjectName(reinterpret_cast<uint64_t>(_buffer), VK_OBJECT_TYPE_BUFFER, debugName);
 }
 
 
 Buffer::~Buffer()
 {
     if (_bindedMemory)  unbind();
-    if (_buffer)        vkDestroyBuffer(_pDevice->device(), _buffer, nullptr);
-    if (_bufferMemory)  vkFreeMemory(_pDevice->device(), _bufferMemory, nullptr);
+    if (_buffer)        vkDestroyBuffer(_device.device(), _buffer, nullptr);
+    if (_bufferMemory)  vkFreeMemory(_device.device(), _bufferMemory, nullptr);
 }
 
 
 void Buffer::bind()
 {
-    VK_THROW_IF_FAILED(vkMapMemory(_pDevice->device(), _bufferMemory, 0, VK_WHOLE_SIZE, 0, (void**)&_bindedMemory));
+    VK_THROW_IF_FAILED(vkMapMemory(_device.device(), _bufferMemory, 0, VK_WHOLE_SIZE, 0, (void**)&_bindedMemory));
 }
 
 
 void Buffer::unbind()
 {
-    vkUnmapMemory(_pDevice->device(), _bufferMemory);
+    vkUnmapMemory(_device.device(), _bufferMemory);
     _bindedMemory = nullptr;
 }
 
@@ -63,7 +63,7 @@ void Buffer::refreshDeviceToHostMemory()
         _bufferMemory, 0, VK_WHOLE_SIZE                     // memory, offset, size
     };
 
-    VK_THROW_IF_FAILED(vkInvalidateMappedMemoryRanges(_pDevice->device(), 1, &wholeRange));
+    VK_THROW_IF_FAILED(vkInvalidateMappedMemoryRanges(_device.device(), 1, &wholeRange));
 }
 
 
@@ -74,7 +74,7 @@ void Buffer::refreshHostToDeviceMemory()
         _bufferMemory, 0, VK_WHOLE_SIZE                     // memory, offset, size
     };
 
-    VK_THROW_IF_FAILED(vkFlushMappedMemoryRanges(_pDevice->device(), 1, &wholeRange));
+    VK_THROW_IF_FAILED(vkFlushMappedMemoryRanges(_device.device(), 1, &wholeRange));
 }
 
 
@@ -92,17 +92,17 @@ void Buffer::initBuffer(
         (uint32_t)iQueueFamilies.size(), iQueueFamilies.data()  // queueFamilyIndices
     };
 
-    VK_THROW_IF_FAILED(vkCreateBuffer(_pDevice->device(), &bufferCreateInfo, nullptr, &_buffer));
+    VK_THROW_IF_FAILED(vkCreateBuffer(_device.device(), &bufferCreateInfo, nullptr, &_buffer));
 
     VkMemoryRequirements memoryRequirements;
-    vkGetBufferMemoryRequirements(_pDevice->device(), _buffer, &memoryRequirements);
+    vkGetBufferMemoryRequirements(_device.device(), _buffer, &memoryRequirements);
 
     const VkMemoryAllocateInfo memoryAllocateInfo = {
         VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, 0,
         memoryRequirements.size,
-        chooseMemoryTypeFromFlags(_pDevice->physicalDevice(), memoryRequirements, memoryPropertyFlags)
+        chooseMemoryTypeFromFlags(_device.physicalDevice(), memoryRequirements, memoryPropertyFlags)
     };
 
-    VK_THROW_IF_FAILED(vkAllocateMemory(_pDevice->device(), &memoryAllocateInfo, nullptr, &_bufferMemory));
-    VK_THROW_IF_FAILED(vkBindBufferMemory(_pDevice->device(), _buffer, _bufferMemory, 0));
+    VK_THROW_IF_FAILED(vkAllocateMemory(_device.device(), &memoryAllocateInfo, nullptr, &_bufferMemory));
+    VK_THROW_IF_FAILED(vkBindBufferMemory(_device.device(), _buffer, _bufferMemory, 0));
 }

@@ -10,7 +10,7 @@ namespace GPU
     {
     public:
         Swapchain(
-            Device* pDevice,
+            const Device& device,
             VkSurfaceKHR surface,
             uint32_t width, uint32_t height,
             bool vsync = true,
@@ -50,7 +50,7 @@ namespace GPU
         static VkCompositeAlphaFlagBitsKHR chooseCompositeAlpha(const VkSurfaceCapabilitiesKHR& caps);
 
     protected:
-        Device* _rDevice;
+        const Device& _device;
 
         VkSurfaceKHR _surface;
         VkSwapchainKHR _swapchain;

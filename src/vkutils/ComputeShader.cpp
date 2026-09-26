@@ -5,9 +5,9 @@
 using namespace GPU;
 
 ComputeShader::ComputeShader(
-    Device* pDevice,
+    const Device& device,
     const std::filesystem::path& shaderPath)
-    : _pDevice(pDevice)
+    : _device(device)
 {
     std::vector<char> bytecode;
     loadFile(shaderPath, bytecode);
@@ -18,15 +18,15 @@ ComputeShader::ComputeShader(
         reinterpret_cast<const uint32_t*>(bytecode.data())              // SPIRV
     };
 
-    VK_THROW_IF_FAILED(vkCreateShaderModule(_pDevice->device(), &shaderModuleCreateInfo, nullptr, &_shaderModule));
+    VK_THROW_IF_FAILED(vkCreateShaderModule(_device.device(), &shaderModuleCreateInfo, nullptr, &_shaderModule));
 }
 
 
 ComputeShader::ComputeShader(
-    Device* pDevice,
+    const Device& device,
     size_t codeSize,
     const uint32_t* pCode)
-    : _pDevice(pDevice)
+    : _device(device)
 {
     const VkShaderModuleCreateInfo shaderModuleCreateInfo = {
         VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,        // sType, pNext, flags
@@ -34,23 +34,23 @@ ComputeShader::ComputeShader(
         pCode                                                           // SPIRV
     };
 
-    VK_THROW_IF_FAILED(vkCreateShaderModule(_pDevice->device(), &shaderModuleCreateInfo, nullptr, &_shaderModule));
+    VK_THROW_IF_FAILED(vkCreateShaderModule(_device.device(), &shaderModuleCreateInfo, nullptr, &_shaderModule));
 }
 
 
 ComputeShader::~ComputeShader()
 {
-    vkDeviceWaitIdle(_pDevice->device());
+    vkDeviceWaitIdle(_device.device());
 
-    if (_shaderModule) vkDestroyShaderModule(_pDevice->device(), _shaderModule, nullptr);
+    if (_shaderModule) vkDestroyShaderModule(_device.device(), _shaderModule, nullptr);
 
     for (VkDescriptorSetLayout& descriptorSetLayout : _descriptorSetLayouts) {
-        vkDestroyDescriptorSetLayout(_pDevice->device(), descriptorSetLayout, nullptr);
+        vkDestroyDescriptorSetLayout(_device.device(), descriptorSetLayout, nullptr);
     }
 
-    if (_descriptorPool) vkDestroyDescriptorPool(_pDevice->device(), _descriptorPool, nullptr);
+    if (_descriptorPool) vkDestroyDescriptorPool(_device.device(), _descriptorPool, nullptr);
 
-    if (_pipelineLayout) vkDestroyPipelineLayout(_pDevice->device(), _pipelineLayout, nullptr);
+    if (_pipelineLayout) vkDestroyPipelineLayout(_device.device(), _pipelineLayout, nullptr);
 }
 
 // TODO remove
@@ -76,7 +76,7 @@ void ComputeShader::createPipelineLayout()
         getPushConstantRanges()                                     // pushConstantRanges
     };
 
-    VK_THROW_IF_FAILED(vkCreatePipelineLayout(_pDevice->device(), &pipelineLayoutCreateInfo, nullptr, &_pipelineLayout));
+    VK_THROW_IF_FAILED(vkCreatePipelineLayout(_device.device(), &pipelineLayoutCreateInfo, nullptr, &_pipelineLayout));
 }
 
 
@@ -94,7 +94,7 @@ void ComputeShader::createDescriptorSetLayouts(
             bidindings[iSet].data()
         };
 
-        VK_THROW_IF_FAILED(vkCreateDescriptorSetLayout(_pDevice->device(), &descriptorSetLayoutCreateInfo, nullptr, &_descriptorSetLayouts[iSet]));
+        VK_THROW_IF_FAILED(vkCreateDescriptorSetLayout(_device.device(), &descriptorSetLayoutCreateInfo, nullptr, &_descriptorSetLayouts[iSet]));
 
         // Keep track of all binding to allocate the descriptor pool
         for (const VkDescriptorSetLayoutBinding& binding : bidindings[iSet]) {
@@ -110,7 +110,7 @@ void ComputeShader::createDescriptorSetLayouts(
         (uint32_t)descriptorPoolSizes.size(), descriptorPoolSizes.data() // descriptorPoolSizes
     };
 
-    VK_THROW_IF_FAILED(vkCreateDescriptorPool(_pDevice->device(), &descriptorPoolCreateInfo, nullptr, &_descriptorPool));
+    VK_THROW_IF_FAILED(vkCreateDescriptorPool(_device.device(), &descriptorPoolCreateInfo, nullptr, &_descriptorPool));
 
     // TODO: remove, shall be handled outside
     _descriptorSets.resize(bidindings.size());
@@ -123,6 +123,6 @@ void ComputeShader::createDescriptorSetLayouts(
             &_descriptorSetLayouts[iSet]                                // pSetLayouts
         };
 
-        VK_THROW_IF_FAILED(vkAllocateDescriptorSets(_pDevice->device(), &descriptorSetAllocateInfo, &_descriptorSets[iSet]));
+        VK_THROW_IF_FAILED(vkAllocateDescriptorSets(_device.device(), &descriptorSetAllocateInfo, &_descriptorSets[iSet]));
     }
 }

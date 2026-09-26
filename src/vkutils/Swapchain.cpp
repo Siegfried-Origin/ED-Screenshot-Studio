@@ -8,12 +8,12 @@ using namespace GPU;
 
 
 Swapchain::Swapchain(
-    Device* pDevice,
+    const Device& device,
     VkSurfaceKHR surface,
     uint32_t width, uint32_t height,
     bool vsync,
     VkImageLayout optimalLayout)
-    : _rDevice(pDevice)
+    : _device(device)
     , _optimalLayout(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
     , _surface(surface)
     , _swapchain(VK_NULL_HANDLE)
@@ -35,26 +35,24 @@ Swapchain::~Swapchain()
                 &timelineValue                                  // pValues
             };
             
-            vkWaitSemaphores(_rDevice->device(), &waitInfo, UINT64_MAX);
+            vkWaitSemaphores(_device.device(), &waitInfo, UINT64_MAX);
         }
     }
 
     for (uint32_t i = 0; i < _nSwapchainImages; i++) {
-        vkDestroyImageView(_rDevice->device(), _swapchainImageViews[i], nullptr);
-        vkDestroySemaphore(_rDevice->device(), _semaphoreImageAcquired[i], nullptr);
-        vkDestroySemaphore(_rDevice->device(), _semaphoreRenderReady[i], nullptr);
+        vkDestroyImageView(_device.device(), _swapchainImageViews[i], nullptr);
+        vkDestroySemaphore(_device.device(), _semaphoreImageAcquired[i], nullptr);
+        vkDestroySemaphore(_device.device(), _semaphoreRenderReady[i], nullptr);
     }
 
-    vkDestroySemaphore(_rDevice->device(), _semaphoreTimeline, nullptr);
+    vkDestroySemaphore(_device.device(), _semaphoreTimeline, nullptr);
 
-    vkDestroySwapchainKHR(_rDevice->device(), _swapchain, nullptr);
+    vkDestroySwapchainKHR(_device.device(), _swapchain, nullptr);
 }
 
 
 void Swapchain::updateSwapchain(uint32_t width, uint32_t height, bool vsync)
 {
-    //VK_THROW_IF_FAILED(vkDeviceWaitIdle(_rDevice->device()));
-
     for (uint64_t timelineValue : _imageTimelineValue) {
         if (timelineValue > 0) {
             const VkSemaphoreWaitInfo waitInfo = {
@@ -63,7 +61,7 @@ void Swapchain::updateSwapchain(uint32_t width, uint32_t height, bool vsync)
                 1, &_semaphoreTimeline,                         // semaphoreCount, pSemaphores
                 &timelineValue                                  // pValues
             };
-            VK_THROW_IF_FAILED(vkWaitSemaphores(_rDevice->device(), &waitInfo, UINT64_MAX));
+            VK_THROW_IF_FAILED(vkWaitSemaphores(_device.device(), &waitInfo, UINT64_MAX));
         }
     }
 
@@ -71,14 +69,14 @@ void Swapchain::updateSwapchain(uint32_t width, uint32_t height, bool vsync)
 
     // Find surface capabilties
     VkSurfaceCapabilitiesKHR surfaceCapabilities;
-    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(_rDevice->physicalDevice(), _surface, &surfaceCapabilities);
+    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(_device.physicalDevice(), _surface, &surfaceCapabilities);
 
     uint32_t nFormats;
     std::vector<VkSurfaceFormatKHR> supportedFormats;
 
-    vkGetPhysicalDeviceSurfaceFormatsKHR(_rDevice->physicalDevice(), _surface, &nFormats, nullptr);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(_device.physicalDevice(), _surface, &nFormats, nullptr);
     supportedFormats.resize(nFormats);
-    vkGetPhysicalDeviceSurfaceFormatsKHR(_rDevice->physicalDevice(), _surface, &nFormats, supportedFormats.data());
+    vkGetPhysicalDeviceSurfaceFormatsKHR(_device.physicalDevice(), _surface, &nFormats, supportedFormats.data());
 
     bool formatFound = false;
 
@@ -140,16 +138,16 @@ void Swapchain::updateSwapchain(uint32_t width, uint32_t height, bool vsync)
         oldSwapchain                                            // oldSwapchain
     };
 
-    VK_THROW_IF_FAILED(vkCreateSwapchainKHR(_rDevice->device(), &swapchainCreateInfo, nullptr, &_swapchain));
+    VK_THROW_IF_FAILED(vkCreateSwapchainKHR(_device.device(), &swapchainCreateInfo, nullptr, &_swapchain));
 
     if (oldSwapchain != VK_NULL_HANDLE) {
-        vkDestroySwapchainKHR(_rDevice->device(), oldSwapchain, nullptr);
+        vkDestroySwapchainKHR(_device.device(), oldSwapchain, nullptr);
     }
 
     // Get images
-    vkGetSwapchainImagesKHR(_rDevice->device(), _swapchain, &_nSwapchainImages, nullptr);
+    vkGetSwapchainImagesKHR(_device.device(), _swapchain, &_nSwapchainImages, nullptr);
     _swapchainImages.resize(_nSwapchainImages);
-    vkGetSwapchainImagesKHR(_rDevice->device(), _swapchain, &_nSwapchainImages, _swapchainImages.data());
+    vkGetSwapchainImagesKHR(_device.device(), _swapchain, &_nSwapchainImages, _swapchainImages.data());
 
     initSwapchainResources();
 
@@ -162,21 +160,21 @@ void Swapchain::initSwapchainResources()
 {
     // Free resources
     for (VkImageView& imageView : _swapchainImageViews) {
-        vkDestroyImageView(_rDevice->device(), imageView, nullptr);
+        vkDestroyImageView(_device.device(), imageView, nullptr);
         imageView = VK_NULL_HANDLE;
     }
 
     for (VkSemaphore& semaphore : _semaphoreImageAcquired) {
-        vkDestroySemaphore(_rDevice->device(), semaphore, nullptr);
+        vkDestroySemaphore(_device.device(), semaphore, nullptr);
         semaphore = VK_NULL_HANDLE;
     }
 
     for (VkSemaphore& semaphore : _semaphoreRenderReady) {
-        vkDestroySemaphore(_rDevice->device(), semaphore, nullptr);
+        vkDestroySemaphore(_device.device(), semaphore, nullptr);
         semaphore = VK_NULL_HANDLE;
     }
 
-    vkDestroySemaphore(_rDevice->device(), _semaphoreTimeline, nullptr);
+    vkDestroySemaphore(_device.device(), _semaphoreTimeline, nullptr);
 
     // Create imageviews
     _swapchainImageViews.resize(_nSwapchainImages);
@@ -200,7 +198,7 @@ void Swapchain::initSwapchainResources()
             }
         };
 
-        VK_THROW_IF_FAILED(vkCreateImageView(_rDevice->device(), &imageViewCreateInfo, nullptr, &_swapchainImageViews[i]));
+        VK_THROW_IF_FAILED(vkCreateImageView(_device.device(), &imageViewCreateInfo, nullptr, &_swapchainImageViews[i]));
     }
 
     // Create synchronization tools
@@ -211,16 +209,16 @@ void Swapchain::initSwapchainResources()
     _imageTimelineValue.resize(_nSwapchainImages);
 
     for (uint32_t i = 0; i < _nSwapchainImages; i++) {
-        VK_THROW_IF_FAILED(vkCreateSemaphore(_rDevice->device(), &semaphoreBinaryCreateInfo, nullptr, &_semaphoreImageAcquired[i]));
-        VK_THROW_IF_FAILED(vkCreateSemaphore(_rDevice->device(), &semaphoreBinaryCreateInfo, nullptr, &_semaphoreRenderReady[i]));
+        VK_THROW_IF_FAILED(vkCreateSemaphore(_device.device(), &semaphoreBinaryCreateInfo, nullptr, &_semaphoreImageAcquired[i]));
+        VK_THROW_IF_FAILED(vkCreateSemaphore(_device.device(), &semaphoreBinaryCreateInfo, nullptr, &_semaphoreRenderReady[i]));
         _imageTimelineValue[i] = 0;
 
         std::stringstream debugName;
         debugName << "Swapchain::semaphoreImageAcquired[" << i << "]";
-        _rDevice->setObjectName(reinterpret_cast<uint64_t>(_semaphoreImageAcquired[i]), VK_OBJECT_TYPE_SEMAPHORE, debugName.str().c_str());
+        _device.setObjectName(reinterpret_cast<uint64_t>(_semaphoreImageAcquired[i]), VK_OBJECT_TYPE_SEMAPHORE, debugName.str().c_str());
         debugName.str(""); // Clear the stream
         debugName << "Swapchain::semaphoreRenderReady[" << i << "]";
-        _rDevice->setObjectName(reinterpret_cast<uint64_t>(_semaphoreRenderReady[i]), VK_OBJECT_TYPE_SEMAPHORE, debugName.str().c_str());
+        _device.setObjectName(reinterpret_cast<uint64_t>(_semaphoreRenderReady[i]), VK_OBJECT_TYPE_SEMAPHORE, debugName.str().c_str());
     }
 
     _timelineValue = 0;
@@ -233,8 +231,8 @@ void Swapchain::initSwapchainResources()
 
     const VkSemaphoreCreateInfo semaphoreTimelineCreateInfo = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, &timelineCreateInfo, 0 };
 
-    VK_THROW_IF_FAILED(vkCreateSemaphore(_rDevice->device(), &semaphoreTimelineCreateInfo, nullptr, &_semaphoreTimeline));
-    _rDevice->setObjectName(reinterpret_cast<uint64_t>(_semaphoreTimeline), VK_OBJECT_TYPE_SEMAPHORE, "Swapchain::semaphoreTimeline");
+    VK_THROW_IF_FAILED(vkCreateSemaphore(_device.device(), &semaphoreTimelineCreateInfo, nullptr, &_semaphoreTimeline));
+    _device.setObjectName(reinterpret_cast<uint64_t>(_semaphoreTimeline), VK_OBJECT_TYPE_SEMAPHORE, "Swapchain::semaphoreTimeline");
 }
 
 
@@ -250,7 +248,7 @@ VkResult Swapchain::acquireNextImage(
     }
 
     const VkResult result = vkAcquireNextImageKHR(
-        _rDevice->device(),
+        _device.device(),
         _swapchain,
         UINT64_MAX,
         _semaphoreImageAcquired[_iCurrFrame],
@@ -272,7 +270,7 @@ VkResult Swapchain::acquireNextImage(
             &_imageTimelineValue[_iSwapchainImage]          // pValues
         };
 
-        VK_THROW_IF_FAILED(vkWaitSemaphores(_rDevice->device(), &waitInfo, UINT64_MAX));
+        VK_THROW_IF_FAILED(vkWaitSemaphores(_device.device(), &waitInfo, UINT64_MAX));
     }
 
     _timelineValue++;

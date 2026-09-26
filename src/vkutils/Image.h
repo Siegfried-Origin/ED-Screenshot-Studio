@@ -12,7 +12,7 @@ namespace GPU
     {
     public:
         Image(
-            Device* pDevice,
+            const Device& device,
             VkImageUsageFlags usage,
             VkFormat format,
             uint32_t width, uint32_t height,
@@ -26,7 +26,7 @@ namespace GPU
 
         Image(
             const char* debugName,
-            Device* pDevice,
+            const Device& device,
             VkImageUsageFlags usage,
             VkFormat format,
             uint32_t width, uint32_t height,
@@ -84,7 +84,7 @@ namespace GPU
             std::vector<uint32_t> iQueueFamilyIdx
         );
 
-        Device* _pDevice = nullptr;
+        const Device& _device;
 
         VkImage _image = VK_NULL_HANDLE;
         VkImageView _imageView = VK_NULL_HANDLE;

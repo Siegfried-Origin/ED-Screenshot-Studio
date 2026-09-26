@@ -6,9 +6,9 @@ using namespace GPU;
 
 
 DescriptorPool::DescriptorPool(
-    Device* pDevice,
+    const Device& device,
     const std::vector<std::vector<VkDescriptorSetLayoutBinding>>& bindings)
-    : _rDevice(pDevice)
+    : _device(device)
 {
     // Flatten the bindings into a single vector of VkDescriptorPoolSize
     std::vector<VkDescriptorPoolSize> descriptorPoolSizes;
@@ -34,11 +34,11 @@ DescriptorPool::DescriptorPool(
         descriptorPoolSizes.data()                                  // pPoolSizes
     };
 
-    VK_THROW_IF_FAILED(vkCreateDescriptorPool(_rDevice->device(), &descriptorPoolCreateInfo, nullptr, &_descriptorPool));
+    VK_THROW_IF_FAILED(vkCreateDescriptorPool(_device.device(), &descriptorPoolCreateInfo, nullptr, &_descriptorPool));
 }
 
 
 DescriptorPool::~DescriptorPool()
 {
-    vkDestroyDescriptorPool(_rDevice->device(), _descriptorPool, nullptr);
+    vkDestroyDescriptorPool(_device.device(), _descriptorPool, nullptr);
 }

@@ -72,7 +72,7 @@ void GUIBase::run()
             ImGui_ImplSDL3_ProcessEvent(&event);
         }
 
-        VK_THROW_IF_FAILED(vkWaitForFences(device()->device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
+        VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
 
         // Acquire an image
         uint32_t iSwapchainImage = 0;
@@ -382,7 +382,7 @@ void GUIBase::createVulkanDevice()
     _pDevice = new GPU::Device(_pInstance->instance(), physicalDevice, queueFlags, deviceExtensions, features);
     freeRequiredFeatures(features);
 
-    _pPipelineCache = new GPU::PipelineCache(_pDevice, "pipeline_cache.bin");
+    _pPipelineCache = new GPU::PipelineCache(*_pDevice, "pipeline_cache.bin");
 }
 
 
@@ -398,7 +398,7 @@ void GUIBase::destroyVulkanDevice()
 
 void GUIBase::createVulkanSwapchain()
 {
-    _pSwapchain = new GPU::Swapchain(_pDevice, _surface, _width, _height, true);
+    _pSwapchain = new GPU::Swapchain(*_pDevice, _surface, _width, _height, true);
 }
 
 
@@ -416,10 +416,10 @@ void GUIBase::createVulkanCommandBuffers()
         const VkCommandPoolCreateInfo commandPoolCreateInfo = {
             VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr,
             VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-            device()->queueFamilyIdx(iQueue)
+            device().queueFamilyIdx(iQueue)
         };
 
-        VK_THROW_IF_FAILED(vkCreateCommandPool(device()->device(), &commandPoolCreateInfo, nullptr, &_commandPools[iQueue]));
+        VK_THROW_IF_FAILED(vkCreateCommandPool(device().device(), &commandPoolCreateInfo, nullptr, &_commandPools[iQueue]));
 
         const VkCommandBufferAllocateInfo commandBufferAllocateInfo = {
             VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr,
@@ -428,7 +428,7 @@ void GUIBase::createVulkanCommandBuffers()
             1
         };
 
-        VK_THROW_IF_FAILED(vkAllocateCommandBuffers(device()->device(), &commandBufferAllocateInfo, &_commandBuffers[iQueue]));
+        VK_THROW_IF_FAILED(vkAllocateCommandBuffers(device().device(), &commandBufferAllocateInfo, &_commandBuffers[iQueue]));
 
         // Synchronization for command buffers
         const VkFenceCreateInfo fenceCreateInfo = {
@@ -436,7 +436,7 @@ void GUIBase::createVulkanCommandBuffers()
             VK_FENCE_CREATE_SIGNALED_BIT                                // flags
         };
 
-        VK_THROW_IF_FAILED(vkCreateFence(device()->device(), &fenceCreateInfo, nullptr, &_fences[iQueue]));
+        VK_THROW_IF_FAILED(vkCreateFence(device().device(), &fenceCreateInfo, nullptr, &_fences[iQueue]));
     }
 }
 

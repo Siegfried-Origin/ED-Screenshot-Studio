@@ -12,11 +12,11 @@ namespace GPU
     {
     public:
         ComputeShader(
-            Device* pDevice,
+            const Device& device,
             const std::filesystem::path& shaderPath);
 
         ComputeShader(
-            Device* pDevice,
+            const Device& device,
             size_t codeSize,
             const uint32_t* pCode);
 
@@ -42,7 +42,7 @@ namespace GPU
         void createDescriptorSetLayouts(
             const std::vector<std::vector<VkDescriptorSetLayoutBinding>>& bidindings);
 
-        Device* _pDevice = nullptr;
+        const Device& _device;
 
         VkShaderModule   _shaderModule   = VK_NULL_HANDLE;
         VkDescriptorPool _descriptorPool = VK_NULL_HANDLE;

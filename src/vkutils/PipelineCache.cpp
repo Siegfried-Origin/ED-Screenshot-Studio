@@ -8,8 +8,10 @@
 using namespace GPU;
 
 
-PipelineCache::PipelineCache(Device* device, const std::filesystem::path& pathCache)
-    : _pDevice(device)
+PipelineCache::PipelineCache(
+    const Device& device,
+    const std::filesystem::path& pathCache)
+    : _device(device)
     , _pathCache(pathCache)
 {
     std::vector<char> cacheData;
@@ -27,7 +29,7 @@ PipelineCache::PipelineCache(Device* device, const std::filesystem::path& pathCa
         cacheData.size(), cacheData.data()                          // initialDataSize, pInitialData
     };
 
-    VK_THROW_IF_FAILED(vkCreatePipelineCache(_pDevice->device(), &pipelineCacheCreateInfo, nullptr, &_pipelineCache));
+    VK_THROW_IF_FAILED(vkCreatePipelineCache(_device.device(), &pipelineCacheCreateInfo, nullptr, &_pipelineCache));
 }
 
 
@@ -37,9 +39,9 @@ PipelineCache::~PipelineCache()
     size_t cacheSize = 0;
     std::vector<char> cacheData;
 
-    vkGetPipelineCacheData(_pDevice->device(), _pipelineCache, &cacheSize, nullptr);
+    vkGetPipelineCacheData(_device.device(), _pipelineCache, &cacheSize, nullptr);
     cacheData.resize(cacheSize);
-    vkGetPipelineCacheData(_pDevice->device(), _pipelineCache, &cacheSize, cacheData.data());
+    vkGetPipelineCacheData(_device.device(), _pipelineCache, &cacheSize, cacheData.data());
 
     std::ofstream fileCache(_pathCache, std::ios::binary);
 
@@ -52,6 +54,6 @@ PipelineCache::~PipelineCache()
     }
 
     if (_pipelineCache != VK_NULL_HANDLE) {
-        vkDestroyPipelineCache(_pDevice->device(), _pipelineCache, nullptr);
+        vkDestroyPipelineCache(_device.device(), _pipelineCache, nullptr);
     }
 }

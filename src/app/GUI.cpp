@@ -91,7 +91,7 @@ GUI::~GUI()
     // Not clean but we need to wait for the command buffer to finish before
     // destroying the image descriptor set while not having the handle for 
     // the command buffer fence.
-    vkDeviceWaitIdle(device()->device());
+    vkDeviceWaitIdle(device().device());
     ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
 
     if (_image) {
