@@ -72,7 +72,10 @@ void GUIBase::run()
             ImGui_ImplSDL3_ProcessEvent(&event);
         }
 
-        VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
+        {
+            std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+            VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
+        }
 
         // Acquire an image
         uint32_t iSwapchainImage = 0;
@@ -94,7 +97,10 @@ void GUIBase::run()
             continue;
         }
 
-        VK_THROW_IF_FAILED(vkResetFences(_pDevice->device(), 1, &_fences[Queue::Graphics]));
+        {
+            std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+            VK_THROW_IF_FAILED(vkResetFences(_pDevice->device(), 1, &_fences[Queue::Graphics]));
+        }
 
         //if (_minimized) {
         //    SDL_Delay(100);
@@ -185,7 +191,10 @@ void GUIBase::run()
             signalSemaphores                                // signalSemaphores
         };
 
-        VK_THROW_IF_FAILED(vkQueueSubmit(_pDevice->queue(Queue::Graphics), 1, &submitInfo, _fences[Queue::Graphics]));
+        {
+			std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+            VK_THROW_IF_FAILED(vkQueueSubmit(_pDevice->queue(Queue::Graphics), 1, &submitInfo, _fences[Queue::Graphics]));
+        }
 
         _pSwapchain->present(_pDevice->queue(Queue::Graphics));
     }

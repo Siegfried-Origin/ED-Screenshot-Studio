@@ -188,7 +188,7 @@ void GUI::render(
 
 bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
 {
-    if (!_pDocument || !_processedImage) {
+    if (!_documentLoaded) {
         return false;
     }
     
@@ -198,10 +198,13 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
         return false;
     }
 
-    const VkResult loaded = vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, 0);
-    
-    if (loaded != VK_SUCCESS) {
-        return false;
+    {
+        std::scoped_lock<std::mutex> lockQueue(_queueMutexes[Queue::Transfer]);
+        const VkResult loaded = vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, 0);
+
+        if (loaded != VK_SUCCESS) {
+            return false;
+        }
     }
 
     _imageProcessingRenderer->cmdRender(
@@ -436,14 +439,21 @@ void GUI::openDocument(const std::filesystem::path& filepath)
 {
     if (_pDocument) {
         std::scoped_lock lock(_documentMutex);
-        const VkFence waitFences[] = { _fences[Queue::Transfer], _fences[Queue::Graphics] };
+        _documentLoaded = false;
 
-        VK_THROW_IF_FAILED(vkWaitForFences(
-            device().device(),
-            C_ARRAY_SIZE(waitFences), waitFences,
-            VK_TRUE,
-            UINT64_MAX)
-        );
+        {
+            std::scoped_lock lockGfx(_queueMutexes[Queue::Graphics]);
+            std::scoped_lock lockTransfer(_queueMutexes[Queue::Transfer]);
+
+            const VkFence waitFences[] = { _fences[Queue::Transfer], _fences[Queue::Graphics] };
+
+            VK_THROW_IF_FAILED(vkWaitForFences(
+                device().device(),
+                C_ARRAY_SIZE(waitFences), waitFences,
+                VK_TRUE,
+                UINT64_MAX)
+            );
+        }
 
         delete _pDocument;
         _pDocument = nullptr;
@@ -457,15 +467,28 @@ void GUI::openDocument(const std::filesystem::path& filepath)
     try {
         std::thread([this, filepath]() {
 			std::scoped_lock lock(_documentMutex);
+            _documentLoaded = false;
 
-			const VkFence waitFences[] = { _fences[Queue::Transfer], _fences[Queue::Graphics] };
+			// Wait for the transfer queue to finish
+            {
+                std::scoped_lock lock(_queueMutexes[Queue::Transfer]);
+				VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX));
+            }
 
-			VK_THROW_IF_FAILED(vkWaitForFences(
-                device().device(),
-                C_ARRAY_SIZE(waitFences), waitFences,
-                VK_TRUE,
-                UINT64_MAX)
-            );
+			// Wait for the graphics queue to finish as well, the next frame will not use
+            // the image until loaded
+            {
+                for(;;) {
+                    std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+                    VkResult graphicsFenceStatus = vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, 0);
+
+                    if (graphicsFenceStatus == VK_SUCCESS) {
+                        break;
+                    }
+
+					std::this_thread::yield();
+                }
+            }
 
             _pDocument = new Document(
                 device(),
@@ -493,6 +516,8 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                 _processedImage->imageView(),
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
             );
+
+			_documentLoaded = true;
 		}).detach();
     }
     catch (const std::exception& e) {

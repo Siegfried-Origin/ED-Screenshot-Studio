@@ -4,6 +4,7 @@
 #include <io/Document.h>
 #include <renderer/ImageProcessingRenderer.h>
 
+#include <atomic>
 #include <mutex>
 
 
@@ -53,6 +54,7 @@ private:
     ImageProcessingRenderer* _imageProcessingRenderer = nullptr;
 
 	std::mutex _documentMutex;
+	std::atomic<bool> _documentLoaded = false;
 
     // Image viewer view state.
     // _viewZoom is the scale in screen-pixels per image-pixel.

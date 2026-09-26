@@ -10,6 +10,7 @@
 
 #include <array>
 #include <filesystem>
+#include <mutex>
 
 
 class GUIBase
@@ -114,6 +115,7 @@ protected: // TODO : make private
     std::array<VkCommandPool, Queue::Count> _commandPools;
     std::array<VkCommandBuffer, Queue::Count> _commandBuffers;
     std::array<VkFence, Queue::Count> _fences;
+	std::array<std::mutex, Queue::Count> _queueMutexes;
 
 private:
     // createVulkanRenderPass
