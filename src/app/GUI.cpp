@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <sstream>
+#include <thread>
 
 
 
@@ -190,8 +191,14 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
     if (!_pDocument || !_processedImage) {
         return false;
     }
+    
+    std::unique_lock<std::mutex> lockDocument(_documentMutex, std::try_to_lock);
 
-    VkResult loaded = vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, 0);
+    if (!lockDocument.owns_lock()) {
+        return false;
+    }
+
+    const VkResult loaded = vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, 0);
     
     if (loaded != VK_SUCCESS) {
         return false;
@@ -428,36 +435,59 @@ void GUI::eventFileDropped(const std::filesystem::path& filepath)
 void GUI::openDocument(const std::filesystem::path& filepath)
 {
     if (_pDocument) {
+        std::scoped_lock lock(_documentMutex);
+        const VkFence waitFences[] = { _fences[Queue::Transfer], _fences[Queue::Graphics] };
+
+        VK_THROW_IF_FAILED(vkWaitForFences(
+            device().device(),
+            C_ARRAY_SIZE(waitFences), waitFences,
+            VK_TRUE,
+            UINT64_MAX)
+        );
+
         delete _pDocument;
         _pDocument = nullptr;
     }
     try {
-        _pDocument = new Document(
-            device(),
-            _commandBuffers[Queue::Transfer],
-            _fences[Queue::Transfer],
-            device().queue(Queue::Transfer),
-            filepath
-        );
+        std::thread([this, filepath]() {
+			std::scoped_lock lock(_documentMutex);
 
-        _imageProcessingRenderer->setInputImage(&_pDocument->imageRGB());
+			const VkFence waitFences[] = { _fences[Queue::Transfer], _fences[Queue::Graphics] };
 
-        // Initialize the control values from the renderer's current parameters.
-        _exposure   = _imageProcessingRenderer->exposure().x;
-        _gamma      = _imageProcessingRenderer->gamma().x;
+			VK_THROW_IF_FAILED(vkWaitForFences(
+                device().device(),
+                C_ARRAY_SIZE(waitFences), waitFences,
+                VK_TRUE,
+                UINT64_MAX)
+            );
 
-        _processedImage = new GPU::Image(
-            device(),
-            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, // TODO
-            COMPOSITING_FORMAT,
-            _pDocument->imageRGB().width(),
-            _pDocument->imageRGB().height()
-        );
+            _pDocument = new Document(
+                device(),
+                _commandBuffers[Queue::Transfer],
+                _fences[Queue::Transfer],
+                device().queue(Queue::Transfer),
+                filepath
+            );
 
-        _imageDescriptorSet = ImGui_ImplVulkan_AddTexture(
-            _processedImage->imageView(),
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-        );
+            _imageProcessingRenderer->setInputImage(&_pDocument->imageRGB());
+
+            // Initialize the control values from the renderer's current parameters.
+            _exposure = _imageProcessingRenderer->exposure().x;
+            _gamma = _imageProcessingRenderer->gamma().x;
+
+            _processedImage = new GPU::Image(
+                device(),
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, // TODO
+                COMPOSITING_FORMAT,
+                _pDocument->imageRGB().width(),
+                _pDocument->imageRGB().height()
+            );
+
+            _imageDescriptorSet = ImGui_ImplVulkan_AddTexture(
+                _processedImage->imageView(),
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+            );
+		}).detach();
     }
     catch (const std::exception& e) {
         //std::cerr << "Failed to load image: " << e.what() << std::endl;

@@ -4,6 +4,8 @@
 #include <io/Document.h>
 #include <renderer/ImageProcessingRenderer.h>
 
+#include <mutex>
+
 
 class GUI : public GUIBase
 {
@@ -50,6 +52,8 @@ private:
     VkDescriptorSet _imageDescriptorSet = VK_NULL_HANDLE;
     ImageProcessingRenderer* _imageProcessingRenderer = nullptr;
 
+	std::mutex _documentMutex;
+
     // Image viewer view state.
     // _viewZoom is the scale in screen-pixels per image-pixel.
     // _viewOffset is the screen position of the image's top-left corner,
@@ -80,5 +84,4 @@ private:
 
     // Ensures the default docking layout is only built on first launch.
     bool _dockLayoutInitialized = false;
-
 };
