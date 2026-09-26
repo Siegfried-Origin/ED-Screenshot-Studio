@@ -90,6 +90,11 @@ ImageProcessingRenderer::ImageProcessingRenderer(
 
     _tonemapParamsBuffer->bind();
     _mappedTonemapParams = (PostProcessParams*)(_tonemapParamsBuffer->mappedMemory());
+
+    // Set default tonemap parameters
+    _tonemapParams.exposure = glm::vec4(0.0f);
+    _tonemapParams.gamma = glm::vec4(1.0f);
+    setTonemapParams(_tonemapParams.exposure.x, _tonemapParams.gamma.x);
 }
 
 

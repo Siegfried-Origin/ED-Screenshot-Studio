@@ -84,17 +84,29 @@ GUI::GUI()
         testImage
     );
 
-    _imageDescriptorSet = ImGui_ImplVulkan_AddTexture(
-        _pDocument->imageRGB().imageView(),
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-    );
-
     _imageProcessingRenderer = new ImageProcessingRenderer(
         device(),
         *pipelineCache()
     );
 
     _imageProcessingRenderer->setInputImage(&_pDocument->imageRGB());
+
+    // Initialize the control values from the renderer's current parameters.
+    _exposure = _imageProcessingRenderer->exposure().x;
+    _gamma    = _imageProcessingRenderer->gamma().x;
+
+    _processedImage = new GPU::Image(
+        device(),
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, // TODO
+        COMPOSITING_FORMAT,
+        _pDocument->imageRGB().width(),
+        _pDocument->imageRGB().height()
+    );
+
+    _imageDescriptorSet = ImGui_ImplVulkan_AddTexture(
+        _processedImage->imageView(),
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+    );
 }
 
 
@@ -112,6 +124,7 @@ GUI::~GUI()
     }
 
     delete _imageProcessingRenderer;
+    delete  _processedImage;
 }
 
 
@@ -123,16 +136,21 @@ void GUI::render(
     VkImageLayout targetLayout
 )
 {
-    ImGuiIO& io = ImGui::GetIO();
+    _imageProcessingRenderer->cmdRender(
+        commandBuffer,
+        *_processedImage
+    );
 
-    beginMainWindow();
-
-    _pDocument->imageRGB().cmdBarrierTransition(
+    _processedImage->cmdBarrierTransition(
         commandBuffer,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         VK_ACCESS_SHADER_READ_BIT,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
     );
+
+    ImGuiIO& io = ImGui::GetIO();
+
+    beginMainWindow();
 
     // Host a dockspace inside the main window so the image viewer and any
     // future panels can be docked around each other.
@@ -140,7 +158,7 @@ void GUI::render(
     ImGui::DockSpace(dockSpaceId);
 
     // On first launch (no saved ImGui settings) dock the viewer into the
-    // main area of the dockspace.
+    // main area of the dockspace and the controls panel to its left.
     if (!_dockLayoutInitialized) {
         _dockLayoutInitialized = true;
 
@@ -149,11 +167,19 @@ void GUI::render(
             ImGui::DockBuilderAddNode(dockSpaceId, ImGuiDockNodeFlags_DockSpace);
             ImGui::DockBuilderSetNodeSize(dockSpaceId, ImGui::GetMainViewport()->Size);
 
-            ImGui::DockBuilderDockWindow("Viewer", dockSpaceId);
+            // Split off a left column for the controls; the remainder holds
+            // the viewer.
+            ImGuiID viewerNode = dockSpaceId;
+            const ImGuiID controlsNode = ImGui::DockBuilderSplitNode(
+                viewerNode, ImGuiDir_Left, 0.25f, nullptr, &viewerNode);
+
+            ImGui::DockBuilderDockWindow("Controls", controlsNode);
+            ImGui::DockBuilderDockWindow("Viewer", viewerNode);
             ImGui::DockBuilderFinish(dockSpaceId);
         }
     }
 
+    controlsPanel();
     imageViewer();
 
     endMainWindow();
@@ -189,6 +215,24 @@ void GUI::render(
         0, nullptr,                                     // pBufferMemoryBarriers
         1, &barrierImageToPresent                       // pImageMemoryBarriers
     );
+}
+
+
+void GUI::controlsPanel()
+{
+    if (ImGui::Begin("Controls")) {
+        ImGui::SeparatorText("Tonemap");
+
+        bool changed = false;
+        changed |= ImGui::SliderFloat("Exposure", &_exposure, -8.0f, 8.0f);
+        changed |= ImGui::SliderFloat("Gamma", &_gamma, 0.1f, 4.0f);
+
+        if (changed) {
+            _imageProcessingRenderer->setTonemapParams(_exposure, _gamma);
+        }
+    }
+
+    ImGui::End();
 }
 
 

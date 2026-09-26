@@ -29,6 +29,10 @@ private:
     // pan (left-drag) and cursor-centered zoom (scroll wheel).
     void imageViewer();
 
+    // Renders the image adjustment controls (exposure, gamma, ...) inside a
+    // dockable window docked to the left of the viewer by default.
+    void controlsPanel();
+
     // Constrains the current zoom and offset so that the image always
     // overlaps the canvas (no border can be dragged past its canvas side)
     // and the zoom stays within the configured bounds.
@@ -38,6 +42,7 @@ private:
     ImFont* _fontMainWindowEurostile = nullptr;
 
     Document* _pDocument = nullptr;
+    GPU::Image* _processedImage = nullptr;
     VkDescriptorSet _imageDescriptorSet = VK_NULL_HANDLE;
     ImageProcessingRenderer* _imageProcessingRenderer = nullptr;
 
@@ -56,6 +61,10 @@ private:
     //   zoom out.
     float _viewMaxZoom = 4.0f;
     float _viewMinImageSize = 300.0f;
+
+    // Image adjustment parameters edited through the controls panel.
+    float _exposure = 0.0f;
+    float _gamma = 1.0f;
 
     // When true the image is fitted to the canvas and stays fitted across
     // window resizes. Set to false as soon as the user pans or zooms.

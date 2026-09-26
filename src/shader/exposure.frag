@@ -10,5 +10,7 @@ void main()
     vec4 render = texture(i_image, i_uv);
 
     o_color.rgb = pow(vec3(2.), _postProcess.params.exposure.rgb) * render.rgb;
+    o_color.rgb = pow(o_color.rgb, vec3(1.0 / _postProcess.params.gamma));
+
     o_color.a = render.a;
 }
