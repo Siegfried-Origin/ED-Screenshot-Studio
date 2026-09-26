@@ -117,17 +117,74 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 }
 
 
-void ImageProcessingRenderer::setInputImage(GPU::Image* inputImage)
+void ImageProcessingRenderer::setInputImage(
+    VkCommandBuffer commandBuffer,
+    VkFence fenceStaging,
+    VkQueue queue, 
+    GPU::Image& inputImage)
 {
-    // TODO: figure out something cleaner
-    _rInputImage = inputImage;
-
     destroyImages();
-    createImages(inputImage->width(), inputImage->height());
+    createImages(inputImage.width(), inputImage.height(), inputImage.format());
 
-    _imageInputDescriptor->update(_samplerProcessed, *inputImage);
+	// Copy input image to GPU image
+    VK_THROW_IF_FAILED(vkWaitForFences(_device.device(), 1, &fenceStaging, VK_TRUE, UINT64_MAX));
+    VK_THROW_IF_FAILED(vkResetFences(_device.device(), 1, &fenceStaging));
 
-    _pipelineExposure->resize(inputImage->width(), inputImage->height(), COMPOSITING_FORMAT);
+	VkCommandBufferBeginInfo beginInfo = {
+		VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,     // sType, pNext
+		VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,              // flags
+		nullptr                                                   // pInheritanceInfo
+	};
+
+	VK_THROW_IF_FAILED(vkBeginCommandBuffer(commandBuffer, &beginInfo));
+
+    inputImage.cmdBarrierTransition(
+        commandBuffer,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_ACCESS_TRANSFER_READ_BIT,
+        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+    );
+
+    _inputImage->cmdBarrierTransition(
+        commandBuffer,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_ACCESS_TRANSFER_WRITE_BIT,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+    );
+
+    const VkImageCopy copyRegion = {
+        { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // srcSubresource
+	    { 0, 0, 0 },                                    // srcOffset
+	    { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // dstSubresource
+	    { 0, 0, 0 },                                    // dstOffset
+	    { inputImage.width(), inputImage.height(), 1 }  // extent
+    };
+
+	vkCmdCopyImage(
+		commandBuffer,
+		inputImage.image(),
+		VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		_inputImage->image(),
+		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		1,
+		&copyRegion
+	);
+
+	vkEndCommandBuffer(commandBuffer);
+
+	const VkSubmitInfo submitInfo = {
+		VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,         // sType, pNext
+		0, nullptr,                                     // waitSemaphoreCount, pWaitSemaphores
+		nullptr,                                        // pWaitDstStageMask
+		1, &commandBuffer,                              // commandBufferCount, pCommandBuffers
+		0, nullptr                                      // signalSemaphoreCount, pSignalSemaphores
+	};
+
+	vkQueueSubmit(queue, 1, &submitInfo, fenceStaging);
+
+    _imageInputDescriptor->update(_samplerProcessed, *_inputImage);
+
+    _pipelineExposure->resize(inputImage.width(), inputImage.height(), COMPOSITING_FORMAT);
 }
 
 
@@ -146,7 +203,7 @@ void ImageProcessingRenderer::cmdRender(
 )
 {
     //uint32_t iPingPong = 0;
-    _rInputImage->cmdBarrierTransition(
+    _inputImage->cmdBarrierTransition(
         commandBuffer,
         PipelineExposure::inputStageMask(),
         PipelineExposure::inputAccessMask(),
@@ -169,7 +226,7 @@ void ImageProcessingRenderer::cmdRender(
 }
 
 
-void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height)
+void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height, VkFormat srcImageFormat)
 {
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         _imageProcessed[i] = new GPU::Image(
@@ -181,6 +238,13 @@ void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height)
 
         _imageProcessedDescriptor[i]->update(_samplerProcessed, *_imageProcessed[i]);
     }
+
+	_inputImage = new GPU::Image(
+		_device,
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT | _imageInputDescriptor->imageUsage() | PipelineExposure::targetUsage(),
+		srcImageFormat,
+		width, height
+	);
 }
 
 
@@ -190,4 +254,7 @@ void ImageProcessingRenderer::destroyImages()
         delete _imageProcessed[i];
         _imageProcessed[i] = nullptr;
     }
+
+	delete _inputImage;
+	_inputImage = nullptr;
 }

@@ -14,8 +14,7 @@
 
 #include <array>
 
-//#define COMPOSITING_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
-#define COMPOSITING_FORMAT VK_FORMAT_R32G32B32A32_SFLOAT
+#define COMPOSITING_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
 
 class ImageProcessingRenderer
 {
@@ -27,7 +26,13 @@ public:
 
     ~ImageProcessingRenderer();
 
-    void setInputImage(GPU::Image* inputImage);
+    void setInputImage(
+        VkCommandBuffer commandBuffer,
+        VkFence fenceStaging,
+        VkQueue queue,
+        GPU::Image& inputImage
+    );
+
     void setTonemapParams(float exposure, float gamma);
 
     glm::vec4 exposure() const { return _tonemapParams.exposure; }
@@ -39,14 +44,13 @@ public:
     );
 
 private:
-    void createImages(uint32_t width, uint32_t height);
+    void createImages(uint32_t width, uint32_t height, VkFormat srcImageFormat);
     void destroyImages();
 
 private:
     // References to external objects
     const GPU::Device&          _device;
     const GPU::PipelineCache&   _pipelineCache;
-    GPU::Image*                 _rInputImage = nullptr;
 
     VkSampler _samplerProcessed = VK_NULL_HANDLE;
 
@@ -56,6 +60,9 @@ private:
     DescriptorSetUniformBuffer* _tonemapParamsDescriptor = nullptr;
 
     PipelineExposure* _pipelineExposure = nullptr;
+
+    // Copy of the original image
+	GPU::Image* _inputImage = nullptr;
 
     // Ping pong images for processed image
     std::array<GPU::Image*, 2> _imageProcessed = { nullptr };

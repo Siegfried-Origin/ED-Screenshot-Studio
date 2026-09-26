@@ -109,7 +109,7 @@ void GUIBase::run()
 
         const VkCommandBufferBeginInfo commandBufferBeginInfo = {
             VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,   // sType, pNext
-            0, nullptr                                              // flags, pInheritanceInfo
+            VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr    // flags, pInheritanceInfo
         };
 
         VK_THROW_IF_FAILED(vkBeginCommandBuffer(_commandBuffers[Queue::Graphics], &commandBufferBeginInfo));

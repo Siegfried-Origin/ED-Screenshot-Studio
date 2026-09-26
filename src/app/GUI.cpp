@@ -500,9 +500,14 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                     device().queue(Queue::Transfer),
                     filepath
                 );
-            }
 
-            _imageProcessingRenderer->setInputImage(&_pDocument->imageRGB());
+                _imageProcessingRenderer->setInputImage(
+                    _commandBuffers[Queue::Transfer],
+                    _fences[Queue::Transfer],
+                    device().queue(Queue::Transfer),
+                    _pDocument->imageRGB()
+                );
+            }
 
             // Initialize the control values from the renderer's current parameters.
             _exposure = _imageProcessingRenderer->exposure().x;
