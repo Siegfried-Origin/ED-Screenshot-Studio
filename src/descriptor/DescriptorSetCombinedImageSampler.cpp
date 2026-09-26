@@ -4,13 +4,13 @@
 
 
 DescriptorSetCombinedImageSampler::DescriptorSetCombinedImageSampler(
-    GPU::Device* pDevice,
-    GPU::DescriptorPool* pDescriptorPool,
+    const GPU::Device& device,
+    const GPU::DescriptorPool& descriptorPool,
     VkShaderStageFlags stageFlags,
     const std::vector<VkSampler>& immutableSamplers = { VK_NULL_HANDLE })
     : IDescriptorSet(
-        pDevice,
-        pDescriptorPool,
+        device,
+        descriptorPool,
         layoutBindings(stageFlags, immutableSamplers),
         stageFlags)
 {
@@ -18,13 +18,13 @@ DescriptorSetCombinedImageSampler::DescriptorSetCombinedImageSampler(
 
 
 DescriptorSetCombinedImageSampler::DescriptorSetCombinedImageSampler(
-    GPU::Device* pDevice,
-    GPU::DescriptorPool* pDescriptorPool,
+    const GPU::Device& device,
+    const GPU::DescriptorPool& descriptorPool,
     VkShaderStageFlags stageFlags,
     uint32_t nObjects)
     : IDescriptorSet(
-        pDevice,
-        pDescriptorPool,
+        device,
+        descriptorPool,
         layoutBindings(stageFlags, nObjects),
         stageFlags)
 {
@@ -52,7 +52,7 @@ void DescriptorSetCombinedImageSampler::update(VkSampler sampler, VkImageView im
         nullptr                                     // pTexelBufferView
     };
 
-    vkUpdateDescriptorSets(_rDevice->device(), 1, &descriptorWrite, 0, nullptr);
+    vkUpdateDescriptorSets(_device.device(), 1, &descriptorWrite, 0, nullptr);
 }
 
 

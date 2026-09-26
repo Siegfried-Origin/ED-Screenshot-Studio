@@ -10,8 +10,8 @@ class IPipelineQuad : public IPipelineGraphics
 {
 public:
     IPipelineQuad(
-        GPU::Device* pDevice,
-        GPU::PipelineCache* pPipelineCache,
+        const GPU::Device& device,
+        const GPU::PipelineCache& pipelineCache,
         uint32_t width, uint32_t height,
         const std::vector<VkFormat>& outputFormats,
         size_t codeSizeFrag, const uint32_t* pCodeFrag,

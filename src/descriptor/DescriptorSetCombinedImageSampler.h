@@ -9,15 +9,15 @@ class DescriptorSetCombinedImageSampler : public IDescriptorSet
 {
 public:
     DescriptorSetCombinedImageSampler(
-        GPU::Device* pDevice,
-        GPU::DescriptorPool* pDescriptorPool,
+        const GPU::Device& device,
+        const GPU::DescriptorPool& descriptorPool,
         VkShaderStageFlags stageFlags,
         const std::vector<VkSampler>& immutableSamplers
     );
 
     DescriptorSetCombinedImageSampler(
-        GPU::Device* pDevice,
-        GPU::DescriptorPool* pDescriptorPool,
+        const GPU::Device& device,
+        const GPU::DescriptorPool& descriptorPool,
         VkShaderStageFlags stageFlags,
         uint32_t nObjects = 1
     );

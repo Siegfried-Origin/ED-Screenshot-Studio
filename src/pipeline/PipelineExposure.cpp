@@ -5,14 +5,14 @@
 
 
 PipelineExposure::PipelineExposure(
-    GPU::Device* pDevice,
-    GPU::PipelineCache* pPipelineCache,
+    const GPU::Device& device,
+    const GPU::PipelineCache& pipelineCache,
     uint32_t width, uint32_t height,
     VkFormat outputFormat,
     const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags)
     : IPipelineQuad(
-        pDevice,
-        pPipelineCache,
+        device,
+        pipelineCache,
         width, height,
         { outputFormat },
         exposure_frag_size,
@@ -35,19 +35,17 @@ void PipelineExposure::cmdRender(
     const DescriptorSetUniformBuffer& tonemapParams,
     VkImageView target) const
 {
-    input.bind(
-        commandBuffer,
-        VK_PIPELINE_BIND_POINT_GRAPHICS,
-        pipelineLayout(),
-        SET_IMAGE
-    );
-
-    tonemapParams.bind(
-        commandBuffer,
-        VK_PIPELINE_BIND_POINT_GRAPHICS,
-        pipelineLayout(),
-        SET_TONEMAP
-    );
+    for (const auto& [set, descriptorSet] : std::vector<std::pair<uint32_t, const IDescriptorSet*>>{
+        { INPUT_RENDER,   &input },
+        { TONEMAP_PARAMS, &tonemapParams }
+    }) {
+        descriptorSet->bind(
+            commandBuffer,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            pipelineLayout(),
+            set
+        );
+    }
 
     cmdBindPipeline(commandBuffer);
 

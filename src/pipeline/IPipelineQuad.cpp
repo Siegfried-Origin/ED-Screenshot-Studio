@@ -6,8 +6,8 @@
 
 
 IPipelineQuad::IPipelineQuad(
-    GPU::Device* pDevice,
-    GPU::PipelineCache* pPipelineCache,
+    const GPU::Device& device,
+    const GPU::PipelineCache& pipelineCache,
     uint32_t width, uint32_t height,
     const std::vector<VkFormat>& outputFormats,
     size_t codeSizeFrag, const uint32_t* pCodeFrag,
@@ -19,8 +19,8 @@ IPipelineQuad::IPipelineQuad(
     VkFormat stencilFormat,
     uint32_t stencilReference)
     : IPipelineGraphics(
-        pDevice,
-        pPipelineCache)
+        device,
+        pipelineCache)
     , _outputFormats(outputFormats)
     , _specializationMapEntries(specializationMapEntries)
     , _specializationData(specializationData)
@@ -83,8 +83,8 @@ void IPipelineQuad::createPipelineLayout(
         pCodeFrag                                               // pCode
     };
 
-    VK_THROW_IF_FAILED(vkCreateShaderModule(_rDevice->device(), &vertexShaderModuleCreateInfo, nullptr, &_vertexShaderModule));
-    VK_THROW_IF_FAILED(vkCreateShaderModule(_rDevice->device(), &fragmentShaderModuleCreateInfo, nullptr, &_fragmentShaderModule));
+    VK_THROW_IF_FAILED(vkCreateShaderModule(_device.device(), &vertexShaderModuleCreateInfo, nullptr, &_vertexShaderModule));
+    VK_THROW_IF_FAILED(vkCreateShaderModule(_device.device(), &fragmentShaderModuleCreateInfo, nullptr, &_fragmentShaderModule));
 
     // Pipeline layout
     IPipelineGraphics::createPipelineLayout(
@@ -99,8 +99,8 @@ void IPipelineQuad::destroyPipelineLayout()
     IPipelineGraphics::destroyPipelineLayout();
 
     // Shader modules
-    vkDestroyShaderModule(_rDevice->device(), _vertexShaderModule, nullptr);
-    vkDestroyShaderModule(_rDevice->device(), _fragmentShaderModule, nullptr);
+    vkDestroyShaderModule(_device.device(), _vertexShaderModule, nullptr);
+    vkDestroyShaderModule(_device.device(), _fragmentShaderModule, nullptr);
 }
 
 

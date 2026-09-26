@@ -7,11 +7,11 @@ class ImageProcessingRenderer
 {
 public:
     ImageProcessingRenderer(
-        GPU::Device*        pDevice,
-        GPU::PipelineCache* pPipelineCache
+        const GPU::Device&        device,
+        const GPU::PipelineCache& pipelineCache
     );
 
 private:
-    GPU::Device*        _rDevice        = nullptr;
-    GPU::PipelineCache* _rPipelineCache = nullptr;
+    const GPU::Device&        _device;
+    const GPU::PipelineCache& _pipelineCache;
 };

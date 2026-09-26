@@ -10,8 +10,8 @@ class DescriptorSetUniformBuffer : public IDescriptorSet
 {
 public:
     DescriptorSetUniformBuffer(
-        GPU::Device* pDevice,
-        GPU::DescriptorPool* pDescriptorPool,
+        const GPU::Device& device,
+        const GPU::DescriptorPool& descriptorPool,
         VkShaderStageFlags stageFlags,
         uint32_t nObjects = 1
     );

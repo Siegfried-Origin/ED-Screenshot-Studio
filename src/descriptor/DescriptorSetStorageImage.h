@@ -9,8 +9,8 @@ class DescriptorSetStorageImage : public IDescriptorSet
 {
 public:
     DescriptorSetStorageImage(
-        GPU::Device* pDevice,
-        GPU::DescriptorPool* pDescriptorPool,
+        const GPU::Device& device,
+        const GPU::DescriptorPool& descriptorPool,
         VkShaderStageFlags stageFlags,
         uint32_t nObjects = 1
     );

@@ -8,13 +8,13 @@ class IPipeline
 {
 public:
     IPipeline(
-        GPU::Device* pDevice,
-        GPU::PipelineCache* pPipelineCache = nullptr
+        const GPU::Device& pDevice,
+        const GPU::PipelineCache& pPipelineCache
     );
 
     virtual ~IPipeline();
 
-    const GPU::Device* device() const { return _rDevice; }
+    const GPU::Device& device() const { return _device; }
     VkPipelineLayout pipelineLayout() const { return _pipelineLayout; }
     const std::vector<VkDescriptorSetLayout>& descriptorSetLayouts() const { return _descriptorSetLayouts; }
     uint32_t descriptorSetLayoutCount() const { return static_cast<uint32_t>(_descriptorSetLayouts.size()); }
@@ -27,8 +27,8 @@ protected:
 
     virtual void destroyPipelineLayout();
 
-    GPU::Device* _rDevice = nullptr;
-    GPU::PipelineCache* _rPipelineCache = nullptr;
+    const GPU::Device& _device;
+    const GPU::PipelineCache& _pipelineCache;
 
 private:
     VkPipelineLayout _pipelineLayout = VK_NULL_HANDLE;

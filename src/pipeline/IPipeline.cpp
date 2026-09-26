@@ -4,10 +4,10 @@
 
 
 IPipeline::IPipeline(
-    GPU::Device* pDevice,
-    GPU::PipelineCache* pPipelineCache)
-    : _rDevice(pDevice)
-    , _rPipelineCache(pPipelineCache)
+    const GPU::Device& device,
+    const GPU::PipelineCache& pipelineCache)
+    : _device(device)
+    , _pipelineCache(pipelineCache)
 {
 }
 
@@ -33,7 +33,7 @@ void IPipeline::createPipelineLayout(
         };
 
         VK_THROW_IF_FAILED(vkCreateDescriptorSetLayout(
-            _rDevice->device(),
+            _device.device(),
             &descriptorSetLayoutCreateInfo,
             nullptr,
             &_descriptorSetLayouts[iSet])
@@ -52,7 +52,7 @@ void IPipeline::createPipelineLayout(
     };
 
     VK_THROW_IF_FAILED(vkCreatePipelineLayout(
-        _rDevice->device(),
+        _device.device(),
         &pipelineLayoutCreateInfo,
         nullptr,
         &_pipelineLayout)
@@ -63,12 +63,12 @@ void IPipeline::createPipelineLayout(
 void IPipeline::destroyPipelineLayout()
 {
     if (_pipelineLayout != VK_NULL_HANDLE) {
-        vkDestroyPipelineLayout(_rDevice->device(), _pipelineLayout, nullptr);
+        vkDestroyPipelineLayout(_device.device(), _pipelineLayout, nullptr);
         _pipelineLayout = VK_NULL_HANDLE;
     }
 
     for (VkDescriptorSetLayout& descriptorSetLayout : _descriptorSetLayouts) {
-        vkDestroyDescriptorSetLayout(_rDevice->device(), descriptorSetLayout, nullptr);
+        vkDestroyDescriptorSetLayout(_device.device(), descriptorSetLayout, nullptr);
     }
 
     _descriptorSetLayouts.clear();

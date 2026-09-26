@@ -10,8 +10,8 @@ class IDescriptorSet
 {
 public:
     IDescriptorSet(
-        GPU::Device* pDevice,
-        GPU::DescriptorPool* pDescriptorPool,
+        const GPU::Device& device,
+        const GPU::DescriptorPool& descriptorPool,
         const std::vector<VkDescriptorSetLayoutBinding>& bindings,
         VkShaderStageFlags stageFlags
     );
@@ -29,7 +29,7 @@ public:
     VkShaderStageFlags stageFlags() const { return _stageFlags; }
 
 protected:
-    GPU::Device* _rDevice = nullptr;
+    const GPU::Device& _device;
 
     VkDescriptorSetLayout _descriptorSetLayout = VK_NULL_HANDLE;
     VkDescriptorSet _descriptorSet = VK_NULL_HANDLE;

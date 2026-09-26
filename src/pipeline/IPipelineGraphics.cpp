@@ -7,9 +7,9 @@
 
 
 IPipelineGraphics::IPipelineGraphics(
-    GPU::Device* pDevice,
-    GPU::PipelineCache* pPipelineCache)
-    : IPipeline(pDevice, pPipelineCache)
+    const GPU::Device& device,
+    const GPU::PipelineCache& pipelineCache)
+    : IPipeline(device, pipelineCache)
 {
 }
 
@@ -94,8 +94,8 @@ void IPipelineGraphics::createPipeline(
     };
 
     VK_THROW_IF_FAILED(vkCreateGraphicsPipelines(
-        _rDevice->device(),                 // device
-        _rPipelineCache ? _rPipelineCache->pipelineCache() : VK_NULL_HANDLE,   // pipelineCache
+        _device.device(),                   // device
+        _pipelineCache.pipelineCache(),     // pipelineCache
         1, &graphicsPipelineCreateInfo,     // createInfoCount, pCreateInfos
         nullptr,                            // pAllocator
         &_pipeline                          // pPipelines
@@ -114,7 +114,7 @@ void IPipelineGraphics::createPipeline(
 
 void IPipelineGraphics::destroyPipeline() {
     if (_pipeline != VK_NULL_HANDLE) {
-        vkDestroyPipeline(_rDevice->device(), _pipeline, nullptr);
+        vkDestroyPipeline(_device.device(), _pipeline, nullptr);
         _pipeline = VK_NULL_HANDLE;
     }
 }

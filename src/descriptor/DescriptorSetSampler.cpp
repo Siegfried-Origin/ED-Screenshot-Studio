@@ -4,13 +4,13 @@
 
 
 DescriptorSetSampler::DescriptorSetSampler(
-    GPU::Device* pDevice,
-    GPU::DescriptorPool* pDescriptorPool,
+    const GPU::Device& device,
+    const GPU::DescriptorPool& descriptorPool,
     VkShaderStageFlags stageFlags,
     uint32_t nObjects)
     : IDescriptorSet(
-        pDevice,
-        pDescriptorPool,
+        device,
+        descriptorPool,
         layoutBindings(stageFlags, nObjects),
         stageFlags)
 {
@@ -38,7 +38,7 @@ void DescriptorSetSampler::update(VkSampler sampler, uint32_t dstArrayElement)
         nullptr                                     // pTexelBufferView
     };
 
-    vkUpdateDescriptorSets(_rDevice->device(), 1, &descriptorWrite, 0, nullptr);
+    vkUpdateDescriptorSets(_device.device(), 1, &descriptorWrite, 0, nullptr);
 }
 
 

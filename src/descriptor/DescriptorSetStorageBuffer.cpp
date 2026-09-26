@@ -5,13 +5,13 @@
 
 
 DescriptorSetStorageBuffer::DescriptorSetStorageBuffer(
-    GPU::Device* pDevice,
-    GPU::DescriptorPool* pDescriptorPool,
+    const GPU::Device& device,
+    const GPU::DescriptorPool& descriptorPool,
     VkShaderStageFlags stageFlags,
     uint32_t nObjects)
     : IDescriptorSet(
-        pDevice,
-        pDescriptorPool,
+        device,
+        descriptorPool,
         layoutBindings(stageFlags, nObjects),
         stageFlags)
     , _rBuffer(nObjects)
@@ -42,7 +42,7 @@ void DescriptorSetStorageBuffer::update(VkBuffer buffer, uint32_t dstArrayElemen
         nullptr                                     // pTexelBufferView
     };
 
-    vkUpdateDescriptorSets(_rDevice->device(), 1, &descriptorWrite, 0, nullptr);
+    vkUpdateDescriptorSets(_device.device(), 1, &descriptorWrite, 0, nullptr);
 }
 
 

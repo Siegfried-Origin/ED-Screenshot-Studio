@@ -20,8 +20,8 @@ public:
     };
 
     PipelineExposure(
-        GPU::Device* pDevice,
-        GPU::PipelineCache* pPipelineCache,
+        const GPU::Device& device,
+        const GPU::PipelineCache& pipelineCache,
         uint32_t width, uint32_t height,
         VkFormat outputFormat,
         const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags
@@ -67,9 +67,9 @@ public:
     static constexpr VkShaderStageFlags stageFlagsForParam(Params param)
     {
         switch (param) {
-        case INPUT_RENDER:      return VK_SHADER_STAGE_FRAGMENT_BIT;
-        case TONEMAP_PARAMS:    return VK_SHADER_STAGE_FRAGMENT_BIT;
-        default: return 0;
+            case INPUT_RENDER:      return VK_SHADER_STAGE_FRAGMENT_BIT;
+            case TONEMAP_PARAMS:    return VK_SHADER_STAGE_FRAGMENT_BIT;
+            default:                return 0;
         }
     }
 

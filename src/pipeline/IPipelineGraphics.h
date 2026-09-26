@@ -6,8 +6,8 @@ class IPipelineGraphics : public IPipeline
 {
 public:
     IPipelineGraphics(
-        GPU::Device* pDevice,
-        GPU::PipelineCache* pPipelineCache = nullptr
+        const GPU::Device& device,
+        const GPU::PipelineCache& pipelineCache
     );
 
     virtual ~IPipelineGraphics();

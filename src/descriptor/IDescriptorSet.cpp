@@ -4,11 +4,11 @@
 
 
 IDescriptorSet::IDescriptorSet(
-    GPU::Device* pDevice,
-    GPU::DescriptorPool* pDescriptorPool,
+    const GPU::Device& device,
+    const GPU::DescriptorPool& descriptorPool,
     const std::vector<VkDescriptorSetLayoutBinding>& bindings,
     VkShaderStageFlags stageFlags)
-    : _rDevice(pDevice)
+    : _device(device)
     , _stageFlags(stageFlags)
 {
     const VkDescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo = {
@@ -19,7 +19,7 @@ IDescriptorSet::IDescriptorSet(
     };
 
     VK_THROW_IF_FAILED(vkCreateDescriptorSetLayout(
-        _rDevice->device(),
+        _device.device(),
         &descriptorSetLayoutCreateInfo,
         nullptr,
         &_descriptorSetLayout)
@@ -27,13 +27,13 @@ IDescriptorSet::IDescriptorSet(
 
     const VkDescriptorSetAllocateInfo descriptorSetAllocateInfo = {
         VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr,        // sType, pNext
-        pDescriptorPool->handle(),                                      // descriptorPool
+        descriptorPool.handle(),                                      // descriptorPool
         1,                                                              // descriptorSetCount
         &_descriptorSetLayout                                           // pSetLayouts
     };
 
     VK_THROW_IF_FAILED(vkAllocateDescriptorSets(
-        _rDevice->device(),
+        _device.device(),
         &descriptorSetAllocateInfo,
         &_descriptorSet)
     );
@@ -42,7 +42,7 @@ IDescriptorSet::IDescriptorSet(
 
 IDescriptorSet::~IDescriptorSet()
 {
-    vkDestroyDescriptorSetLayout(_rDevice->device(), _descriptorSetLayout, nullptr);
+    vkDestroyDescriptorSetLayout(_device.device(), _descriptorSetLayout, nullptr);
 }
 
 
