@@ -31,16 +31,16 @@ Document::Document(
     // Prepare data for GPU transfer
     GPU::Buffer stagingBufferRGB(
         _device,
+        4 * width * height * sizeof(float),
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-        rgb.size() * sizeof(float)
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
     );
 
     GPU::Buffer stagingBufferZ(
         _device,
+        width * height * sizeof(float),
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-        z.size() * sizeof(float)
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
     );
 
     for (auto& buffer : { &stagingBufferRGB, &stagingBufferZ }) {
@@ -50,13 +50,23 @@ Document::Document(
     void* pDataRGB = stagingBufferRGB.mappedMemory();
     void* pDataZ = stagingBufferZ.mappedMemory();
 
-    memcpy(pDataRGB, rgb.data(), rgb.size() * sizeof(float));
+    // We need to add an alpha channel to the RGB data for the GPU image, so we create a new buffer with 4 channels.
+    for (uint32_t y = 0; y < height; y++) {
+        for (uint32_t x = 0; x < width; x++) {
+            std::memcpy(
+                static_cast<float*>(pDataRGB) + 4 * (y * width + x),
+                &rgb[3 * (y * width + x)],
+                3 * sizeof(float)
+            );
+            static_cast<float*>(pDataRGB)[4 * (y * width + x) + 3] = 1.0f; // A
+        }
+    }
 
     if (_hasZBuffer) {
-        memcpy(pDataZ, z.data(), z.size() * sizeof(float));
+        std::memcpy(pDataZ, z.data(), width * height * sizeof(float));
     }
     else {
-        memset(pDataZ, 0, z.size() * sizeof(float));
+        std::memset(pDataZ, 0, width * height * sizeof(float));
     }
 
     for (auto& buffer : { &stagingBufferRGB, &stagingBufferZ }) {
@@ -68,7 +78,7 @@ Document::Document(
     _pImageRGB = new GPU::Image(
         _device,
         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-        VK_FORMAT_R32G32B32_SFLOAT,
+        VK_FORMAT_R32G32B32A32_SFLOAT,
         width, height
     );
 
@@ -150,6 +160,9 @@ Document::Document(
     };
 
     vkQueueSubmit(queue, 1, &submitInfo, fenceStaging);
+
+    // Wait for the transfer to complete before deleting the staging buffers
+    vkWaitForFences(_device.device(), 1, &fenceStaging, VK_TRUE, UINT64_MAX);
 }
 
 

@@ -7,6 +7,7 @@
 
 class Document
 {
+public:
     Document(
         const GPU::Device& device,
         VkCommandBuffer commandBuffer,
@@ -16,6 +17,10 @@ class Document
     );
 
     ~Document();
+
+    GPU::Image& imageRGB() const { return *_pImageRGB; }
+    GPU::Image& imageZ() const { return *_pImageZ; }
+    bool hasZBuffer() const { return _hasZBuffer; }
 
 private:
     const GPU::Device& _device;
