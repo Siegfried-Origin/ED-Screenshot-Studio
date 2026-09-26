@@ -11,11 +11,13 @@
 #include <vkutils/util.h>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_vulkan.h>
 
+#include <algorithm>
+#include <cmath>
 #include <sstream>
-#include <stdexcept>
 
 
 
@@ -72,15 +74,18 @@ GUI::GUI()
         &cfgIcons
     );
 
-    _image = new GPU::Image(
+    const std::filesystem::path testImage = "C:\\samples\\test.exr";
+
+    _pDocument = new Document(
         device(),
-        VK_IMAGE_USAGE_SAMPLED_BIT,
-        VK_FORMAT_R8G8B8A8_SRGB,
-        1920, 1080
+        _commandBuffers[Queue::Transfer],
+        _fences[Queue::Transfer],
+        device().queue(Queue::Transfer),
+        testImage
     );
 
     _imageDescriptorSet = ImGui_ImplVulkan_AddTexture(
-        _image->imageView(),
+        _pDocument->imageRGB().imageView(),
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
     );
 }
@@ -94,9 +99,9 @@ GUI::~GUI()
     vkDeviceWaitIdle(device().device());
     ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
 
-    if (_image) {
-        delete _image;
-        _image = nullptr;
+    if (_pDocument) {
+        delete _pDocument;
+        _pDocument = nullptr;
     }
 }
 
@@ -113,17 +118,34 @@ void GUI::render(
 
     beginMainWindow();
 
-    _image->cmdBarrierTransition(
+    _pDocument->imageRGB().cmdBarrierTransition(
         commandBuffer,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         VK_ACCESS_SHADER_READ_BIT,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
     );
 
-    ImGui::Image(
-        (ImTextureID)_imageDescriptorSet,
-        ImVec2((float)_image->width(), (float)_image->height())
-    );
+    // Host a dockspace inside the main window so the image viewer and any
+    // future panels can be docked around each other.
+    const ImGuiID dockSpaceId = ImGui::GetID("MainDockSpace");
+    ImGui::DockSpace(dockSpaceId);
+
+    // On first launch (no saved ImGui settings) dock the viewer into the
+    // main area of the dockspace.
+    if (!_dockLayoutInitialized) {
+        _dockLayoutInitialized = true;
+
+        if (ImGui::DockBuilderGetNode(dockSpaceId) == nullptr) {
+            ImGui::DockBuilderRemoveNode(dockSpaceId);
+            ImGui::DockBuilderAddNode(dockSpaceId, ImGuiDockNodeFlags_DockSpace);
+            ImGui::DockBuilderSetNodeSize(dockSpaceId, ImGui::GetMainViewport()->Size);
+
+            ImGui::DockBuilderDockWindow("Viewer", dockSpaceId);
+            ImGui::DockBuilderFinish(dockSpaceId);
+        }
+    }
+
+    imageViewer();
 
     endMainWindow();
 
@@ -161,18 +183,196 @@ void GUI::render(
 }
 
 
+void GUI::imageViewer()
+{
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    const bool open = ImGui::Begin("Viewer");
+    ImGui::PopStyleVar();
+
+    if (open) {
+        const ImVec2 canvasPos = ImGui::GetCursorScreenPos();
+        const ImVec2 canvasSize = ImGui::GetContentRegionAvail();
+
+        const float imageWidth = (float)_pDocument->imageRGB().width();
+        const float imageHeight = (float)_pDocument->imageRGB().height();
+
+        const bool canvasValid = canvasSize.x > 0.0f && canvasSize.y > 0.0f;
+
+        auto fitToCanvas = [&]() {
+            const float fitZoom = std::min(
+                canvasSize.x / imageWidth,
+                canvasSize.y / imageHeight
+            );
+
+            _viewZoom = fitZoom;
+            _viewOffset = ImVec2(
+                0.5f * (canvasSize.x - imageWidth * fitZoom),
+                0.5f * (canvasSize.y - imageHeight * fitZoom)
+            );
+        };
+
+        if (canvasValid) {
+            if (!_viewInitialized) {
+                // First display: fit the image to the available area while
+                // keeping aspect ratio and center it.
+                fitToCanvas();
+                _viewInitialized = true;
+            }
+            else if (canvasSize.x != _prevCanvasSize.x ||
+                     canvasSize.y != _prevCanvasSize.y) {
+                // The window (canvas) was resized.
+                if (_viewFitting) {
+                    // Keep fitting the viewport upon resize.
+                    fitToCanvas();
+                }
+                else {
+                    // Preserve the same viewport: keep the image-space point
+                    // that was at the canvas center anchored to the new
+                    // canvas center.
+                    _viewOffset.x += 0.5f * (canvasSize.x - _prevCanvasSize.x);
+                    _viewOffset.y += 0.5f * (canvasSize.y - _prevCanvasSize.y);
+                }
+            }
+
+            _prevCanvasSize = canvasSize;
+        }
+
+        // Invisible button captures interaction over the whole canvas and
+        // clips drawing to its bounds.
+        ImGui::InvisibleButton(
+            "ViewerCanvas",
+            canvasSize,
+            ImGuiButtonFlags_MouseButtonLeft
+        );
+
+        const bool hovered = ImGui::IsItemHovered();
+        const ImGuiIO& io = ImGui::GetIO();
+
+        // Pan: translate the offset by the raw mouse delta so the pixel under
+        // the cursor stays exactly under the cursor while dragging.
+        if (ImGui::IsItemActive() &&
+            ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+            _viewOffset.x += io.MouseDelta.x;
+            _viewOffset.y += io.MouseDelta.y;
+            _viewFitting = false;
+        }
+
+        // Zoom: scale about the cursor so the pointed pixel remains fixed.
+        if (hovered && io.MouseWheel != 0.0f) {
+            // Lower bound so the image's largest dimension never shrinks
+            // below _viewMinImageSize on screen.
+            const float minZoom =
+                _viewMinImageSize / std::max(imageWidth, imageHeight);
+
+            const float requestedZoom = _viewZoom * powf(1.1f, io.MouseWheel);
+            const float newZoom = std::clamp(
+                requestedZoom,
+                std::min(minZoom, _viewMaxZoom),
+                _viewMaxZoom
+            );
+
+            // Effective factor after clamping, so the pointed pixel stays
+            // fixed even when the zoom hits a bound.
+            const float zoomFactor = newZoom / _viewZoom;
+
+            // Cursor position within the canvas.
+            const ImVec2 cursor(
+                io.MousePos.x - canvasPos.x,
+                io.MousePos.y - canvasPos.y
+            );
+
+            // Keep the image-space point under the cursor invariant:
+            // offset' = cursor - (cursor - offset) * (newZoom / oldZoom)
+            _viewOffset.x = cursor.x - (cursor.x - _viewOffset.x) * zoomFactor;
+            _viewOffset.y = cursor.y - (cursor.y - _viewOffset.y) * zoomFactor;
+
+            _viewZoom = newZoom;
+            _viewFitting = false;
+        }
+
+        // Keep the image within the canvas and the zoom within bounds. This
+        // also corrects the view after a window resize.
+        clampView(canvasSize, imageWidth, imageHeight);
+
+        // Draw the image at the current pan/zoom, clipped to the canvas.
+        const ImVec2 imageMin(
+            canvasPos.x + _viewOffset.x,
+            canvasPos.y + _viewOffset.y
+        );
+        const ImVec2 imageMax(
+            imageMin.x + imageWidth * _viewZoom,
+            imageMin.y + imageHeight * _viewZoom
+        );
+
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->PushClipRect(
+            canvasPos,
+            ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y),
+            true
+        );
+        drawList->AddImage(
+            (ImTextureID)_imageDescriptorSet,
+            imageMin,
+            imageMax
+        );
+        drawList->PopClipRect();
+    }
+
+    ImGui::End();
+}
+
+
+void GUI::clampView(
+    const ImVec2& canvasSize,
+    float imageWidth,
+    float imageHeight)
+{
+    if (canvasSize.x <= 0.0f || canvasSize.y <= 0.0f) {
+        return;
+    }
+
+    // Clamp the zoom so a single image pixel is at most _viewMaxZoom screen
+    // pixels, and the largest image dimension is at least _viewMinImageSize
+    // screen pixels.
+    const float minZoom =
+        _viewMinImageSize / std::max(imageWidth, imageHeight);
+
+    _viewZoom = std::clamp(
+        _viewZoom,
+        std::min(minZoom, _viewMaxZoom),
+        _viewMaxZoom
+    );
+
+    // Constrain the offset so no image border leaves its corresponding
+    // canvas side. Per axis:
+    // - If the image is larger than the canvas, the offset must stay within
+    //   [canvas - imageSize, 0] (borders pinned outside the visible area).
+    // - If the image is smaller, it is kept fully inside [0, canvas - size].
+    auto clampAxis = [](float offset, float imageSize, float canvasSize) {
+        const float minOffset = std::min(0.0f, canvasSize - imageSize);
+        const float maxOffset = std::max(0.0f, canvasSize - imageSize);
+        return std::clamp(offset, minOffset, maxOffset);
+    };
+
+    _viewOffset.x = clampAxis(
+        _viewOffset.x, imageWidth * _viewZoom, canvasSize.x);
+    _viewOffset.y = clampAxis(
+        _viewOffset.y, imageHeight * _viewZoom, canvasSize.y);
+}
+
+
 void GUI::eventFileDropped(const std::filesystem::path& filepath)
 {
     std::string ext = filepath.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 
     if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp") {
-        if (_image) {
-            delete _image;
-            _image = nullptr;
+        if (_pDocument) {
+            delete _pDocument;
+            _pDocument = nullptr;
         }
         try {
-            //_image = new GPU::Image(device());
+            //_pDocument = new Document(device());
         }
         catch (const std::exception& e) {
             //std::cerr << "Failed to load image: " << e.what() << std::endl;

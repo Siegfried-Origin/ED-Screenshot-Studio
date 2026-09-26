@@ -110,10 +110,12 @@ private:
     GPU::Swapchain* _pSwapchain = nullptr;
 
     // createVulkanCommandBuffers
+protected: // TODO : make private
     std::array<VkCommandPool, Queue::Count> _commandPools;
     std::array<VkCommandBuffer, Queue::Count> _commandBuffers;
     std::array<VkFence, Queue::Count> _fences;
 
+private:
     // createVulkanRenderPass
     VkRenderPass _renderPass = VK_NULL_HANDLE;
     

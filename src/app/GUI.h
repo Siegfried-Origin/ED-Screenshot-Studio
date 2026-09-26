@@ -1,7 +1,8 @@
 #pragma once
 
 #include <app/GUIBase.h>
-#include <vkutils/Image.h>
+#include <io/Document.h>
+
 
 class GUI : public GUIBase
 {
@@ -23,10 +24,46 @@ private:
     void beginMainWindow();
     void endMainWindow();
 
+    // Renders the loaded image inside a dockable window with interactive
+    // pan (left-drag) and cursor-centered zoom (scroll wheel).
+    void imageViewer();
+
+    // Constrains the current zoom and offset so that the image always
+    // overlaps the canvas (no border can be dragged past its canvas side)
+    // and the zoom stays within the configured bounds.
+    void clampView(const ImVec2& canvasSize, float imageWidth, float imageHeight);
+
     ImFont* _fontMainWindowEurocaps = nullptr;
     ImFont* _fontMainWindowEurostile = nullptr;
 
-    GPU::Image* _image = nullptr;
-
+    Document* _pDocument = nullptr;
     VkDescriptorSet _imageDescriptorSet = VK_NULL_HANDLE;
+
+    // Image viewer view state.
+    // _viewZoom is the scale in screen-pixels per image-pixel.
+    // _viewOffset is the screen position of the image's top-left corner,
+    // expressed relative to the viewer canvas' top-left corner.
+    float _viewZoom = 1.0f;
+    ImVec2 _viewOffset = ImVec2(0.0f, 0.0f);
+    bool _viewInitialized = false;
+
+    // Zoom constraints (screen-pixels per image-pixel):
+    // - _viewMaxZoom limits how large a single image pixel may appear.
+    // - _viewMinImageSize is the minimum on-screen size, in screen pixels,
+    //   of the image's largest dimension, bounding how far the user can
+    //   zoom out.
+    float _viewMaxZoom = 4.0f;
+    float _viewMinImageSize = 300.0f;
+
+    // When true the image is fitted to the canvas and stays fitted across
+    // window resizes. Set to false as soon as the user pans or zooms.
+    bool _viewFitting = true;
+
+    // Canvas size of the previous frame, used to preserve the viewport when
+    // the window (and therefore the canvas) is resized.
+    ImVec2 _prevCanvasSize = ImVec2(0.0f, 0.0f);
+
+    // Ensures the default docking layout is only built on first launch.
+    bool _dockLayoutInitialized = false;
+
 };
