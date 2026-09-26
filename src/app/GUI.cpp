@@ -469,13 +469,7 @@ void GUI::openDocument(const std::filesystem::path& filepath)
 			std::scoped_lock lock(_documentMutex);
             _documentLoaded = false;
 
-			// Wait for the transfer queue to finish
-            {
-                std::scoped_lock lock(_queueMutexes[Queue::Transfer]);
-				VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX));
-            }
-
-			// Wait for the graphics queue to finish as well, the next frame will not use
+			// Wait for the graphics queue to finish, the next frame will not use
             // the image until loaded
             {
                 for(;;) {
@@ -490,13 +484,17 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                 }
             }
 
-            _pDocument = new Document(
-                device(),
-                _commandBuffers[Queue::Transfer],
-                _fences[Queue::Transfer],
-                device().queue(Queue::Transfer),
-                filepath
-            );
+            {
+                std::scoped_lock lock(_queueMutexes[Queue::Transfer]);
+
+                _pDocument = new Document(
+                    device(),
+                    _commandBuffers[Queue::Transfer],
+                    _fences[Queue::Transfer],
+                    device().queue(Queue::Transfer),
+                    filepath
+                );
+            }
 
             _imageProcessingRenderer->setInputImage(&_pDocument->imageRGB());
 
