@@ -3,19 +3,29 @@ find_package(Vulkan REQUIRED)
 # Shader compilation tool
 function(compile_shader shader_source shader_output)
     set(src_input "${CMAKE_CURRENT_SOURCE_DIR}/${shader_source}")
-    set(spirv "${shader_source}.spv")
+    set(spirv "${CMAKE_CURRENT_BINARY_DIR}/${shader_source}.spv")
+    set(output_full "${CMAKE_CURRENT_BINARY_DIR}/${shader_output}")
+
+    get_filename_component(spirv_dir "${spirv}" DIRECTORY)
+    get_filename_component(output_dir "${output_full}" DIRECTORY)
 
     add_custom_command(
         OUTPUT ${spirv}
-        COMMAND Vulkan::glslc ${src_input} --target-env=vulkan1.4 -o ${spirv}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${spirv_dir}
+        COMMAND
+            Vulkan::glslc ${src_input}
+            --target-env=vulkan1.4
+            -I${CMAKE_CURRENT_SOURCE_DIR}/shader
+            -o ${spirv}
         DEPENDS ${src_input}
         COMMENT "Compiling ${shader_source}"
         VERBATIM
     )
 
     add_custom_command(
-        OUTPUT ${shader_output}
-        COMMAND spirv-to-header ${spirv} ${shader_output}
+        OUTPUT ${output_full}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${output_dir}
+        COMMAND spirv-to-header ${spirv} ${output_full}
         DEPENDS spirv-to-header ${spirv}
         COMMENT "Generating ${shader_output}"
         VERBATIM
@@ -23,23 +33,38 @@ function(compile_shader shader_source shader_output)
 endfunction()
 
 set(SHADERS
-    shaders/quad.vert
+    shader/quad.vert
+    shader/exposure.frag
 )
 
 foreach(SHADER ${SHADERS})
     compile_shader(${SHADER} "${SHADER}.h")
-    list(APPEND GENERATED_SHADER_HEADERS "${SHADER}.h")
+    list(APPEND GENERATED_SHADER_HEADERS "${CMAKE_CURRENT_BINARY_DIR}/${SHADER}.h")
 endforeach()
 
 set(ED_SCREENSHOT_STUDIO_SRC
     main.cpp
     app/GUIBase.cpp
     app/GUI.cpp
+
+    descriptor/IDescriptorSet.cpp
+    descriptor/DescriptorSetCombinedImageSampler.cpp
+    descriptor/DescriptorSetSampler.cpp
+    descriptor/DescriptorSetStorageBuffer.cpp
+    descriptor/DescriptorSetStorageImage.cpp
+    descriptor/DescriptorSetUniformBuffer.cpp
+
     io/Image.cpp
+
+    pipeline/IPipeline.cpp
+    pipeline/IPipelineGraphics.cpp
+    pipeline/IPipelineQuad.cpp
+    pipeline/PipelineExposure.cpp
 
     vkutils/Buffer.cpp
     vkutils/CommandPool.cpp
     vkutils/ComputeShader.cpp
+    vkutils/DescriptorPool.cpp
     vkutils/Device.cpp
     vkutils/Image.cpp
     vkutils/Instance.cpp
@@ -57,7 +82,7 @@ else()
 endif()
 
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_BINARY_DIR})
+target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_BINARY_DIR})
 target_compile_definitions(EDScreenshotStudio PRIVATE UNICODE _UNICODE)
 
 target_link_libraries(EDScreenshotStudio PRIVATE SDL3::SDL3 Vulkan::Vulkan imgui)

@@ -1,0 +1,2 @@
+#define BINDING_UNIFORM 0
+#define N_UNIFORM_BINDINGS 1

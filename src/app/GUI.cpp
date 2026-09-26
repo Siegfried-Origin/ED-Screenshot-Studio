@@ -71,11 +71,29 @@ GUI::GUI()
         iconFontSize,
         &cfgIcons
     );
+
+    _image = new GPU::Image(
+        device(),
+        VK_IMAGE_USAGE_SAMPLED_BIT,
+        VK_FORMAT_R8G8B8A8_SRGB,
+        1920, 1080
+    );
+
+    _imageDescriptorSet = ImGui_ImplVulkan_AddTexture(
+        _image->imageView(),
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+    );
 }
 
 
 GUI::~GUI()
 {
+    // Not clean but we need to wait for the command buffer to finish before
+    // destroying the image descriptor set while not having the handle for 
+    // the command buffer fence.
+    vkDeviceWaitIdle(device()->device());
+    ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
+
     if (_image) {
         delete _image;
         _image = nullptr;
@@ -94,6 +112,19 @@ void GUI::render(
     ImGuiIO& io = ImGui::GetIO();
 
     beginMainWindow();
+
+    _image->cmdBarrierTransition(
+        commandBuffer,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        VK_ACCESS_SHADER_READ_BIT,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+    );
+
+    ImGui::Image(
+        (ImTextureID)_imageDescriptorSet,
+        ImVec2((float)_image->width(), (float)_image->height())
+    );
+
     endMainWindow();
 
     // ------------------------------------------------------------------------
@@ -230,8 +261,6 @@ void GUI::beginMainWindow()
         ImGuiWindowFlags_NoTitleBar |
         ImGuiWindowFlags_MenuBar |
         ImGuiWindowFlags_NoResize);
-
-    ImGui::Text("Hello, world!");
 }
 
 

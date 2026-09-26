@@ -1,0 +1,1 @@
+#define BINDING_SAMPLER 0

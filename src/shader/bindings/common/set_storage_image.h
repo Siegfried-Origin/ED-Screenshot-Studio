@@ -1,0 +1,1 @@
+#define BINDING_STORAGE_IMAGE 0
