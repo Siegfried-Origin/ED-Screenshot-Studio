@@ -46,13 +46,9 @@ void DescriptorSetUniformBuffer::update(VkBuffer buffer, uint32_t dstArrayElemen
 }
 
 
-void DescriptorSetUniformBuffer::update(GPU::Buffer* buffer, uint32_t dstArrayElement)
+void DescriptorSetUniformBuffer::update(const GPU::Buffer& buffer, uint32_t dstArrayElement)
 {
-    if (buffer == nullptr) {
-        throw std::runtime_error("Buffer is null!");
-    }
-
-    update(buffer->buffer(), dstArrayElement);
+    update(buffer.buffer(), dstArrayElement);
 }
 
 

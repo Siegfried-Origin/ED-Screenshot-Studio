@@ -74,7 +74,7 @@ GUI::GUI()
         &cfgIcons
     );
 
-    const std::filesystem::path testImage = "C:\\samples\\test.exr";
+    const std::filesystem::path testImage = "C:\\samples\\test.tiff";
 
     _pDocument = new Document(
         device(),
@@ -88,6 +88,13 @@ GUI::GUI()
         _pDocument->imageRGB().imageView(),
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
     );
+
+    _imageProcessingRenderer = new ImageProcessingRenderer(
+        device(),
+        *pipelineCache()
+    );
+
+    _imageProcessingRenderer->setInputImage(&_pDocument->imageRGB());
 }
 
 
@@ -103,6 +110,8 @@ GUI::~GUI()
         delete _pDocument;
         _pDocument = nullptr;
     }
+
+    delete _imageProcessingRenderer;
 }
 
 

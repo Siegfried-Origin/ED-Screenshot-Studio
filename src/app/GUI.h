@@ -2,6 +2,7 @@
 
 #include <app/GUIBase.h>
 #include <io/Document.h>
+#include <renderer/ImageProcessingRenderer.h>
 
 
 class GUI : public GUIBase
@@ -38,6 +39,7 @@ private:
 
     Document* _pDocument = nullptr;
     VkDescriptorSet _imageDescriptorSet = VK_NULL_HANDLE;
+    ImageProcessingRenderer* _imageProcessingRenderer = nullptr;
 
     // Image viewer view state.
     // _viewZoom is the scale in screen-pixels per image-pixel.

@@ -34,14 +34,6 @@
     } while (0)
 
 
-struct uvec2 {
-    uint32_t x, y;
-};
-
-struct vec2 {
-    float x, y;
-};
-
 void loadFile(const std::filesystem::path& path, std::vector<char>& fileContent);
 
 uint32_t chooseMemoryTypeFromFlags(

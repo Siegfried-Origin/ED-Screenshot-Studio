@@ -62,6 +62,8 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/IPipelineQuad.cpp
     pipeline/PipelineExposure.cpp
 
+    renderer/ImageProcessingRenderer.cpp
+
     vkutils/Buffer.cpp
     vkutils/CommandPool.cpp
     vkutils/ComputeShader.cpp

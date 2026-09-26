@@ -7,13 +7,11 @@
 PipelineExposure::PipelineExposure(
     const GPU::Device& device,
     const GPU::PipelineCache& pipelineCache,
-    uint32_t width, uint32_t height,
     VkFormat outputFormat,
     const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags)
     : IPipelineQuad(
         device,
         pipelineCache,
-        width, height,
         { outputFormat },
         exposure_frag_size,
         exposure_frag,

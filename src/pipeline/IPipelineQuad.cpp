@@ -8,7 +8,6 @@
 IPipelineQuad::IPipelineQuad(
     const GPU::Device& device,
     const GPU::PipelineCache& pipelineCache,
-    uint32_t width, uint32_t height,
     const std::vector<VkFormat>& outputFormats,
     size_t codeSizeFrag, const uint32_t* pCodeFrag,
     const std::vector<std::vector<VkDescriptorSetLayoutBinding>>& descriptorSetLayoutBindings,
@@ -29,7 +28,6 @@ IPipelineQuad::IPipelineQuad(
     , _stencilReference(stencilReference)
 {
     createPipelineLayout(codeSizeFrag, pCodeFrag, descriptorSetLayoutBindings, pushConstantRange);
-    resize(width, height, outputFormats);
 }
 
 

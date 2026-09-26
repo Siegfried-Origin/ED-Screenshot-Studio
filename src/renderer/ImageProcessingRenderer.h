@@ -1,7 +1,21 @@
 #pragma once
 
+#include <descriptor/DescriptorSetCombinedImageSampler.h>
+
+#include <pipeline/PipelineExposure.h>
+
+#include <shader/bindings/common/structs.h>
+
+#include <vkutils/Buffer.h>
+#include <vkutils/DescriptorPool.h>
 #include <vkutils/Device.h>
+#include <vkutils/Image.h>
 #include <vkutils/PipelineCache.h>
+
+#include <array>
+
+//#define COMPOSITING_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
+#define COMPOSITING_FORMAT VK_FORMAT_R32G32B32A32_SFLOAT
 
 class ImageProcessingRenderer
 {
@@ -11,7 +25,49 @@ public:
         const GPU::PipelineCache& pipelineCache
     );
 
+    ~ImageProcessingRenderer();
+
+    void setInputImage(GPU::Image* inputImage);
+    void setTonemapParams(float exposure, float gamma);
+
+    glm::vec4 exposure() const { return _tonemapParams.exposure; }
+    glm::vec4 gamma() const { return _tonemapParams.gamma; }
+
+    void cmdRender(
+        VkCommandBuffer commandBuffer,
+        GPU::Image& target
+    );
+
 private:
-    const GPU::Device&        _device;
-    const GPU::PipelineCache& _pipelineCache;
+    void createImages(uint32_t width, uint32_t height);
+    void destroyImages();
+
+private:
+    // References to external objects
+    const GPU::Device&          _device;
+    const GPU::PipelineCache&   _pipelineCache;
+    GPU::Image*                 _rInputImage = nullptr;
+
+    VkSampler _samplerProcessed = VK_NULL_HANDLE;
+
+    GPU::DescriptorPool* _descriptorPool = nullptr;
+    std::array<DescriptorSetCombinedImageSampler*, 2> _imageProcessedDescriptor = { nullptr };
+    DescriptorSetCombinedImageSampler* _imageInputDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _tonemapParamsDescriptor = nullptr;
+
+    PipelineExposure* _pipelineExposure = nullptr;
+
+    // Ping pong images for processed image
+    std::array<GPU::Image*, 2> _imageProcessed = { nullptr };
+
+    // Tonemap parameters
+    PostProcessParams _tonemapParams;
+    GPU::Buffer* _tonemapParamsBuffer = nullptr;
+    PostProcessParams* _mappedTonemapParams = nullptr;
+
+    const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
+        PipelineExposure::stageFlagsForParam(PipelineExposure::INPUT_RENDER);
+
+    const VkShaderStageFlags TONEMAP_PARAMS_STAGE_FLAGS =
+        PipelineExposure::stageFlagsForParam(PipelineExposure::TONEMAP_PARAMS);
 };

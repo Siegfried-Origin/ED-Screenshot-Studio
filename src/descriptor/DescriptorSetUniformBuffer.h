@@ -17,7 +17,7 @@ public:
     );
 
     void update(VkBuffer buffer, uint32_t dstArrayElement = 0);
-    void update(GPU::Buffer* buffer, uint32_t dstArrayElement = 0);
+    void update(const GPU::Buffer& buffer, uint32_t dstArrayElement = 0);
 
     static std::vector<VkDescriptorSetLayoutBinding> layoutBindings(VkShaderStageFlags stageFlags, uint32_t nObjects = 1);
 

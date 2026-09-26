@@ -22,7 +22,6 @@ public:
     PipelineExposure(
         const GPU::Device& device,
         const GPU::PipelineCache& pipelineCache,
-        uint32_t width, uint32_t height,
         VkFormat outputFormat,
         const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags
     );
@@ -73,7 +72,7 @@ public:
         }
     }
 
-    static constexpr VkImageUsageFlagBits usageForTarget()
+    static constexpr VkImageUsageFlagBits targetUsage()
     {
         return VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     }
