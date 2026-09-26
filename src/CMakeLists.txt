@@ -54,6 +54,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     descriptor/DescriptorSetStorageImage.cpp
     descriptor/DescriptorSetUniformBuffer.cpp
 
+    io/Document.cpp
     io/Image.cpp
 
     pipeline/IPipeline.cpp
