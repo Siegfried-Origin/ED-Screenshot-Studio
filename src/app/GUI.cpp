@@ -447,6 +447,12 @@ void GUI::openDocument(const std::filesystem::path& filepath)
 
         delete _pDocument;
         _pDocument = nullptr;
+
+		delete _processedImage;
+		_processedImage = nullptr;
+
+		ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
+		_imageDescriptorSet = VK_NULL_HANDLE;
     }
     try {
         std::thread([this, filepath]() {
