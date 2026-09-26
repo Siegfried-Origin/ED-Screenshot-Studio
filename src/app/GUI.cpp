@@ -199,10 +199,16 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
     }
 
     {
-        std::scoped_lock<std::mutex> lockQueue(_queueMutexes[Queue::Transfer]);
-        const VkResult loaded = vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, 0);
+        std::unique_lock<std::mutex> lockQueue(_queueMutexes[Queue::Transfer]);
 
-        if (loaded != VK_SUCCESS) {
+        if (lockQueue.owns_lock()) {
+            const VkResult loaded = vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, 0);
+
+            if (loaded != VK_SUCCESS) {
+                return false;
+            }
+        }
+        else {
             return false;
         }
     }
