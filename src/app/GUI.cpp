@@ -338,11 +338,27 @@ void GUI::menuBar()
 void GUI::controlsPanel()
 {
     if (ImGui::Begin("Controls")) {
-        ImGui::SeparatorText("Tonemap");
+        //ImGui::SeparatorText("Tonemap");
 
-        bool changed = false;
-        if (ImGui::SliderFloat("Exposure",  &_exposure, -8.0f, 8.0f))   { _imageProcessingRenderer->setExposure(_exposure); }
-        if (ImGui::SliderFloat("Gamma",     &_gamma,     0.1f, 4.0f))   { _imageProcessingRenderer->setGamma(_gamma); }
+        if (ImGui::SliderFloat("Exposure",      &_exposure,     -8.0f, 8.0f))   { _imageProcessingRenderer->setExposure(_exposure); }
+        if (ImGui::SliderFloat("Contrast",      &_contrast,     -1.0f, 1.0f))   { _imageProcessingRenderer->setContrast(_contrast); }
+
+        ImGui::Separator();
+
+        if (ImGui::SliderFloat("Highlights",    &_highlights,   -1.0f, 1.0f))   { _imageProcessingRenderer->setHighlights(_highlights); }
+        if (ImGui::SliderFloat("Shadows",       &_shadows,      -1.0f, 1.0f))   { _imageProcessingRenderer->setShadows(_shadows); }
+        if (ImGui::SliderFloat("White",         &_white,        -1.0f, 1.0f))   { _imageProcessingRenderer->setWhite(_white); }
+        if (ImGui::SliderFloat("Black",         &_black,        -1.0f, 1.0f))   { _imageProcessingRenderer->setBlack(_black); }
+
+        ImGui::Separator();
+
+        if (ImGui::SliderFloat("Clarity",       &_clarity,      -1.0f, 1.0f))   { _imageProcessingRenderer->setClarity(_clarity); }
+        if (ImGui::SliderFloat("Vibrance",      &_vibrance,     -1.0f, 1.0f))   { _imageProcessingRenderer->setVibrance(_vibrance); }
+        if (ImGui::SliderFloat("Saturation",    &_saturation,   -1.0f, 1.0f))   { _imageProcessingRenderer->setSaturation(_saturation); }
+
+        ImGui::Separator();
+
+        if (ImGui::SliderFloat("Gamma",         &_gamma,         0.1f, 4.0f))   { _imageProcessingRenderer->setGamma(_gamma); }
     }
 
     ImGui::End();
@@ -647,6 +663,14 @@ void GUI::openDocument(const std::filesystem::path& filepath)
 
             // Initialize the control values from the renderer's current parameters.
             _exposure   = _imageProcessingRenderer->exposure();
+            _contrast   = _imageProcessingRenderer->contrast();
+            _highlights = _imageProcessingRenderer->highlights();
+            _shadows    = _imageProcessingRenderer->shadows();
+            _white      = _imageProcessingRenderer->white();
+            _black      = _imageProcessingRenderer->black();
+            _clarity    = _imageProcessingRenderer->clarity();
+            _vibrance   = _imageProcessingRenderer->vibrance();
+            _saturation = _imageProcessingRenderer->saturation();
             _gamma      = _imageProcessingRenderer->gamma();
 
             _processedImage = new GPU::Image(

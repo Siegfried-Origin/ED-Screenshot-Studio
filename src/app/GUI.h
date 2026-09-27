@@ -82,8 +82,16 @@ private:
     float _viewMinImageSize = 300.0f;
 
     // Image adjustment parameters edited through the controls panel.
-    float _exposure = 0.0f;
-    float _gamma = 1.0f;
+    float _exposure         = 0.0f;
+    float _contrast         = 0.0f;
+    float _highlights       = 0.0f;
+    float _shadows          = 0.0f;
+    float _white            = 0.0f;
+    float _black            = 0.0f;
+    float _clarity          = 0.0f;
+    float _vibrance         = 0.0f;
+    float _saturation       = 0.0f;
+    float _gamma            = 1.0f;
 
     // When true the image is fitted to the canvas and stays fitted across
     // window resizes. Set to false as soon as the user pans or zooms.

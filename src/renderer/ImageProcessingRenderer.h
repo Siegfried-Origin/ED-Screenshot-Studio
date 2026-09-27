@@ -38,10 +38,26 @@ public:
     );
 
     void setExposure(float exposure);
+    void setContrast(float contrast);
+    void setHighlights(float highlights);
+    void setShadows(float shadows);
+    void setWhite(float white);
+    void setBlack(float black);
+    void setClarity(float clarity);
+    void setVibrance(float vibrance);
+    void setSaturation(float saturation);
     void setGamma(float gamma);
 
-    float exposure() const { return _exposureParams.exposure; }
-    float gamma() const { return _standardAdjustmentsParams.gamma; }
+    float exposure()    const { return _exposureParams.exposure; }
+    float contrast()    const { return _standardAdjustmentsParams.contrast; }
+    float highlights()  const { return _standardAdjustmentsParams.highlights; }
+    float shadows()     const { return _standardAdjustmentsParams.shadows; }
+    float white()       const { return _standardAdjustmentsParams.white; }
+    float black()       const { return _standardAdjustmentsParams.black; }
+    float clarity()     const { return _standardAdjustmentsParams.clarity; }
+    float vibrance()    const { return _standardAdjustmentsParams.vibrance; }
+    float saturation()  const { return _standardAdjustmentsParams.saturation; }
+    float gamma()       const { return _standardAdjustmentsParams.gamma; }
 
     void cmdRender(
         VkCommandBuffer commandBuffer,

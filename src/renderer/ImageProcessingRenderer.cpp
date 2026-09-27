@@ -101,7 +101,15 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     setExposure(0.0f);
 
     // Set default standard adjustments parameters
-    setGamma(1.0f);
+    setContrast     (0.0f);
+    setHighlights   (0.0f);
+    setShadows      (0.0f);
+    setWhite        (0.0f);
+    setBlack        (0.0f);
+    setClarity      (0.0f);
+    setVibrance     (0.0f);
+    setSaturation   (0.0f);
+    setGamma        (1.0f);
 }
 
 
@@ -263,6 +271,62 @@ void ImageProcessingRenderer::setExposure(float exposure)
 {
     _exposureParams.exposure = exposure;
     std::memcpy(_mappedExposureParams, &_exposureParams, sizeof(ExposureParams));
+}
+
+
+void ImageProcessingRenderer::setContrast(float contrast)
+{
+    _standardAdjustmentsParams.contrast = contrast;
+    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+}
+
+
+void ImageProcessingRenderer::setHighlights(float highlights)
+{
+    _standardAdjustmentsParams.highlights = highlights;
+    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+}
+
+
+void ImageProcessingRenderer::setShadows(float shadows)
+{
+    _standardAdjustmentsParams.shadows = shadows;
+    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+}
+
+
+void ImageProcessingRenderer::setWhite(float white)
+{
+    _standardAdjustmentsParams.white = white;
+    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+}
+
+
+void ImageProcessingRenderer::setBlack(float black)
+{
+    _standardAdjustmentsParams.black = black;
+    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+}
+
+
+void ImageProcessingRenderer::setClarity(float clarity)
+{
+    _standardAdjustmentsParams.clarity = clarity;
+    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+}
+
+
+void ImageProcessingRenderer::setVibrance(float vibrance)
+{
+    _standardAdjustmentsParams.vibrance = vibrance;
+    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+}
+
+
+void ImageProcessingRenderer::setSaturation(float saturation)
+{
+    _standardAdjustmentsParams.saturation = saturation;
+    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
 }
 
 
