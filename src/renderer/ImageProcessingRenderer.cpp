@@ -289,16 +289,16 @@ void ImageProcessingRenderer::cmdRender(
 
         src.cmdBarrierTransition(
             commandBuffer,
-            PipelineStandardAdjustments::inputStageMask(),
-            PipelineStandardAdjustments::inputAccessMask(),
-            PipelineStandardAdjustments::inputLayout()
+            PipelineExposure::inputStageMask(),
+            PipelineExposure::inputAccessMask(),
+            PipelineExposure::inputLayout()
         );
 
         dst.cmdBarrierTransition(
             commandBuffer,
-            PipelineStandardAdjustments::targetStageMask(),
-            PipelineStandardAdjustments::targetAccessMask(),
-            PipelineStandardAdjustments::targetLayout()
+            PipelineExposure::targetStageMask(),
+            PipelineExposure::targetAccessMask(),
+            PipelineExposure::targetLayout()
         );
 
         _pipelineExposure->cmdRender(
