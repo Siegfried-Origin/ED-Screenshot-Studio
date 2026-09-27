@@ -336,7 +336,7 @@ void ImageProcessingRenderer::setDefaultParameters()
     setContrast     (0.0f);
     setHighlights   (0.0f);
     setShadows      (0.0f);
-    setWhite        (0.0f);
+    setWhite        (1.0f);
     setBlack        (0.0f);
     setClarity      (0.0f);
     setVibrance     (0.0f);

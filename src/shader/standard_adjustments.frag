@@ -60,6 +60,7 @@ vec3 applyShadows(vec3 color, float shadows)
 }
 
 
+/*
 vec3 applyWhite(vec3 color, float white)
 {
     float Y, e;
@@ -84,6 +85,13 @@ vec3 applyBlack(vec3 color, float black)
     const float Y2 = Yg * exp2(e);
     return color * (Y2 / max(Y, 1e-6));
 }
+*/
+
+
+vec3 applyBlackWhite(vec3 color, float black, float white)
+{
+    return (color + vec3(black)) / (white - black);
+}
 
 
 vec3 applyVibrance(vec3 color, float vibrance)
@@ -99,7 +107,7 @@ vec3 applyVibrance(vec3 color, float vibrance)
     sat = clamp(sat, 0.f, 1.f);
 
     float mask = 1.f - sat;
-    mask *= mask;
+    //mask *= mask;
 
     float vibranceFactor = 1.f + vibrance * mask;
 
@@ -122,8 +130,8 @@ void main()
 {
     o_color.rgb = texture(i_image, i_uv).rgb;
 
-    o_color.rgb = applyWhite        (o_color.rgb, _standardAdjustments.params.white);
-    o_color.rgb = applyBlack        (o_color.rgb, _standardAdjustments.params.black);
+    o_color.rgb = applyBlackWhite   (o_color.rgb, _standardAdjustments.params.black, _standardAdjustments.params.white);
+
     o_color.rgb = applyHighlights   (o_color.rgb, _standardAdjustments.params.highlights);
     o_color.rgb = applyShadows      (o_color.rgb, _standardAdjustments.params.shadows);
     o_color.rgb = applyContrast     (o_color.rgb, _standardAdjustments.params.contrast);

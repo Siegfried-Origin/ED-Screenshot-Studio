@@ -343,14 +343,14 @@ void GUI::controlsPanel()
         if (ImGui::SliderFloat("Exposure",      &_exposure,     -8.0f, 8.0f))   { _imageProcessingRenderer->setExposure(_exposure); }
         if (ImGui::SliderFloat("Contrast",      &_contrast,     -1.0f, 1.0f))   { _imageProcessingRenderer->setContrast(_contrast); }
 
-        ImGui::Separator();
+        ImGui::SeparatorText("Tone");
 
         if (ImGui::SliderFloat("Highlights",    &_highlights,   -1.0f, 1.0f))   { _imageProcessingRenderer->setHighlights(_highlights); }
         if (ImGui::SliderFloat("Shadows",       &_shadows,      -1.0f, 1.0f))   { _imageProcessingRenderer->setShadows(_shadows); }
-        if (ImGui::SliderFloat("White",         &_white,        -1.0f, 1.0f))   { _imageProcessingRenderer->setWhite(_white); }
-        if (ImGui::SliderFloat("Black",         &_black,        -1.0f, 1.0f))   { _imageProcessingRenderer->setBlack(_black); }
+        if (ImGui::SliderFloat("White",         &_white,         0.5f, 3.0f))   { _imageProcessingRenderer->setWhite(_white); }
+        if (ImGui::SliderFloat("Black",         &_black,         0.0f, 0.25f))  { _imageProcessingRenderer->setBlack(_black); }
 
-        ImGui::Separator();
+        ImGui::SeparatorText("Color");
 
         if (ImGui::SliderFloat("Clarity",       &_clarity,      -1.0f, 1.0f))   { _imageProcessingRenderer->setClarity(_clarity); }
         if (ImGui::SliderFloat("Vibrance",      &_vibrance,     -1.0f, 1.0f))   { _imageProcessingRenderer->setVibrance(_vibrance); }
