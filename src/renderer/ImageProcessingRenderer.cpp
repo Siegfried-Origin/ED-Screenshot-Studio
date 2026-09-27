@@ -197,9 +197,9 @@ void ImageProcessingRenderer::setDocument(
         );
 
         const VkImageCopy copyRegionZ = {
-            { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 },         // srcSubresource
+            { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // srcSubresource
             { 0, 0, 0 },                                    // srcOffset
-            { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 },         // dstSubresource
+            { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // dstSubresource
             { 0, 0, 0 },                                    // dstOffset
             { document.width(), document.height(), 1 }      // extent
         };
@@ -303,7 +303,7 @@ void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height, VkFo
     _inputZbuffer = new GPU::Image(
         _device,
         VK_IMAGE_USAGE_TRANSFER_DST_BIT | _imageZbufferDescriptor->imageUsage() | PipelineExposure::targetUsage(),
-        VK_FORMAT_D32_SFLOAT,
+        VK_FORMAT_R32_SFLOAT,
         width, height
     );
 
