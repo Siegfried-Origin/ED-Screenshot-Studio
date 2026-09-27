@@ -345,8 +345,8 @@ void GUI::controlsPanel()
 
         ImGui::Separator();
 
-        if (ImGui::SliderFloat("Highlights",    &_highlights,   -2.0f, 2.0f))   { _imageProcessingRenderer->setHighlights(_highlights); }
-        if (ImGui::SliderFloat("Shadows",       &_shadows,      -2.0f, 2.0f))   { _imageProcessingRenderer->setShadows(_shadows); }
+        if (ImGui::SliderFloat("Highlights",    &_highlights,   -1.0f, 1.0f))   { _imageProcessingRenderer->setHighlights(_highlights); }
+        if (ImGui::SliderFloat("Shadows",       &_shadows,      -1.0f, 1.0f))   { _imageProcessingRenderer->setShadows(_shadows); }
         if (ImGui::SliderFloat("White",         &_white,        -1.0f, 1.0f))   { _imageProcessingRenderer->setWhite(_white); }
         if (ImGui::SliderFloat("Black",         &_black,        -1.0f, 1.0f))   { _imageProcessingRenderer->setBlack(_black); }
 
