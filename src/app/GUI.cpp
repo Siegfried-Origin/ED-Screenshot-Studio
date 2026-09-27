@@ -686,6 +686,7 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
             );
 
+            _viewInitialized = false;
             _documentLoaded = true;
         }).detach();
     }
