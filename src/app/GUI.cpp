@@ -116,6 +116,7 @@ void GUI::render(
     ImGuiIO& io = ImGui::GetIO();
 
     beginMainWindow();
+	menuBar();
 
     // Host a dockspace inside the main window so the image viewer and any
     // future panels can be docked around each other.
@@ -226,6 +227,110 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
     );
 
     return true;
+}
+
+
+void GUI::beginMainWindow()
+{
+    ImGuiViewport* pViewport = ImGui::GetMainViewport();
+
+    if (borderlessWindow()) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+
+        ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, _titlebarHeight));
+        ImGui::SetNextWindowPos(ImVec2(0, 0));
+        ImGui::Begin("Title", nullptr,
+            ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoDecoration);
+
+        ImGui::SetScrollY(0.0f);
+        ImGui::SetScrollX(0.0f);
+
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float titleMarginLeft = 8.f;
+        const float buttonWidth = _buttonWidth;
+        const ImVec2 buttonSize(buttonWidth, _titlebarHeight);
+
+        // Center title vertically
+        ImGui::PushFont(NULL, style.FontSizeBase * 1.2f);
+        ImGui::SetCursorPos(ImVec2(titleMarginLeft, .5f * (_titlebarHeight - ImGui::GetFontSize())));
+        ImGui::Text("%s", APP_NAME_STR);
+        ImGui::PopFont();
+
+        // Minimize & Resize buttons
+        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 255, 255, 20));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 255, 255, 50));
+        {
+            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - 3 * buttonWidth, 0.));
+            if (ImGui::Button(ICON_MD_MINIMIZE, buttonSize)) { minimizeWindow(); }
+
+            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - 2 * buttonWidth, 0.));
+            if (ImGui::Button(ICON_MD_CHECK_BOX_OUTLINE_BLANK, buttonSize)) { maximizeRestoreWindow(); }
+        }
+        ImGui::PopStyleColor(3);
+
+        // Close button
+        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 0, 0, 125));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 50, 50, 200));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 0, 0, 255));
+        {
+            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - buttonWidth, 0.));
+            if (ImGui::Button(ICON_MD_CLOSE, buttonSize)) { quit(); }
+        }
+        ImGui::PopStyleColor(3);
+
+        // Title separator
+        ImU32 col = ImGui::GetColorU32(ImGuiCol_Separator);
+
+        ImGui::GetWindowDrawList()->AddLine(
+            ImVec2(0, _titlebarHeight),
+            ImVec2(pViewport->Size.x, _titlebarHeight),
+            col, 1.0f
+        );
+
+        ImGui::End();
+        ImGui::PopStyleVar(3);
+
+        ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, pViewport->Size.y - _titlebarHeight));
+        ImGui::SetNextWindowPos(ImVec2(0, _titlebarHeight));
+    }
+    else {
+        ImGui::SetNextWindowSize(pViewport->Size);
+        ImGui::SetNextWindowPos(ImVec2(0, 0));
+    }
+
+    ImGui::Begin("Main", nullptr,
+        ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoCollapse |
+        ImGuiWindowFlags_NoTitleBar |
+        ImGuiWindowFlags_MenuBar |
+        ImGuiWindowFlags_NoResize);
+}
+
+
+void GUI::endMainWindow()
+{
+    ImGui::End();
+}
+
+
+void GUI::menuBar()
+{
+    if (ImGui::BeginMenuBar()) {
+        if (ImGui::BeginMenu("File")) {
+            if (ImGui::MenuItem("Open...", "Ctrl+O")) { /* Handle open */ }
+            if (ImGui::MenuItem("Save", "Ctrl+S")) { /* Handle save */ }
+            if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) { /* Handle save as */ }
+            if (ImGui::MenuItem("Exit", "Alt+F4")) { quit(); }
+            ImGui::EndMenu();
+        }
+        ImGui::EndMenuBar();
+    }
 }
 
 
@@ -534,91 +639,3 @@ void GUI::openDocument(const std::filesystem::path& filepath)
     }
 }
 
-
-void GUI::beginMainWindow()
-{
-    ImGuiViewport* pViewport = ImGui::GetMainViewport();
-
-    if (borderlessWindow()) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
-
-        ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, _titlebarHeight));
-        ImGui::SetNextWindowPos(ImVec2(0, 0));
-        ImGui::Begin("Title", nullptr,
-            ImGuiWindowFlags_NoMove |
-            ImGuiWindowFlags_NoSavedSettings |
-            ImGuiWindowFlags_NoDecoration);
-
-        ImGui::SetScrollY(0.0f);
-        ImGui::SetScrollX(0.0f);
-
-        const ImGuiStyle& style = ImGui::GetStyle();
-        const float titleMarginLeft = 8.f;
-        const float buttonWidth = _buttonWidth;
-        const ImVec2 buttonSize(buttonWidth, _titlebarHeight);
-
-        // Center title vertically
-        ImGui::PushFont(NULL, style.FontSizeBase * 1.2f);
-        ImGui::SetCursorPos(ImVec2(titleMarginLeft, .5f * (_titlebarHeight - ImGui::GetFontSize())));
-        ImGui::Text("%s", APP_NAME_STR);
-        ImGui::PopFont();
-
-        // Minimize & Resize buttons
-        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 255, 255, 20));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 255, 255, 50));
-        {
-            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - 3 * buttonWidth, 0.));
-            if (ImGui::Button(ICON_MD_MINIMIZE, buttonSize)) { minimizeWindow(); }
-
-            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - 2 * buttonWidth, 0.));
-            if (ImGui::Button(ICON_MD_CHECK_BOX_OUTLINE_BLANK, buttonSize)) { maximizeRestoreWindow(); }
-        }
-        ImGui::PopStyleColor(3);
-
-        // Close button
-        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 0, 0, 125));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 50, 50, 200));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 0, 0, 255));
-        {
-            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - buttonWidth, 0.));
-            if (ImGui::Button(ICON_MD_CLOSE, buttonSize)) { quit(); }
-        }
-        ImGui::PopStyleColor(3);
-
-        // Title separator
-        ImU32 col = ImGui::GetColorU32(ImGuiCol_Separator);
-
-        ImGui::GetWindowDrawList()->AddLine(
-            ImVec2(0, _titlebarHeight),
-            ImVec2(pViewport->Size.x, _titlebarHeight),
-            col, 1.0f
-        );
-
-        ImGui::End();
-        ImGui::PopStyleVar(3);
-
-        ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, pViewport->Size.y - _titlebarHeight));
-        ImGui::SetNextWindowPos(ImVec2(0, _titlebarHeight));
-    }
-    else {
-        ImGui::SetNextWindowSize(pViewport->Size);
-        ImGui::SetNextWindowPos(ImVec2(0, 0));
-    }
-
-    ImGui::Begin("Main", nullptr,
-        ImGuiWindowFlags_NoMove |
-        ImGuiWindowFlags_NoSavedSettings |
-        ImGuiWindowFlags_NoCollapse |
-        ImGuiWindowFlags_NoTitleBar |
-        ImGuiWindowFlags_MenuBar |
-        ImGuiWindowFlags_NoResize);
-}
-
-
-void GUI::endMainWindow()
-{
-    ImGui::End();
-}

@@ -32,13 +32,15 @@ private:
     void beginMainWindow();
     void endMainWindow();
 
-    // Renders the loaded image inside a dockable window with interactive
-    // pan (left-drag) and cursor-centered zoom (scroll wheel).
-    void imageViewer();
+	void menuBar();
 
     // Renders the image adjustment controls (exposure, gamma, ...) inside a
     // dockable window docked to the left of the viewer by default.
     void controlsPanel();
+
+    // Renders the loaded image inside a dockable window with interactive
+    // pan (left-drag) and cursor-centered zoom (scroll wheel).
+    void imageViewer();
 
     // Constrains the current zoom and offset so that the image always
     // overlaps the canvas (no border can be dragged past its canvas side)
