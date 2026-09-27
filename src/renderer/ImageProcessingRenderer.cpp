@@ -97,19 +97,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _standardAdjustmentsParamsBuffer->bind();
     _mappedStandardAdjustmentsParams = (StandardAdjustmentsParams*)(_standardAdjustmentsParamsBuffer->mappedMemory());
 
-    // Set default exposure parameters
-    setExposure(0.0f);
-
-    // Set default standard adjustments parameters
-    setContrast     (0.0f);
-    setHighlights   (0.0f);
-    setShadows      (0.0f);
-    setWhite        (0.0f);
-    setBlack        (0.0f);
-    setClarity      (0.0f);
-    setVibrance     (0.0f);
-    setSaturation   (0.0f);
-    setGamma        (1.0f);
+    setDefaultParameters();
 }
 
 
@@ -264,6 +252,8 @@ void ImageProcessingRenderer::setDocument(
 
     _pipelineExposure           ->resize(document.width(), document.height(), COMPOSITING_FORMAT);
     _pipelineStandardAdjustments->resize(document.width(), document.height(), COMPOSITING_FORMAT);
+
+    setDefaultParameters();
 }
 
 
@@ -334,6 +324,24 @@ void ImageProcessingRenderer::setGamma(float gamma)
 {
     _standardAdjustmentsParams.gamma = gamma;
     std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+}
+
+
+void ImageProcessingRenderer::setDefaultParameters()
+{
+    // Set default exposure parameters
+    setExposure     (0.0f);
+
+    // Set default standard adjustments parameters
+    setContrast     (0.0f);
+    setHighlights   (0.0f);
+    setShadows      (0.0f);
+    setWhite        (0.0f);
+    setBlack        (0.0f);
+    setClarity      (0.0f);
+    setVibrance     (0.0f);
+    setSaturation   (0.0f);
+    setGamma        (1.0f);
 }
 
 

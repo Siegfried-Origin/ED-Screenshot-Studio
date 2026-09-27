@@ -48,6 +48,8 @@ public:
     void setSaturation(float saturation);
     void setGamma(float gamma);
 
+    void setDefaultParameters();
+
     float exposure()    const { return _exposureParams.exposure; }
     float contrast()    const { return _standardAdjustmentsParams.contrast; }
     float highlights()  const { return _standardAdjustmentsParams.highlights; }
