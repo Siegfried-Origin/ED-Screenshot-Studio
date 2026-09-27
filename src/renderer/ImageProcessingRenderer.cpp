@@ -40,10 +40,23 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _descriptorPool = new GPU::DescriptorPool(device,
         {
             DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Input image
+            DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Input zbuffer
             DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Ping image
             DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Pong image
             DescriptorSetUniformBuffer::layoutBindings(TONEMAP_PARAMS_STAGE_FLAGS)
         }
+    );
+
+    _imageInputDescriptor = new DescriptorSetCombinedImageSampler(
+        device,
+        *_descriptorPool,
+        IMAGE_PROCESSED_STAGE_FLAGS
+    );
+
+    _imageZbufferDescriptor = new DescriptorSetCombinedImageSampler(
+        device,
+        *_descriptorPool,
+        IMAGE_PROCESSED_STAGE_FLAGS
     );
 
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
@@ -53,12 +66,6 @@ ImageProcessingRenderer::ImageProcessingRenderer(
             IMAGE_PROCESSED_STAGE_FLAGS
         );
     }
-
-    _imageInputDescriptor = new DescriptorSetCombinedImageSampler(
-        device,
-        *_descriptorPool,
-        IMAGE_PROCESSED_STAGE_FLAGS
-    );
 
     _tonemapParamsDescriptor = new DescriptorSetUniformBuffer(
         device,
@@ -102,12 +109,14 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 {
     destroyImages();
 
+    delete _tonemapParamsDescriptor;
+
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         delete _imageProcessedDescriptor[i];
     }
     
-    delete _tonemapParamsDescriptor;
     delete _imageInputDescriptor;
+    delete _imageZbufferDescriptor;
     delete _descriptorPool;
 
     vkDestroySampler(_device.device(), _samplerProcessed, nullptr);
@@ -117,28 +126,29 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 }
 
 
-void ImageProcessingRenderer::setInputImage(
+void ImageProcessingRenderer::setDocument(
     VkCommandBuffer commandBuffer,
     VkFence fenceStaging,
     VkQueue queue, 
-    GPU::Image& inputImage)
+    Document& document)
 {
     destroyImages();
-    createImages(inputImage.width(), inputImage.height(), inputImage.format());
+    createImages(document.width(), document.height(), document.format());
 
-	// Copy input image to GPU image
+    // Copy input image to GPU image
     VK_THROW_IF_FAILED(vkWaitForFences(_device.device(), 1, &fenceStaging, VK_TRUE, UINT64_MAX));
     VK_THROW_IF_FAILED(vkResetFences(_device.device(), 1, &fenceStaging));
 
-	VkCommandBufferBeginInfo beginInfo = {
-		VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,     // sType, pNext
-		VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,              // flags
-		nullptr                                                   // pInheritanceInfo
-	};
+    VkCommandBufferBeginInfo beginInfo = {
+        VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,     // sType, pNext
+        VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,              // flags
+        nullptr                                                   // pInheritanceInfo
+    };
 
-	VK_THROW_IF_FAILED(vkBeginCommandBuffer(commandBuffer, &beginInfo));
+    VK_THROW_IF_FAILED(vkBeginCommandBuffer(commandBuffer, &beginInfo));
 
-    inputImage.cmdBarrierTransition(
+    // Copy RGB image
+    document.imageRGB().cmdBarrierTransition(
         commandBuffer,
         VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_ACCESS_TRANSFER_READ_BIT,
@@ -154,37 +164,93 @@ void ImageProcessingRenderer::setInputImage(
 
     const VkImageCopy copyRegion = {
         { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // srcSubresource
-	    { 0, 0, 0 },                                    // srcOffset
-	    { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // dstSubresource
-	    { 0, 0, 0 },                                    // dstOffset
-	    { inputImage.width(), inputImage.height(), 1 }  // extent
+        { 0, 0, 0 },                                    // srcOffset
+        { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // dstSubresource
+        { 0, 0, 0 },                                    // dstOffset
+        { document.width(), document.height(), 1 }  // extent
     };
 
-	vkCmdCopyImage(
-		commandBuffer,
-		inputImage.image(),
-		VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-		_inputImage->image(),
-		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-		1,
-		&copyRegion
-	);
+    vkCmdCopyImage(
+        commandBuffer,
+        document.imageRGB().image(),
+        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        _inputImage->image(),
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        1,
+        &copyRegion
+    );
 
-	vkEndCommandBuffer(commandBuffer);
+    // Copy Z image
+    if (document.hasZBuffer()) {
+        document.imageZ().cmdBarrierTransition(
+            commandBuffer,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_TRANSFER_READ_BIT,
+            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+        );
 
-	const VkSubmitInfo submitInfo = {
-		VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,         // sType, pNext
-		0, nullptr,                                     // waitSemaphoreCount, pWaitSemaphores
-		nullptr,                                        // pWaitDstStageMask
-		1, &commandBuffer,                              // commandBufferCount, pCommandBuffers
-		0, nullptr                                      // signalSemaphoreCount, pSignalSemaphores
-	};
+        _inputZbuffer->cmdBarrierTransition(
+            commandBuffer,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+        );
 
-	vkQueueSubmit(queue, 1, &submitInfo, fenceStaging);
+        const VkImageCopy copyRegionZ = {
+            { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 },         // srcSubresource
+            { 0, 0, 0 },                                    // srcOffset
+            { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1 },         // dstSubresource
+            { 0, 0, 0 },                                    // dstOffset
+            { document.width(), document.height(), 1 }      // extent
+        };
 
-    _imageInputDescriptor->update(_samplerProcessed, *_inputImage);
+        vkCmdCopyImage(
+            commandBuffer,
+            document.imageZ().image(),
+            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            _inputZbuffer->image(),
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            1,
+            &copyRegionZ
+        );
+    }
+    else {
+        _inputZbuffer->cmdBarrierTransition(
+            commandBuffer,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+        );
 
-    _pipelineExposure->resize(inputImage.width(), inputImage.height(), COMPOSITING_FORMAT);
+        const VkClearColorValue clearValue = { 0, 0, 0, 0 };
+        const VkImageSubresourceRange clearRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+
+        vkCmdClearColorImage(
+            commandBuffer,
+            _inputZbuffer->image(),
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            &clearValue,
+            1,
+            &clearRange
+        );
+    }
+
+    vkEndCommandBuffer(commandBuffer);
+
+    const VkSubmitInfo submitInfo = {
+        VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,         // sType, pNext
+        0, nullptr,                                     // waitSemaphoreCount, pWaitSemaphores
+        nullptr,                                        // pWaitDstStageMask
+        1, &commandBuffer,                              // commandBufferCount, pCommandBuffers
+        0, nullptr                                      // signalSemaphoreCount, pSignalSemaphores
+    };
+
+    vkQueueSubmit(queue, 1, &submitInfo, fenceStaging);
+
+    _imageInputDescriptor   ->update(_samplerProcessed, *_inputImage);
+    _imageZbufferDescriptor ->update(_samplerProcessed, *_inputZbuffer);
+
+    _pipelineExposure->resize(document.width(), document.height(), COMPOSITING_FORMAT);
 }
 
 
@@ -199,8 +265,7 @@ void ImageProcessingRenderer::setTonemapParams(float exposure, float gamma)
 
 void ImageProcessingRenderer::cmdRender(
     VkCommandBuffer commandBuffer,
-    GPU::Image& target
-)
+    GPU::Image& target)
 {
     //uint32_t iPingPong = 0;
     _inputImage->cmdBarrierTransition(
@@ -228,6 +293,20 @@ void ImageProcessingRenderer::cmdRender(
 
 void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height, VkFormat srcImageFormat)
 {
+    _inputImage = new GPU::Image(
+        _device,
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT | _imageInputDescriptor->imageUsage() | PipelineExposure::targetUsage(),
+        srcImageFormat,
+        width, height
+    );
+
+    _inputZbuffer = new GPU::Image(
+        _device,
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT | _imageZbufferDescriptor->imageUsage() | PipelineExposure::targetUsage(),
+        VK_FORMAT_D32_SFLOAT,
+        width, height
+    );
+
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         _imageProcessed[i] = new GPU::Image(
             _device,
@@ -238,23 +317,19 @@ void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height, VkFo
 
         _imageProcessedDescriptor[i]->update(_samplerProcessed, *_imageProcessed[i]);
     }
-
-	_inputImage = new GPU::Image(
-		_device,
-        VK_IMAGE_USAGE_TRANSFER_DST_BIT | _imageInputDescriptor->imageUsage() | PipelineExposure::targetUsage(),
-		srcImageFormat,
-		width, height
-	);
 }
 
 
 void ImageProcessingRenderer::destroyImages()
 {
+    delete _inputImage;
+    _inputImage = nullptr;
+
+    delete _inputZbuffer;
+    _inputZbuffer = nullptr;
+
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         delete _imageProcessed[i];
         _imageProcessed[i] = nullptr;
     }
-
-	delete _inputImage;
-	_inputImage = nullptr;
 }

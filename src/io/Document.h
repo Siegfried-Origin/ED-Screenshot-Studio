@@ -18,6 +18,10 @@ public:
 
     ~Document();
 
+    uint32_t width() const { return _pImageRGB->width(); }
+    uint32_t height() const { return _pImageRGB->height(); }
+    VkFormat format() const { return _pImageRGB->format(); }
+
     GPU::Image& imageRGB() const { return *_pImageRGB; }
     GPU::Image& imageZ() const { return *_pImageZ; }
     bool hasZBuffer() const { return _hasZBuffer; }

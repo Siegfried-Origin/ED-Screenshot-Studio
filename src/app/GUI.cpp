@@ -641,11 +641,11 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                     filepath
                 );
 
-                _imageProcessingRenderer->setInputImage(
+                _imageProcessingRenderer->setDocument(
                     _commandBuffers[Queue::Transfer],
                     _fences[Queue::Transfer],
                     device().queue(Queue::Transfer),
-                    _pDocument->imageRGB()
+                    *_pDocument
                 );
             }
 

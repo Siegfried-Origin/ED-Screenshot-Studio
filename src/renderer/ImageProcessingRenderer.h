@@ -2,6 +2,8 @@
 
 #include <descriptor/DescriptorSetCombinedImageSampler.h>
 
+#include <io/Document.h>
+
 #include <pipeline/PipelineExposure.h>
 
 #include <shader/bindings/common/structs.h>
@@ -16,6 +18,7 @@
 
 #define COMPOSITING_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
 
+
 class ImageProcessingRenderer
 {
 public:
@@ -26,11 +29,11 @@ public:
 
     ~ImageProcessingRenderer();
 
-    void setInputImage(
+    void setDocument(
         VkCommandBuffer commandBuffer,
         VkFence fenceStaging,
         VkQueue queue,
-        GPU::Image& inputImage
+        Document& document
     );
 
     void setTonemapParams(float exposure, float gamma);
@@ -55,14 +58,19 @@ private:
     VkSampler _samplerProcessed = VK_NULL_HANDLE;
 
     GPU::DescriptorPool* _descriptorPool = nullptr;
+
+    DescriptorSetCombinedImageSampler* _imageInputDescriptor    = nullptr;
+    DescriptorSetCombinedImageSampler* _imageZbufferDescriptor  = nullptr;
+
     std::array<DescriptorSetCombinedImageSampler*, 2> _imageProcessedDescriptor = { nullptr };
-    DescriptorSetCombinedImageSampler* _imageInputDescriptor = nullptr;
+
     DescriptorSetUniformBuffer* _tonemapParamsDescriptor = nullptr;
 
     PipelineExposure* _pipelineExposure = nullptr;
 
     // Copy of the original image
-	GPU::Image* _inputImage = nullptr;
+    GPU::Image* _inputImage     = nullptr;
+    GPU::Image* _inputZbuffer   = nullptr;
 
     // Ping pong images for processed image
     std::array<GPU::Image*, 2> _imageProcessed = { nullptr };
