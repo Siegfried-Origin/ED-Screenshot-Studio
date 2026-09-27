@@ -26,13 +26,20 @@ private:
     bool cmdProcessImage(VkCommandBuffer commandBuffer);
 
     virtual void eventFileDropped(const std::filesystem::path& filepath) override;
+    virtual void eventOpenFileDialog(SDL_Window* parent) override;
+
+    static void SDLCALL onFileOpen(
+        void* userdata,
+        const char* const* filelist,
+        int filter
+    );
 
     void openDocument(const std::filesystem::path& filepath);
 
     void beginMainWindow();
     void endMainWindow();
 
-	void menuBar();
+    void menuBar();
 
     // Renders the image adjustment controls (exposure, gamma, ...) inside a
     // dockable window docked to the left of the viewer by default.
@@ -55,8 +62,8 @@ private:
     VkDescriptorSet _imageDescriptorSet = VK_NULL_HANDLE;
     ImageProcessingRenderer* _imageProcessingRenderer = nullptr;
 
-	std::mutex _documentMutex;
-	std::atomic<bool> _documentLoaded = false;
+    std::mutex _documentMutex;
+    std::atomic<bool> _documentLoaded = false;
 
     // Image viewer view state.
     // _viewZoom is the scale in screen-pixels per image-pixel.

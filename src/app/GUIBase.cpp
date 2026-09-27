@@ -67,6 +67,15 @@ void GUIBase::run()
                 case SDL_EVENT_WINDOW_RESIZED:
                     _requestResize = true;
                     break;
+
+                // Shortcuts
+                case SDL_EVENT_KEY_DOWN:
+                    // Ctrl + O Open file dialog
+                    if (event.key.mod & SDL_KMOD_CTRL &&
+                        event.key.key == SDLK_O) {
+                        requestOpenFileDialog();
+                    }
+                    break;
             }
 
             ImGui_ImplSDL3_ProcessEvent(&event);
@@ -75,6 +84,12 @@ void GUIBase::run()
         {
             std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
             VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
+        }
+
+        // Trigger opening file dialog if requested
+        if (_requestOpenFileDialog) {
+            _requestOpenFileDialog = false;
+            eventOpenFileDialog(_window);
         }
 
         // Acquire an image

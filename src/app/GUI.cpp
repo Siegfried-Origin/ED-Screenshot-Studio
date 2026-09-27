@@ -116,7 +116,7 @@ void GUI::render(
     ImGuiIO& io = ImGui::GetIO();
 
     beginMainWindow();
-	menuBar();
+    menuBar();
 
     // Host a dockspace inside the main window so the image viewer and any
     // future panels can be docked around each other.
@@ -323,9 +323,10 @@ void GUI::menuBar()
 {
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("Open...", "Ctrl+O")) { /* Handle open */ }
-            if (ImGui::MenuItem("Save", "Ctrl+S")) { /* Handle save */ }
-            if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) { /* Handle save as */ }
+            if (ImGui::MenuItem("Open...", "Ctrl+O"))           { requestOpenFileDialog(); }
+            if (ImGui::MenuItem("Save", "Ctrl+S"))              { /* Handle save */ }
+            if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S"))  { /* Handle save as */ }
+            ImGui::Separator();
             if (ImGui::MenuItem("Exit", "Alt+F4")) { quit(); }
             ImGui::EndMenu();
         }
@@ -546,6 +547,40 @@ void GUI::eventFileDropped(const std::filesystem::path& filepath)
 }
 
 
+void GUI::eventOpenFileDialog(SDL_Window* parent)
+{
+    // Open file dialog
+    SDL_DialogFileFilter filters[] = {
+        { "TIFF", "tiff" },
+        { "OpenEXR", "exr" }
+    };
+
+    SDL_ShowOpenFileDialog(
+        GUI::onFileOpen,            // callback
+        this,                       // userdata
+        parent,                     // parent window
+        filters,
+        SDL_arraysize(filters),
+        nullptr,                     // default location
+        false                        // allow_many
+    );
+}
+
+
+void SDLCALL GUI::onFileOpen(
+    void* userdata,
+    const char* const* filelist,
+    int filter)
+{
+    if (!userdata || !filelist || !filelist[0]) {
+        return;
+    }
+
+    GUI* pGUI = static_cast<GUI*>(userdata);
+    pGUI->openDocument(std::filesystem::path(filelist[0]));
+}
+
+
 void GUI::openDocument(const std::filesystem::path& filepath)
 {
     if (_pDocument) {
@@ -569,18 +604,18 @@ void GUI::openDocument(const std::filesystem::path& filepath)
         delete _pDocument;
         _pDocument = nullptr;
 
-		delete _processedImage;
-		_processedImage = nullptr;
+        delete _processedImage;
+        _processedImage = nullptr;
 
-		ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
-		_imageDescriptorSet = VK_NULL_HANDLE;
+        ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
+        _imageDescriptorSet = VK_NULL_HANDLE;
     }
     try {
         std::thread([this, filepath]() {
-			std::scoped_lock lock(_documentMutex);
+            std::scoped_lock lock(_documentMutex);
             _documentLoaded = false;
 
-			// Wait for the graphics queue to finish, the next frame will not use
+            // Wait for the graphics queue to finish, the next frame will not use
             // the image until loaded
             {
                 for(;;) {
@@ -591,7 +626,7 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                         break;
                     }
 
-					std::this_thread::yield();
+                    std::this_thread::yield();
                 }
             }
 
@@ -631,8 +666,8 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
             );
 
-			_documentLoaded = true;
-		}).detach();
+            _documentLoaded = true;
+        }).detach();
     }
     catch (const std::exception& e) {
         //std::cerr << "Failed to load image: " << e.what() << std::endl;
