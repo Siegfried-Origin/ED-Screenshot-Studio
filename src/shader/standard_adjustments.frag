@@ -8,22 +8,26 @@ layout(location = 0) out vec4 o_color;
 const float Yg = 0.18;
 
 
-void computeYe(in vec3 color, out float Y, out float e)
+float calc_Y(vec3 color)
 {
-    Y = dot(color, vec3(
+    return dot(color, vec3(
         0.2126,
         0.7152,
         0.0722
     ));
+}
 
-    e = log2(max(Y, 1e-6) / Yg);
+
+float calc_e(float Y)
+{
+    return log2(max(Y, 1e-6) / Yg);
 }
 
 
 vec3 applyContrast(vec3 color, float contrast)
 {
-    float Y, e;
-    computeYe(color, Y, e);
+    float Y = calc_Y(color);
+    float e = calc_e(Y);
 
     e *= exp2(contrast);
     const float Y2 = Yg * exp2(e);
@@ -34,8 +38,8 @@ vec3 applyContrast(vec3 color, float contrast)
 
 vec3 applyHighlights(vec3 color, float highlights)
 {
-    float Y, e;
-    computeYe(color, Y, e);
+    float Y = calc_Y(color);
+    float e = calc_e(Y);
 
     const float highlightMask = smoothstep(0.3, 4.0, e);
 
@@ -48,8 +52,8 @@ vec3 applyHighlights(vec3 color, float highlights)
 
 vec3 applyShadows(vec3 color, float shadows)
 {
-    float Y, e;
-    computeYe(color, Y, e);
+    float Y = calc_Y(color);
+    float e = calc_e(Y);
 
     const float shadowMask = 1.0 - smoothstep(-4.0, -0.3, e);
 
@@ -96,8 +100,8 @@ vec3 applyBlackWhite(vec3 color, float black, float white)
 
 vec3 applyVibrance(vec3 color, float vibrance)
 {
-    float Y, e;
-    computeYe(color, Y, e);
+    float Y = calc_Y(color);
+    float e = calc_e(Y);
 
     float maxC = max(max(color.r, color.g), color.b);
     float minC = min(min(color.r, color.g), color.b);
@@ -117,12 +121,27 @@ vec3 applyVibrance(vec3 color, float vibrance)
 
 vec3 applySaturation(vec3 color, float saturation)
 {
-    float Y, e;
-    computeYe(color, Y, e);
+    float Y = calc_Y(color);
+    float e = calc_e(Y);
 
     float s = 1.f + saturation;
 
     return mix(vec3(Y), color, s);
+}
+
+
+vec3 applyClarity(vec3 color, float Yblur, float clarity)
+{
+    float Y = calc_Y(color);
+    float e = calc_e(Y);
+
+    float detail = log2(max(Y, 1e-6) / max(Yblur, 1e-6));
+    float midMask = exp(-0.5 * pow(e / 2.0, 2.0));
+    
+    float e2 = e + detail * clarity * midMask;
+    float Y2 = Yg * exp2(e2);
+
+    return color * (Y2 / max(Y, 1e-6));
 }
 
 
@@ -136,7 +155,26 @@ void main()
     o_color.rgb = applyShadows      (o_color.rgb, _standardAdjustments.params.shadows);
     o_color.rgb = applyContrast     (o_color.rgb, _standardAdjustments.params.contrast);
 
-    // TODO: clarity
+    // TODO: could be optimzed with mipmapping
+    vec2 texelSize = 1.0 / textureSize(i_image, 0);
+
+    int sample_size = 5;
+    float weight = 0.0;
+    float Yblur = 0.0;
+
+    for (int s = -sample_size; s <= sample_size; ++s) {
+        for (int t = -sample_size; t <= sample_size; ++t) {
+            float d = length(vec2(float(s), float(t)));
+            float w = exp(-0.5 * pow(d / 2.0, 2.0));
+
+            Yblur += calc_Y(texture(i_image, i_uv + vec2(s, t) * texelSize).rgb) * w;
+            weight += w;
+        }
+    }
+
+    Yblur /= weight;
+
+    o_color.rgb = applyClarity      (o_color.rgb, Yblur, _standardAdjustments.params.clarity);
 
     o_color.rgb = applyVibrance     (o_color.rgb, _standardAdjustments.params.vibrance);
     o_color.rgb = applySaturation   (o_color.rgb, _standardAdjustments.params.saturation);
