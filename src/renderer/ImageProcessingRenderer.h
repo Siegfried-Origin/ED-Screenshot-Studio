@@ -5,6 +5,7 @@
 #include <io/Document.h>
 
 #include <pipeline/PipelineExposure.h>
+#include <pipeline/PipelineStandardAdjustments.h>
 
 #include <shader/bindings/common/structs.h>
 
@@ -36,10 +37,11 @@ public:
         Document& document
     );
 
-    void setTonemapParams(float exposure, float gamma);
+    void setExposure(float exposure);
+    void setGamma(float gamma);
 
-    glm::vec4 exposure() const { return _tonemapParams.exposure; }
-    glm::vec4 gamma() const { return _tonemapParams.gamma; }
+    float exposure() const { return _exposureParams.exposure; }
+    float gamma() const { return _standardAdjustmentsParams.gamma; }
 
     void cmdRender(
         VkCommandBuffer commandBuffer,
@@ -64,9 +66,11 @@ private:
 
     std::array<DescriptorSetCombinedImageSampler*, 2> _imageProcessedDescriptor = { nullptr };
 
-    DescriptorSetUniformBuffer* _tonemapParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _exposureParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _standardAdjustmentsParamsDescriptor = nullptr;
 
     PipelineExposure* _pipelineExposure = nullptr;
+    PipelineStandardAdjustments* _pipelineStandardAdjustments = nullptr;
 
     // Copy of the original image
     GPU::Image* _inputImage     = nullptr;
@@ -75,14 +79,22 @@ private:
     // Ping pong images for processed image
     std::array<GPU::Image*, 2> _imageProcessed = { nullptr };
 
-    // Tonemap parameters
-    PostProcessParams _tonemapParams;
-    GPU::Buffer* _tonemapParamsBuffer = nullptr;
-    PostProcessParams* _mappedTonemapParams = nullptr;
+    // Exposure parameters
+    ExposureParams _exposureParams;
+    GPU::Buffer* _exposureParamsBuffer = nullptr;
+    ExposureParams* _mappedExposureParams = nullptr;
+
+    // Standard adjustments parameters
+    StandardAdjustmentsParams _standardAdjustmentsParams;
+    GPU::Buffer* _standardAdjustmentsParamsBuffer = nullptr;
+    StandardAdjustmentsParams* _mappedStandardAdjustmentsParams = nullptr;
 
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
         PipelineExposure::stageFlagsForParam(PipelineExposure::INPUT_RENDER);
 
-    const VkShaderStageFlags TONEMAP_PARAMS_STAGE_FLAGS =
-        PipelineExposure::stageFlagsForParam(PipelineExposure::TONEMAP_PARAMS);
+    const VkShaderStageFlags EXPOSURE_PARAMS_STAGE_FLAGS =
+        PipelineExposure::stageFlagsForParam(PipelineExposure::EXPOSURE_PARAMS);
+
+    const VkShaderStageFlags STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS =
+        PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::STANDARD_ADJUSTMENTS_PARAMS);
 };

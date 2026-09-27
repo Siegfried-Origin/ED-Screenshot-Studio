@@ -43,65 +43,65 @@ ImageProcessingRenderer::ImageProcessingRenderer(
             DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Input zbuffer
             DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Ping image
             DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Pong image
-            DescriptorSetUniformBuffer::layoutBindings(TONEMAP_PARAMS_STAGE_FLAGS)
+            DescriptorSetUniformBuffer::layoutBindings(EXPOSURE_PARAMS_STAGE_FLAGS),
+            DescriptorSetUniformBuffer::layoutBindings(STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS)
         }
     );
 
-    _imageInputDescriptor = new DescriptorSetCombinedImageSampler(
-        device,
-        *_descriptorPool,
-        IMAGE_PROCESSED_STAGE_FLAGS
-    );
-
-    _imageZbufferDescriptor = new DescriptorSetCombinedImageSampler(
-        device,
-        *_descriptorPool,
-        IMAGE_PROCESSED_STAGE_FLAGS
-    );
+    _imageInputDescriptor   = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
+    _imageZbufferDescriptor = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
 
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
-        _imageProcessedDescriptor[i] = new DescriptorSetCombinedImageSampler(
-            device,
-            *_descriptorPool,
-            IMAGE_PROCESSED_STAGE_FLAGS
-        );
+        _imageProcessedDescriptor[i] = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
     }
 
-    _tonemapParamsDescriptor = new DescriptorSetUniformBuffer(
-        device,
-        *_descriptorPool,
-        TONEMAP_PARAMS_STAGE_FLAGS
-    );
+    _exposureParamsDescriptor               = new DescriptorSetUniformBuffer(device, *_descriptorPool, EXPOSURE_PARAMS_STAGE_FLAGS);
+    _standardAdjustmentsParamsDescriptor    = new DescriptorSetUniformBuffer(device, *_descriptorPool, STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS);
 
     // Create pipelines
     std::array<VkShaderStageFlags, PipelineExposure::N_PARAMS> exposureStageFlags;
     exposureStageFlags[PipelineExposure::INPUT_RENDER]      = IMAGE_PROCESSED_STAGE_FLAGS;
-    exposureStageFlags[PipelineExposure::TONEMAP_PARAMS]    = TONEMAP_PARAMS_STAGE_FLAGS;
+    exposureStageFlags[PipelineExposure::EXPOSURE_PARAMS]   = EXPOSURE_PARAMS_STAGE_FLAGS;
 
-    _pipelineExposure = new PipelineExposure(
-        device,
-        pipelineCache,
-        COMPOSITING_FORMAT,
-        exposureStageFlags
-    );
+    _pipelineExposure = new PipelineExposure(device, pipelineCache, COMPOSITING_FORMAT, exposureStageFlags);
 
-    // Create tonemap parameters buffer
-    _tonemapParamsBuffer = new GPU::Buffer(
+    std::array<VkShaderStageFlags, PipelineStandardAdjustments::N_PARAMS> standardAdjustmentsStageFlags;
+    standardAdjustmentsStageFlags[PipelineStandardAdjustments::INPUT_RENDER]                = IMAGE_PROCESSED_STAGE_FLAGS;
+    standardAdjustmentsStageFlags[PipelineStandardAdjustments::STANDARD_ADJUSTMENTS_PARAMS] = STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS;
+
+    _pipelineStandardAdjustments = new PipelineStandardAdjustments(device, pipelineCache, COMPOSITING_FORMAT, standardAdjustmentsStageFlags);
+
+    // Create exposure parameters buffer
+    _exposureParamsBuffer = new GPU::Buffer(
         device,
-        sizeof(PostProcessParams),
-        _tonemapParamsDescriptor->bufferUsage(),
+        sizeof(ExposureParams),
+        _exposureParamsDescriptor->bufferUsage(),
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
     );
 
-    _tonemapParamsDescriptor->update(*_tonemapParamsBuffer);
+    _exposureParamsDescriptor->update(*_exposureParamsBuffer);
 
-    _tonemapParamsBuffer->bind();
-    _mappedTonemapParams = (PostProcessParams*)(_tonemapParamsBuffer->mappedMemory());
+    _exposureParamsBuffer->bind();
+    _mappedExposureParams = (ExposureParams*)(_exposureParamsBuffer->mappedMemory());
 
-    // Set default tonemap parameters
-    _tonemapParams.exposure = glm::vec4(0.0f);
-    _tonemapParams.gamma = glm::vec4(1.0f);
-    setTonemapParams(_tonemapParams.exposure.x, _tonemapParams.gamma.x);
+    // Create standard adjustments parameters buffer
+    _standardAdjustmentsParamsBuffer = new GPU::Buffer(
+        device,
+        sizeof(StandardAdjustmentsParams),
+        _standardAdjustmentsParamsDescriptor->bufferUsage(),
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    );
+
+    _standardAdjustmentsParamsDescriptor->update(*_standardAdjustmentsParamsBuffer);
+
+    _standardAdjustmentsParamsBuffer->bind();
+    _mappedStandardAdjustmentsParams = (StandardAdjustmentsParams*)(_standardAdjustmentsParamsBuffer->mappedMemory());
+
+    // Set default exposure parameters
+    setExposure(0.0f);
+
+    // Set default standard adjustments parameters
+    setGamma(1.0f);
 }
 
 
@@ -109,7 +109,8 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 {
     destroyImages();
 
-    delete _tonemapParamsDescriptor;
+    delete _exposureParamsDescriptor;
+    delete _standardAdjustmentsParamsDescriptor;
 
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         delete _imageProcessedDescriptor[i];
@@ -122,7 +123,10 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     vkDestroySampler(_device.device(), _samplerProcessed, nullptr);
 
     delete _pipelineExposure;
-    delete _tonemapParamsBuffer;
+    delete _pipelineStandardAdjustments;
+
+    delete _exposureParamsBuffer;
+    delete _standardAdjustmentsParamsBuffer;
 }
 
 
@@ -250,16 +254,22 @@ void ImageProcessingRenderer::setDocument(
     _imageInputDescriptor   ->update(_samplerProcessed, *_inputImage);
     _imageZbufferDescriptor ->update(_samplerProcessed, *_inputZbuffer);
 
-    _pipelineExposure->resize(document.width(), document.height(), COMPOSITING_FORMAT);
+    _pipelineExposure           ->resize(document.width(), document.height(), COMPOSITING_FORMAT);
+    _pipelineStandardAdjustments->resize(document.width(), document.height(), COMPOSITING_FORMAT);
 }
 
 
-void ImageProcessingRenderer::setTonemapParams(float exposure, float gamma)
+void ImageProcessingRenderer::setExposure(float exposure)
 {
-    _tonemapParams.exposure = glm::vec4(exposure);
-    _tonemapParams.gamma    = glm::vec4(gamma);
+    _exposureParams.exposure = exposure;
+    std::memcpy(_mappedExposureParams, &_exposureParams, sizeof(ExposureParams));
+}
 
-    std::memcpy(_mappedTonemapParams, &_tonemapParams, sizeof(PostProcessParams));
+
+void ImageProcessingRenderer::setGamma(float gamma)
+{
+    _standardAdjustmentsParams.gamma = gamma;
+    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
 }
 
 
@@ -267,27 +277,67 @@ void ImageProcessingRenderer::cmdRender(
     VkCommandBuffer commandBuffer,
     GPU::Image& target)
 {
-    //uint32_t iPingPong = 0;
-    _inputImage->cmdBarrierTransition(
-        commandBuffer,
-        PipelineExposure::inputStageMask(),
-        PipelineExposure::inputAccessMask(),
-        PipelineExposure::inputLayout()
-    );
+    uint32_t iPingPong = 0;
 
-    target.cmdBarrierTransition(
-        commandBuffer,
-        PipelineExposure::targetStageMask(),
-        PipelineExposure::targetAccessMask(),
-        PipelineExposure::targetLayout()
-    );
+    // Exposure pass
+    {
+        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageInputDescriptor;// *_imageProcessedDescriptor[iPingPong];
+        GPU::Image& src = *_inputImage;// *_imageProcessed[iPingPong];
+        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
 
-    _pipelineExposure->cmdRender(
-        commandBuffer,
-        *_imageInputDescriptor,
-        *_tonemapParamsDescriptor,
-        target.imageView()
-    );
+        iPingPong = 1 - iPingPong;
+
+        src.cmdBarrierTransition(
+            commandBuffer,
+            PipelineStandardAdjustments::inputStageMask(),
+            PipelineStandardAdjustments::inputAccessMask(),
+            PipelineStandardAdjustments::inputLayout()
+        );
+
+        dst.cmdBarrierTransition(
+            commandBuffer,
+            PipelineStandardAdjustments::targetStageMask(),
+            PipelineStandardAdjustments::targetAccessMask(),
+            PipelineStandardAdjustments::targetLayout()
+        );
+
+        _pipelineExposure->cmdRender(
+            commandBuffer,
+            srcDescriptor,
+            *_exposureParamsDescriptor,
+            dst.imageView()
+        );
+    }
+
+    // Standard adjustments pass
+    {
+        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
+        GPU::Image& src = *_imageProcessed[iPingPong];
+        GPU::Image& dst = target;//*_imageProcessed[1 - iPingPong];
+
+        iPingPong = 1 - iPingPong;
+
+        src.cmdBarrierTransition(
+            commandBuffer,
+            PipelineStandardAdjustments::inputStageMask(),
+            PipelineStandardAdjustments::inputAccessMask(),
+            PipelineStandardAdjustments::inputLayout()
+        );
+
+        dst.cmdBarrierTransition(
+            commandBuffer,
+            PipelineStandardAdjustments::targetStageMask(),
+            PipelineStandardAdjustments::targetAccessMask(),
+            PipelineStandardAdjustments::targetLayout()
+        );
+
+        _pipelineStandardAdjustments->cmdRender(
+            commandBuffer,
+            srcDescriptor,
+            *_standardAdjustmentsParamsDescriptor,
+            dst.imageView()
+        );
+    }
 }
 
 

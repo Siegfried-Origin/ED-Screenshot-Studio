@@ -341,12 +341,8 @@ void GUI::controlsPanel()
         ImGui::SeparatorText("Tonemap");
 
         bool changed = false;
-        changed |= ImGui::SliderFloat("Exposure", &_exposure, -8.0f, 8.0f);
-        changed |= ImGui::SliderFloat("Gamma", &_gamma, 0.1f, 4.0f);
-
-        if (changed) {
-            _imageProcessingRenderer->setTonemapParams(_exposure, _gamma);
-        }
+        if (ImGui::SliderFloat("Exposure",  &_exposure, -8.0f, 8.0f))   { _imageProcessingRenderer->setExposure(_exposure); }
+        if (ImGui::SliderFloat("Gamma",     &_gamma,     0.1f, 4.0f))   { _imageProcessingRenderer->setGamma(_gamma); }
     }
 
     ImGui::End();
@@ -650,8 +646,8 @@ void GUI::openDocument(const std::filesystem::path& filepath)
             }
 
             // Initialize the control values from the renderer's current parameters.
-            _exposure = _imageProcessingRenderer->exposure().x;
-            _gamma = _imageProcessingRenderer->gamma().x;
+            _exposure   = _imageProcessingRenderer->exposure();
+            _gamma      = _imageProcessingRenderer->gamma();
 
             _processedImage = new GPU::Image(
                 device(),

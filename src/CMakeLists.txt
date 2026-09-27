@@ -35,6 +35,7 @@ endfunction()
 set(SHADERS
     shader/quad.vert
     shader/exposure.frag
+    shader/standard_adjustments.frag
 )
 
 foreach(SHADER ${SHADERS})
@@ -61,6 +62,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/IPipelineGraphics.cpp
     pipeline/IPipelineQuad.cpp
     pipeline/PipelineExposure.cpp
+    pipeline/PipelineStandardAdjustments.cpp
 
     renderer/ImageProcessingRenderer.cpp
 

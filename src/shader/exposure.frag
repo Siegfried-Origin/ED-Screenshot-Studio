@@ -7,10 +7,9 @@ layout(location = 0) out vec4 o_color;
 
 void main()
 {
-    vec4 render = texture(i_image, i_uv);
+    o_color.rgb = texture(i_image, i_uv).rgb;
 
-    o_color.rgb = pow(vec3(2.), _postProcess.params.exposure.rgb) * render.rgb;
-    o_color.rgb = pow(o_color.rgb, vec3(1.0 / _postProcess.params.gamma));
+    o_color.rgb = pow(2., _exposure.params.exposure) * o_color.rgb;
 
-    o_color.a = render.a;
+    o_color.a = 1.0;
 }

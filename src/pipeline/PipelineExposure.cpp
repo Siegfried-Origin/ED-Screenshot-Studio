@@ -16,8 +16,8 @@ PipelineExposure::PipelineExposure(
         exposure_frag_size,
         exposure_frag,
         {
-            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_RENDER]),
-            DescriptorSetUniformBuffer::layoutBindings(stageFlags[TONEMAP_PARAMS])
+            DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[INPUT_RENDER]),
+            DescriptorSetUniformBuffer::        layoutBindings(stageFlags[EXPOSURE_PARAMS])
         }
     )
 {
@@ -34,8 +34,8 @@ void PipelineExposure::cmdRender(
     VkImageView target) const
 {
     for (const auto& [set, descriptorSet] : std::vector<std::pair<uint32_t, const IDescriptorSet*>>{
-        { INPUT_RENDER,   &input },
-        { TONEMAP_PARAMS, &tonemapParams }
+        { SET_IMAGE,  &input },
+        { SET_PARAMS, &tonemapParams }
     }) {
         descriptorSet->bind(
             commandBuffer,

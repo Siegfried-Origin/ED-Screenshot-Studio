@@ -18,12 +18,23 @@ using uint = uint32_t;
 
 #endif // __cplusplus
 
-struct PostProcessParams
+struct ExposureParams
 {
-    vec4 exposure;
-    vec4 gamma;
-    float bloomFactor;
+    float exposure;
 };
 
+
+struct StandardAdjustmentsParams
+{
+    float contrast;
+    float highlights;
+    float shadows;
+    float white;
+    float black;
+    float clarity;
+    float vibrance;
+    float saturation;
+    float gamma;
+};
 
 #endif // STRUCTS_BINDING_H

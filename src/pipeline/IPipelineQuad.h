@@ -29,6 +29,41 @@ public:
     virtual void resize(uint32_t width, uint32_t height, VkFormat outputFormat);
     virtual void resize(uint32_t width, uint32_t height, const std::vector<VkFormat>& outputFormats);
 
+    static constexpr VkPipelineStageFlags inputStageMask()
+    {
+        return VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    }
+
+    static constexpr VkAccessFlags inputAccessMask()
+    {
+        return VK_ACCESS_SHADER_READ_BIT;
+    }
+
+    static constexpr VkImageLayout inputLayout()
+    {
+        return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+
+    static constexpr VkPipelineStageFlags targetStageMask()
+    {
+        return VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    }
+
+    static constexpr VkAccessFlags targetAccessMask()
+    {
+        return VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    }
+
+    static constexpr VkImageLayout targetLayout()
+    {
+        return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    }
+
+    static constexpr VkImageUsageFlagBits targetUsage()
+    {
+        return VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    }
+
 protected:
     virtual void createPipelineLayout(
         size_t codeSizeFrag, const uint32_t* pCodeFrag,
