@@ -238,6 +238,9 @@ void GUI::beginMainWindow()
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+        // Keep the fullscreen title bar square so its corners align with the
+        // square OS window edges, while other windows keep their rounding.
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 
         ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, _titlebarHeight));
         ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -293,7 +296,7 @@ void GUI::beginMainWindow()
         );
 
         ImGui::End();
-        ImGui::PopStyleVar(3);
+        ImGui::PopStyleVar(4);
 
         ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, pViewport->Size.y - _titlebarHeight));
         ImGui::SetNextWindowPos(ImVec2(0, _titlebarHeight));
@@ -303,6 +306,8 @@ void GUI::beginMainWindow()
         ImGui::SetNextWindowPos(ImVec2(0, 0));
     }
 
+    // The Main window fills the whole viewport, so keep it square.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::Begin("Main", nullptr,
         ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoSavedSettings |
@@ -310,6 +315,7 @@ void GUI::beginMainWindow()
         ImGuiWindowFlags_NoTitleBar |
         ImGuiWindowFlags_MenuBar |
         ImGuiWindowFlags_NoResize);
+    ImGui::PopStyleVar();
 }
 
 
