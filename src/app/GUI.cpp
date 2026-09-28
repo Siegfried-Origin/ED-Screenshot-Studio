@@ -353,8 +353,8 @@ void GUI::controlsPanel()
 
         if (ImGui::SliderFloat("Highlights",    &_highlights,   -1.0f, 1.0f))   { _imageProcessingRenderer->setHighlights(_highlights); }
         if (ImGui::SliderFloat("Shadows",       &_shadows,      -1.0f, 1.0f))   { _imageProcessingRenderer->setShadows(_shadows); }
-        if (ImGui::SliderFloat("White",         &_white,         0.5f, 3.0f))   { _imageProcessingRenderer->setWhite(_white); }
-        if (ImGui::SliderFloat("Black",         &_black,         0.0f, 0.25f))  { _imageProcessingRenderer->setBlack(_black); }
+        if (ImGui::SliderFloat("White",         &_white,         0.55f, 3.0f))  { _imageProcessingRenderer->setWhite(_white); }
+        if (ImGui::SliderFloat("Black",         &_black,        -3.0f, 0.45f))  { _imageProcessingRenderer->setBlack(_black); }
 
         ImGui::SeparatorText("Color");
 
