@@ -30,7 +30,7 @@ void Image::load_tiff(
     TIFF* tif = TIFFOpen(filepath.string().c_str(), "r");
 
     if (!tif) {
-        return;
+		throw std::runtime_error("Failed to open TIFF file: " + filepath.string());
     }
 
     bool firstDirectory = true;
@@ -111,7 +111,7 @@ void Image::save_tiff(
     TIFF* tif = TIFFOpen(filepath.string().c_str(), "w");
 
     if (!tif) {
-        return;
+		throw std::runtime_error("Failed to open TIFF file for writing: " + filepath.string());
     }
 
     const bool hasZBuffer = !z.empty();
@@ -198,10 +198,14 @@ void Image::load_exr(
     const char* err = nullptr;
     if (ParseEXRHeaderFromFile(&header, &version, filename.c_str(), &err)
         != TINYEXR_SUCCESS) {
+		std::string errorMessage;
+
         if (err) {
+            errorMessage = err;
             FreeEXRErrorMessage(err);
         }
-        return;
+
+		throw std::runtime_error("Failed to parse EXR header: " + errorMessage);
     }
 
     // Read everything back as full float.
@@ -214,11 +218,15 @@ void Image::load_exr(
 
     if (LoadEXRImageFromFile(&image, &header, filename.c_str(), &err)
         != TINYEXR_SUCCESS) {
+		std::string errorMessage;
+
         if (err) {
+			errorMessage = err;
             FreeEXRErrorMessage(err);
         }
         FreeEXRHeader(&header);
-        return;
+
+		throw std::runtime_error("Failed to load EXR image: " + errorMessage);
     }
 
     width = static_cast<uint32_t>(image.width);
@@ -371,9 +379,14 @@ void Image::save_exr(
     free(header.requested_pixel_types);
 
     if (ret != TINYEXR_SUCCESS) {
+		std::string errorMessage;
+
         if (err) {
+			errorMessage = err;
             FreeEXRErrorMessage(err);
         }
+
+        throw std::runtime_error("Failed to save EXR image: " + filepath.string() + " Error: " + errorMessage);
     }
 }
 
@@ -399,5 +412,7 @@ void Image::save_image_ldr(
         ret = stbi_write_tga(filepath.string().c_str(), width, height, 4, rgb.data());
     }
 
-    // TODO handle ret
+    if (ret == 0) {
+		throw std::runtime_error("Failed to save image: " + filepath.string());
+    }
 }

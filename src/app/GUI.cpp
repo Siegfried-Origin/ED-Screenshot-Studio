@@ -779,7 +779,8 @@ void GUI::openDocument(const std::filesystem::path& filepath)
         }).detach();
     }
     catch (const std::exception& e) {
-        //std::cerr << "Failed to load image: " << e.what() << std::endl;
+		_hasErrorMessage = true;
+		_errorMessage = "Failed to load image: " + std::string(e.what());
     }
 }
 
@@ -905,7 +906,8 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
             );
 		}
         catch (const std::exception& e) {
-            //std::cerr << "Failed to save image: " << e.what() << std::endl;
+            _hasErrorMessage = true;
+            _errorMessage = "Failed to save image: " + std::string(e.what());
         }
     }).detach();
 }
@@ -1025,7 +1027,8 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
             }
         }
         catch (const std::exception& e) {
-            //std::cerr << "Failed to save image: " << e.what() << std::endl;
+            _hasErrorMessage = true;
+            _errorMessage = "Failed to save image: " + std::string(e.what());
         }
     }).detach();
 }

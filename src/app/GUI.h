@@ -76,6 +76,8 @@ private:
 
     std::mutex _documentMutex;
     std::atomic<bool> _documentLoaded = false;
+	std::atomic<bool> _hasErrorMessage = false;
+	std::string _errorMessage;
 
     // Image viewer view state.
     // _viewZoom is the scale in screen-pixels per image-pixel.
