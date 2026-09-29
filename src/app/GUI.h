@@ -58,7 +58,8 @@ private:
     ImFont* _fontMainWindowEurostile = nullptr;
 
     Document* _pDocument = nullptr;
-    GPU::Image* _processedImage = nullptr;
+    GPU::Image* _processedImageHDR = nullptr;
+    GPU::Image* _processedImageLDR = nullptr;
     VkDescriptorSet _imageDescriptorSet = VK_NULL_HANDLE;
     ImageProcessingRenderer* _imageProcessingRenderer = nullptr;
 

@@ -1,0 +1,30 @@
+#version 450 core
+
+layout(location = 0) in vec2 i_uv;
+layout(location = 0) out vec4 o_color;
+
+#include "bindings/to_sRGB.h"
+
+
+float gamma_channel(float channel)
+{
+    if (channel <= 0.0031308) {
+        return max(0.0, 12.92 * channel);
+    } else {
+        return min(1.0, 1.055 * pow(channel, 1.0 / 2.4) - 0.055);
+    }
+}
+
+
+void main()
+{
+    vec4 color = texture(i_image, i_uv);
+
+    o_color.rgb = vec3(
+        gamma_channel(color.r),
+        gamma_channel(color.g),
+        gamma_channel(color.b)
+    );
+
+    o_color.a = color.a;
+}

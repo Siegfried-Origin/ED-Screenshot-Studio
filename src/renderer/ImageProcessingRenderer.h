@@ -6,6 +6,7 @@
 
 #include <pipeline/PipelineExposure.h>
 #include <pipeline/PipelineStandardAdjustments.h>
+#include <pipeline/PipelineToSRGB.h>
 
 #include <shader/bindings/common/structs.h>
 
@@ -63,7 +64,8 @@ public:
 
     void cmdRender(
         VkCommandBuffer commandBuffer,
-        GPU::Image& target
+        GPU::Image& targetHDR,
+        GPU::Image& targetLDR
     );
 
 private:
@@ -89,6 +91,7 @@ private:
 
     PipelineExposure* _pipelineExposure = nullptr;
     PipelineStandardAdjustments* _pipelineStandardAdjustments = nullptr;
+    PipelineToSRGB* _pipelineToSRGB = nullptr;
 
     // Copy of the original image
     GPU::Image* _inputImage     = nullptr;
@@ -108,7 +111,8 @@ private:
     StandardAdjustmentsParams* _mappedStandardAdjustmentsParams = nullptr;
 
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
-        PipelineExposure::stageFlagsForParam(PipelineExposure::INPUT_RENDER);
+        PipelineExposure::  stageFlagsForParam(PipelineExposure::   INPUT_RENDER) |
+        PipelineToSRGB::    stageFlagsForParam(PipelineToSRGB::     INPUT_RENDER);
 
     const VkShaderStageFlags EXPOSURE_PARAMS_STAGE_FLAGS =
         PipelineExposure::stageFlagsForParam(PipelineExposure::EXPOSURE_PARAMS);

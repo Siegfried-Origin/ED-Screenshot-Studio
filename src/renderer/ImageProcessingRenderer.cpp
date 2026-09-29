@@ -71,6 +71,11 @@ ImageProcessingRenderer::ImageProcessingRenderer(
 
     _pipelineStandardAdjustments = new PipelineStandardAdjustments(device, pipelineCache, COMPOSITING_FORMAT, standardAdjustmentsStageFlags);
 
+    std::array<VkShaderStageFlags, PipelineToSRGB::N_PARAMS> toSRGBStageFlags;
+    toSRGBStageFlags[PipelineToSRGB::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
+    
+    _pipelineToSRGB = new PipelineToSRGB(device, pipelineCache, toSRGBStageFlags);
+
     // Create exposure parameters buffer
     _exposureParamsBuffer = new GPU::Buffer(
         device,
@@ -120,6 +125,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 
     delete _pipelineExposure;
     delete _pipelineStandardAdjustments;
+    delete _pipelineToSRGB;
 
     delete _exposureParamsBuffer;
     delete _standardAdjustmentsParamsBuffer;
@@ -250,8 +256,9 @@ void ImageProcessingRenderer::setDocument(
     _imageInputDescriptor   ->update(_samplerProcessed, *_inputImage);
     _imageZbufferDescriptor ->update(_samplerProcessed, *_inputZbuffer);
 
-    _pipelineExposure           ->resize(document.width(), document.height(), COMPOSITING_FORMAT);
-    _pipelineStandardAdjustments->resize(document.width(), document.height(), COMPOSITING_FORMAT);
+    _pipelineExposure           ->resize(document.width(), document.height());
+    _pipelineStandardAdjustments->resize(document.width(), document.height());
+    _pipelineToSRGB             ->resize(document.width(), document.height());
 
     setDefaultParameters();
 }
@@ -347,7 +354,8 @@ void ImageProcessingRenderer::setDefaultParameters()
 
 void ImageProcessingRenderer::cmdRender(
     VkCommandBuffer commandBuffer,
-    GPU::Image& target)
+    GPU::Image& targetHDR,
+    GPU::Image& targetLDR)
 {
     uint32_t iPingPong = 0;
 
@@ -385,9 +393,9 @@ void ImageProcessingRenderer::cmdRender(
     {
         DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
         GPU::Image& src = *_imageProcessed[iPingPong];
-        GPU::Image& dst = target;//*_imageProcessed[1 - iPingPong];
+        GPU::Image& dst = targetHDR;//*_imageProcessed[1 - iPingPong];
 
-        iPingPong = 1 - iPingPong;
+        //iPingPong = 1 - iPingPong;
 
         src.cmdBarrierTransition(
             commandBuffer,
@@ -407,6 +415,33 @@ void ImageProcessingRenderer::cmdRender(
             commandBuffer,
             srcDescriptor,
             *_standardAdjustmentsParamsDescriptor,
+            dst.imageView()
+        );
+    }
+
+    // LDR tonemapping pass
+    {
+        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
+        GPU::Image& src = *_imageProcessed[iPingPong];
+        GPU::Image& dst = targetLDR;
+
+        src.cmdBarrierTransition(
+            commandBuffer,
+            PipelineToSRGB::inputStageMask(),
+            PipelineToSRGB::inputAccessMask(),
+            PipelineToSRGB::inputLayout()
+        );
+
+        dst.cmdBarrierTransition(
+            commandBuffer,
+            PipelineToSRGB::targetStageMask(),
+            PipelineToSRGB::targetAccessMask(),
+            PipelineToSRGB::targetLayout()
+        );
+
+        _pipelineToSRGB->cmdRender(
+            commandBuffer,
+            srcDescriptor,
             dst.imageView()
         );
     }

@@ -99,7 +99,8 @@ GUI::~GUI()
     }
 
     delete _imageProcessingRenderer;
-    delete  _processedImage;
+    delete  _processedImageHDR;
+    delete  _processedImageLDR;
 }
 
 
@@ -216,10 +217,11 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
 
     _imageProcessingRenderer->cmdRender(
         commandBuffer,
-        *_processedImage
+        *_processedImageHDR,
+        *_processedImageLDR
     );
 
-    _processedImage->cmdBarrierTransition(
+    _processedImageLDR->cmdBarrierTransition(
         commandBuffer,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
         VK_ACCESS_SHADER_READ_BIT,
@@ -623,8 +625,11 @@ void GUI::openDocument(const std::filesystem::path& filepath)
         delete _pDocument;
         _pDocument = nullptr;
 
-        delete _processedImage;
-        _processedImage = nullptr;
+        delete _processedImageLDR;
+        _processedImageLDR = nullptr;
+
+        delete _processedImageHDR;
+        _processedImageHDR = nullptr;
 
         ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
         _imageDescriptorSet = VK_NULL_HANDLE;
@@ -680,7 +685,7 @@ void GUI::openDocument(const std::filesystem::path& filepath)
             _saturation = _imageProcessingRenderer->saturation();
             _gamma      = _imageProcessingRenderer->gamma();
 
-            _processedImage = new GPU::Image(
+            _processedImageHDR = new GPU::Image(
                 device(),
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, // TODO
                 COMPOSITING_FORMAT,
@@ -688,8 +693,16 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                 _pDocument->imageRGB().height()
             );
 
+            _processedImageLDR = new GPU::Image(
+                device(),
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, // TODO
+                VK_FORMAT_R8G8B8A8_SRGB,
+                _pDocument->imageRGB().width(),
+                _pDocument->imageRGB().height()
+            );
+
             _imageDescriptorSet = ImGui_ImplVulkan_AddTexture(
-                _processedImage->imageView(),
+                _processedImageLDR->imageView(),
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
             );
 
