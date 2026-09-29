@@ -393,9 +393,9 @@ void ImageProcessingRenderer::cmdRender(
     {
         DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
         GPU::Image& src = *_imageProcessed[iPingPong];
-        GPU::Image& dst = targetHDR;//*_imageProcessed[1 - iPingPong];
+        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
 
-        //iPingPong = 1 - iPingPong;
+        iPingPong = 1 - iPingPong;
 
         src.cmdBarrierTransition(
             commandBuffer,
@@ -419,11 +419,46 @@ void ImageProcessingRenderer::cmdRender(
         );
     }
 
+    {
+        GPU::Image& src = *_imageProcessed[iPingPong];
+
+        src.cmdBarrierTransition(
+            commandBuffer,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_TRANSFER_READ_BIT,
+            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+        );
+
+        targetHDR.cmdBarrierTransition(
+            commandBuffer,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+        );
+
+        const VkImageCopy copyRegion = {
+            { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // srcSubresource
+            { 0, 0, 0 },                                    // srcOffset
+            { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // dstSubresource
+            { 0, 0, 0 },                                    // dstOffset
+            { targetHDR.width(), targetHDR.height(), 1 }    // extent
+        };
+
+        vkCmdCopyImage(
+            commandBuffer,
+            src.image(),
+            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            targetHDR.image(),
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            1,
+            &copyRegion
+        );
+    }
+
     // LDR tonemapping pass
     {
         DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
         GPU::Image& src = *_imageProcessed[iPingPong];
-        GPU::Image& dst = targetLDR;
 
         src.cmdBarrierTransition(
             commandBuffer,
@@ -432,7 +467,7 @@ void ImageProcessingRenderer::cmdRender(
             PipelineToSRGB::inputLayout()
         );
 
-        dst.cmdBarrierTransition(
+        targetLDR.cmdBarrierTransition(
             commandBuffer,
             PipelineToSRGB::targetStageMask(),
             PipelineToSRGB::targetAccessMask(),
@@ -442,7 +477,7 @@ void ImageProcessingRenderer::cmdRender(
         _pipelineToSRGB->cmdRender(
             commandBuffer,
             srcDescriptor,
-            dst.imageView()
+            targetLDR.imageView()
         );
     }
 }
@@ -459,7 +494,7 @@ void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height, VkFo
 
     _inputZbuffer = new GPU::Image(
         _device,
-        VK_IMAGE_USAGE_TRANSFER_DST_BIT | _imageZbufferDescriptor->imageUsage() | PipelineExposure::targetUsage(),
+        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | _imageZbufferDescriptor->imageUsage() | PipelineExposure::targetUsage(),
         VK_FORMAT_R32_SFLOAT,
         width, height
     );
@@ -467,7 +502,7 @@ void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height, VkFo
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         _imageProcessed[i] = new GPU::Image(
             _device,
-            _imageProcessedDescriptor[i]->imageUsage() | PipelineExposure::targetUsage(),
+            VK_IMAGE_USAGE_TRANSFER_SRC_BIT | _imageProcessedDescriptor[i]->imageUsage() | PipelineExposure::targetUsage(),
             COMPOSITING_FORMAT,
             width, height
         );

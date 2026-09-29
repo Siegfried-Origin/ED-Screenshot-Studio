@@ -687,7 +687,7 @@ void GUI::openDocument(const std::filesystem::path& filepath)
 
             _processedImageHDR = new GPU::Image(
                 device(),
-                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, // TODO
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, // TODO
                 COMPOSITING_FORMAT,
                 _pDocument->imageRGB().width(),
                 _pDocument->imageRGB().height()
@@ -695,7 +695,7 @@ void GUI::openDocument(const std::filesystem::path& filepath)
 
             _processedImageLDR = new GPU::Image(
                 device(),
-                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, // TODO
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, // TODO
                 VK_FORMAT_R8G8B8A8_SRGB,
                 _pDocument->imageRGB().width(),
                 _pDocument->imageRGB().height()
