@@ -4,24 +4,9 @@ layout(location = 0) in vec2 i_uv;
 layout(location = 0) out vec4 o_color;
 
 #include "bindings/standard_adjustments.h"
-
-const float Yg = 0.18;
-
-
-float calc_Y(vec3 color)
-{
-    return dot(color, vec3(
-        0.2126,
-        0.7152,
-        0.0722
-    ));
-}
+#include "common/color_transform.glsl"
 
 
-float calc_e(float Y)
-{
-    return log2(max(Y, 1e-6) / Yg);
-}
 
 
 vec3 applyContrast(vec3 color, float contrast)
@@ -64,69 +49,85 @@ vec3 applyShadows(vec3 color, float shadows)
 }
 
 
-/*
-vec3 applyWhite(vec3 color, float white)
-{
-    float Y, e;
-    computeYe(color, Y, e);
-
-    float whiteMask = smoothstep(2.0, 5.0, e);
-    e += white * 0.5 * whiteMask;
-
-    const float Y2 = Yg * exp2(e);
-    return color * (Y2 / max(Y, 1e-6));
-}
-
-
-vec3 applyBlack(vec3 color, float black)
-{
-    float Y, e;
-    computeYe(color, Y, e);
-
-    float blackMask = 1.f - smoothstep(-8.0, -3.0, e);
-    e += black * 0.5 * blackMask;
-
-    const float Y2 = Yg * exp2(e);
-    return color * (Y2 / max(Y, 1e-6));
-}
-*/
-
-
 vec3 applyBlackWhite(vec3 color, float black, float white)
 {
     return (color + vec3(black)) / (white - black);
 }
 
 
-vec3 applyVibrance(vec3 color, float vibrance)
+vec3 applySaturation(vec3 rgb, float saturation)
 {
-    float Y = calc_Y(color);
-    float e = calc_e(Y);
+    float Y = calc_Y(rgb);
 
-    float maxC = max(max(color.r, color.g), color.b);
-    float minC = min(min(color.r, color.g), color.b);
+    vec3 lab = linearSRGBToOKLab(rgb);
 
-    float chrominance = maxC - minC;
-    float sat = chrominance / max(Y, 1e-6);
-    sat = clamp(sat, 0.f, 1.f);
+    float C = length(lab.yz);
 
-    float mask = 1.f - sat;
-    //mask *= mask;
+    if (C < EPS) {
+        return rgb;
+    }
 
-    float vibranceFactor = 1.f + vibrance * mask;
+    float scale = max(0.0, 1.0 + saturation);
 
-    return mix(vec3(Y), color, vibranceFactor);
+    lab.yz *= scale;
+
+    vec3 result = okLabToLinearSRGB(lab);
+
+    // OKLab L is NOT physical luminance Y.
+    // Restore the original linear-light Y.
+    float Y2 = calc_Y(result);
+
+    if (abs(Y2) > EPS) {
+        result *= Y / Y2;
+    }
+
+    return result;
 }
 
 
-vec3 applySaturation(vec3 color, float saturation)
+vec3 applyVibrance(vec3 rgb, float vibrance)
 {
-    float Y = calc_Y(color);
-    float e = calc_e(Y);
+    float Y = calc_Y(rgb);
+    vec3 lab = linearSRGBToOKLab(rgb);
 
-    float s = 1.f + saturation;
+    float C = length(lab.yz);
 
-    return mix(vec3(Y), color, s);
+    if (C < EPS) {
+        return rgb;
+    }
+
+    float L = max(lab.x, EPS);
+
+    // Colorfulness relative to lightness.
+    float chromaRatio = C / L;
+
+    // Strong effect on weakly saturated colors,
+    // progressively protect already saturated colors.
+    float mask = 1.0 - smoothstep(
+        0.05,
+        0.35,
+        chromaRatio
+    );
+
+    mask *= mask;
+
+    float scale = max(
+        0.0,
+        1.0 + vibrance * mask
+    );
+
+    lab.yz *= scale;
+
+    vec3 result = okLabToLinearSRGB(lab);
+
+    // Preserve physical luminance.
+    float Y2 = calc_Y(result);
+
+    if (abs(Y2) > EPS) {
+        result *= Y / Y2;
+    }
+
+    return result;
 }
 
 
