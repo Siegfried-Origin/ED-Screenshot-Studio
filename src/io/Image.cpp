@@ -310,7 +310,7 @@ void Image::save_exr(
     }
 
     // EXR requires channels sorted alphabetically: B, G, R, Z
-    float* image_ptr[4];
+    float* image_ptr[5];
     image_ptr[0] = planes[3].data(); // A
     image_ptr[1] = planes[2].data(); // B
     image_ptr[2] = planes[1].data(); // G
