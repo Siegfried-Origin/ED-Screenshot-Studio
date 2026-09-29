@@ -36,6 +36,7 @@ set(SHADERS
     shader/quad.vert
     shader/exposure.frag
     shader/standard_adjustments.frag
+    shader/to_HDR.frag
     shader/to_sRGB.frag
 )
 
@@ -64,6 +65,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/IPipelineQuad.cpp
     pipeline/PipelineExposure.cpp
     pipeline/PipelineStandardAdjustments.cpp
+    pipeline/PipelineToHDR.cpp
     pipeline/PipelineToSRGB.cpp
 
     renderer/ImageProcessingRenderer.cpp

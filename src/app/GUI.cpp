@@ -77,7 +77,8 @@ GUI::GUI()
 
     _imageProcessingRenderer = new ImageProcessingRenderer(
         device(),
-        *pipelineCache()
+        *pipelineCache(),
+		VK_FORMAT_R32G32B32A32_SFLOAT
     );
 
     //const std::filesystem::path testImage = "C:\\samples\\test.tiff";
@@ -332,8 +333,8 @@ void GUI::menuBar()
 {
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("Open...", "Ctrl+O"))           { requestOpenFileDialog(); }
-            if (ImGui::MenuItem("Save", "Ctrl+S"))              { /* Handle save */ }
+            if (ImGui::MenuItem("Open...", "Ctrl+O"))           { requestOpenFile(); }
+            if (ImGui::MenuItem("Save", "Ctrl+S"))              { requestSaveFile(); }
             if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S"))  { /* Handle save as */ }
             ImGui::Separator();
             if (ImGui::MenuItem("Exit", "Alt+F4")) { quit(); }
@@ -568,7 +569,7 @@ void GUI::eventFileDropped(const std::filesystem::path& filepath)
 }
 
 
-void GUI::eventOpenFileDialog(SDL_Window* parent)
+void GUI::eventOpenFile(SDL_Window* parent)
 {
     // Open file dialog
     SDL_DialogFileFilter filters[] = {
@@ -588,6 +589,24 @@ void GUI::eventOpenFileDialog(SDL_Window* parent)
 }
 
 
+void GUI::eventSaveFile(SDL_Window* parent)
+{
+	if (!_documentLoaded) {
+		return;
+	}
+
+	// Save file dialog
+	SDL_ShowSaveFileDialog(
+		GUI::onFileSave,            // callback
+		this,                       // userdata
+		parent,                     // parent window
+        saveFilters,
+		SDL_arraysize(saveFilters),
+		nullptr                      // default location
+	);
+}
+
+
 void SDLCALL GUI::onFileOpen(
     void* userdata,
     const char* const* filelist,
@@ -599,6 +618,42 @@ void SDLCALL GUI::onFileOpen(
 
     GUI* pGUI = static_cast<GUI*>(userdata);
     pGUI->openDocument(std::filesystem::path(filelist[0]));
+}
+
+
+void SDLCALL GUI::onFileSave(
+    void* userdata,
+    const char* const* filelist,
+    int filter)
+{
+    if (!userdata || !filelist || !filelist[0]) {
+        return;
+    }
+
+    GUI* pGUI = static_cast<GUI*>(userdata);
+
+	std::filesystem::path filepath(filelist[0]);
+
+	if (filepath.extension().empty()) {
+		// Append the default extension for the selected filter.
+		if (filter >= 0 && filter < SDL_arraysize(saveFilters)) {
+			filepath += "." + std::string(saveFilters[filter].pattern);
+		}
+	}
+
+	if (filepath.extension() == ".png" ||
+        filepath.extension() == ".jpg" ||
+        filepath.extension() == ".jpeg" ||
+        filepath.extension() == ".bmp")
+    {
+        pGUI->exportLDR(filepath);
+    }
+    else if (
+        filepath.extension() == ".exr" || 
+        filepath.extension() == ".tiff")
+    {
+        pGUI->exportHDR(filepath);
+    }
 }
 
 
@@ -688,7 +743,7 @@ void GUI::openDocument(const std::filesystem::path& filepath)
             _processedImageHDR = new GPU::Image(
                 device(),
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, // TODO
-                COMPOSITING_FORMAT,
+                VK_FORMAT_R32G32B32A32_SFLOAT,
                 _pDocument->imageRGB().width(),
                 _pDocument->imageRGB().height()
             );
@@ -715,3 +770,222 @@ void GUI::openDocument(const std::filesystem::path& filepath)
     }
 }
 
+
+void GUI::exportLDR(const std::filesystem::path& filepath)
+{
+    std::thread([this, filepath]() {
+        std::scoped_lock lock(_documentMutex);
+
+        if (!_documentLoaded || !_processedImageLDR) {
+            return;
+        }
+
+        // Wait for the graphics queue to finish
+        {
+            for (;;) {
+                std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+                VkResult graphicsFenceStatus = vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, 0);
+
+                if (graphicsFenceStatus == VK_SUCCESS) {
+                    break;
+                }
+
+                std::this_thread::yield();
+            }
+        }
+        
+        // Transfer image to CPU
+		std::vector<uint8_t> imageData(_processedImageLDR->width() * _processedImageLDR->height() * 4);
+
+        {
+            std::scoped_lock lock(_queueMutexes[Queue::Transfer]);
+
+            vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
+            vkResetFences(device().device(), 1, &_fences[Queue::Transfer]);
+
+            GPU::Buffer transferBuffer(
+                device(),
+                _processedImageLDR->width() * _processedImageLDR->height() * 4,
+                VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+            );
+
+            const VkCommandBufferBeginInfo beginInfo = {
+                VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
+                VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr
+            };
+
+            vkBeginCommandBuffer(_commandBuffers[Queue::Transfer], &beginInfo);
+
+            const VkBufferImageCopy copyRegion = {
+                0, 0, 0,                                                            // bufferOffset, bufferRowLength, bufferImageHeight
+                { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },                             // imageSubresource
+                { 0, 0, 0 },                                                        // imageOffset
+                { _processedImageLDR->width(), _processedImageLDR->height(), 1 }    // imageExtent
+            };
+
+            _processedImageLDR->cmdBarrierTransition(
+                _commandBuffers[Queue::Transfer],
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_TRANSFER_READ_BIT,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+            );
+
+            vkCmdCopyImageToBuffer(
+                _commandBuffers[Queue::Transfer],
+                _processedImageLDR->image(),
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                transferBuffer.buffer(),
+                1, &copyRegion
+            );
+
+            vkEndCommandBuffer(_commandBuffers[Queue::Transfer]);
+
+            const VkSubmitInfo submitInfo = {
+                VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,
+                0, nullptr, nullptr,                                                // waitSemaphoreCount, pWaitSemaphores, pWaitDstStageMask
+                1, &_commandBuffers[Queue::Transfer],                               // commandBufferCount, pCommandBuffers
+                0, nullptr                                                          // signalSemaphoreCount, pSignalSemaphores
+            };
+
+            vkQueueSubmit(device().queue(Queue::Transfer), 1, &submitInfo, _fences[Queue::Transfer]);
+
+			vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
+
+            transferBuffer.bind();
+			const uint8_t* mappedData = static_cast<const uint8_t*>(transferBuffer.mappedMemory());
+            std::memcpy(imageData.data(), mappedData, imageData.size());
+        }
+
+		// Save image to disk
+		try {
+			io::Image::save_image_ldr(
+                filepath,
+                imageData,
+                _processedImageLDR->width(),
+                _processedImageLDR->height()
+            );
+		}
+        catch (const std::exception& e) {
+            //std::cerr << "Failed to save image: " << e.what() << std::endl;
+        }
+    }).detach();
+}
+
+
+void GUI::exportHDR(const std::filesystem::path& filepath)
+{
+    std::thread([this, filepath]() {
+        std::scoped_lock lock(_documentMutex);
+
+        if (!_documentLoaded || !_processedImageLDR) {
+            return;
+        }
+
+        // Wait for the graphics queue to finish
+        {
+            for (;;) {
+                std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+                VkResult graphicsFenceStatus = vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, 0);
+
+                if (graphicsFenceStatus == VK_SUCCESS) {
+                    break;
+                }
+
+                std::this_thread::yield();
+            }
+        }
+
+        // Transfer image to CPU
+        std::vector<float> imageDataRGB(_processedImageHDR->width() * _processedImageHDR->height() * 4);
+        std::vector<float> imageDataZ  (_processedImageHDR->width() * _processedImageHDR->height());
+
+        {
+            std::scoped_lock lock(_queueMutexes[Queue::Transfer]);
+
+            vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
+            vkResetFences(device().device(), 1, &_fences[Queue::Transfer]);
+
+            GPU::Buffer transferBuffer(
+                device(),
+                _processedImageHDR->width() * _processedImageHDR->height() * 4 * sizeof(float),
+                VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+            );
+
+            const VkCommandBufferBeginInfo beginInfo = {
+                VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
+                VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr
+            };
+
+            vkBeginCommandBuffer(_commandBuffers[Queue::Transfer], &beginInfo);
+
+            const VkBufferImageCopy copyRegion = {
+                0, 0, 0,                                                            // bufferOffset, bufferRowLength, bufferImageHeight
+                { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },                             // imageSubresource
+                { 0, 0, 0 },                                                        // imageOffset
+                { _processedImageHDR->width(), _processedImageHDR->height(), 1 }    // imageExtent
+            };
+
+            _processedImageHDR->cmdBarrierTransition(
+                _commandBuffers[Queue::Transfer],
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_TRANSFER_READ_BIT,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+            );
+
+            vkCmdCopyImageToBuffer(
+                _commandBuffers[Queue::Transfer],
+                _processedImageHDR->image(),
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                transferBuffer.buffer(),
+                1, &copyRegion
+            );
+
+            vkEndCommandBuffer(_commandBuffers[Queue::Transfer]);
+
+            const VkSubmitInfo submitInfo = {
+                VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,
+                0, nullptr, nullptr,                                                // waitSemaphoreCount, pWaitSemaphores, pWaitDstStageMask
+                1, &_commandBuffers[Queue::Transfer],                               // commandBufferCount, pCommandBuffers
+                0, nullptr                                                          // signalSemaphoreCount, pSignalSemaphores
+            };
+
+            vkQueueSubmit(device().queue(Queue::Transfer), 1, &submitInfo, _fences[Queue::Transfer]);
+
+            vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
+
+            transferBuffer.bind();
+            const uint8_t* mappedData = static_cast<const uint8_t*>(transferBuffer.mappedMemory());
+            std::memcpy(imageDataRGB.data(), mappedData, imageDataRGB.size() * sizeof(float));
+        }
+
+        // Save image to disk
+        try {
+			if (filepath.extension() == ".exr") {
+				io::Image::save_exr(
+					filepath,
+					imageDataRGB,
+					imageDataZ,
+					_processedImageHDR->width(),
+					_processedImageHDR->height()
+				);
+			}
+            else if (filepath.extension() == ".tiff") {
+                io::Image::save_tiff(
+                    filepath,
+                    imageDataRGB,
+                    imageDataZ,
+                    _processedImageHDR->width(),
+                    _processedImageHDR->height()
+                );
+            }
+            else {
+				throw std::runtime_error("Unsupported file extension for HDR export.");
+            }
+        }
+        catch (const std::exception& e) {
+            //std::cerr << "Failed to save image: " << e.what() << std::endl;
+        }
+    }).detach();
+}

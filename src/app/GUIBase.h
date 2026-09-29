@@ -31,7 +31,8 @@ public:
 
     void minimizeWindow();
     void maximizeRestoreWindow();
-    void requestOpenFileDialog() { _requestOpenFileDialog = true; }
+    void requestOpenFile() { _requestOpenFile = true; }
+	void requestSaveFile() { _requestSaveFile = true; }
 
     virtual void render(
         VkCommandBuffer commandBuffer,
@@ -41,7 +42,8 @@ public:
     ) = 0;
 
     virtual void eventFileDropped(const std::filesystem::path& filepath) = 0;
-    virtual void eventOpenFileDialog(SDL_Window* parent) = 0;
+    virtual void eventOpenFile(SDL_Window* parent) = 0;
+    virtual void eventSaveFile(SDL_Window* parent) = 0;
 
 protected:
     const GPU::Device& device() const { return *_pDevice; }
@@ -133,7 +135,8 @@ private:
     bool _isMaximized;
     bool _borderlessWindow = true;
     int _width, _height;
-    bool _requestOpenFileDialog = false;
+    bool _requestOpenFile = false;
+	bool _requestSaveFile = false;
 
 protected:
     const float _titlebarHeight = 32.f;

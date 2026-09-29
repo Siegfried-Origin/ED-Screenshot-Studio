@@ -6,6 +6,7 @@
 
 #include <pipeline/PipelineExposure.h>
 #include <pipeline/PipelineStandardAdjustments.h>
+#include <pipeline/PipelineToHDR.h>
 #include <pipeline/PipelineToSRGB.h>
 
 #include <shader/bindings/common/structs.h>
@@ -26,7 +27,8 @@ class ImageProcessingRenderer
 public:
     ImageProcessingRenderer(
         const GPU::Device&        device,
-        const GPU::PipelineCache& pipelineCache
+        const GPU::PipelineCache& pipelineCache,
+		VkFormat formatHDR
     );
 
     ~ImageProcessingRenderer();
@@ -89,9 +91,10 @@ private:
     DescriptorSetUniformBuffer* _exposureParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _standardAdjustmentsParamsDescriptor = nullptr;
 
-    PipelineExposure* _pipelineExposure = nullptr;
-    PipelineStandardAdjustments* _pipelineStandardAdjustments = nullptr;
-    PipelineToSRGB* _pipelineToSRGB = nullptr;
+    PipelineExposure*               _pipelineExposure               = nullptr;
+    PipelineStandardAdjustments*    _pipelineStandardAdjustments    = nullptr;
+    PipelineToHDR*                  _pipelineToHDR                  = nullptr;
+    PipelineToSRGB*                 _pipelineToSRGB                 = nullptr;
 
     // Copy of the original image
     GPU::Image* _inputImage     = nullptr;
@@ -111,7 +114,8 @@ private:
     StandardAdjustmentsParams* _mappedStandardAdjustmentsParams = nullptr;
 
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
-        PipelineExposure::  stageFlagsForParam(PipelineExposure::   INPUT_RENDER) |
+        PipelineExposure::  stageFlagsForParam(PipelineExposure::   INPUT_RENDER)   |
+        PipelineToHDR::     stageFlagsForParam(PipelineToHDR::      INPUT_RENDER)   |
         PipelineToSRGB::    stageFlagsForParam(PipelineToSRGB::     INPUT_RENDER);
 
     const VkShaderStageFlags EXPOSURE_PARAMS_STAGE_FLAGS =

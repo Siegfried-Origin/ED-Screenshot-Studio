@@ -70,10 +70,15 @@ void GUIBase::run()
 
                 // Shortcuts
                 case SDL_EVENT_KEY_DOWN:
-                    // Ctrl + O Open file dialog
-                    if (event.key.mod & SDL_KMOD_CTRL &&
-                        event.key.key == SDLK_O) {
-                        requestOpenFileDialog();
+                    if (event.key.mod & SDL_KMOD_CTRL) {
+                        // Ctrl + O Open file dialog
+                        if (event.key.key == SDLK_O) {
+                            requestOpenFile();
+                        }
+                        // Ctrl + S Save file
+                        else if (event.key.key == SDLK_S) {
+                            requestSaveFile();
+                        }
                     }
                     break;
             }
@@ -87,10 +92,15 @@ void GUIBase::run()
         }
 
         // Trigger opening file dialog if requested
-        if (_requestOpenFileDialog) {
-            _requestOpenFileDialog = false;
-            eventOpenFileDialog(_window);
+        if (_requestOpenFile) {
+            _requestOpenFile = false;
+            eventOpenFile(_window);
         }
+
+		if (_requestSaveFile) {
+			_requestSaveFile = false;
+			eventSaveFile(_window);
+		}
 
         // Acquire an image
         uint32_t iSwapchainImage = 0;

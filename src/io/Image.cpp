@@ -111,13 +111,16 @@ void Image::save_tiff(
     }
 
     const bool hasZBuffer = !z.empty();
+    
+    uint16_t extraSamples[1] = { EXTRASAMPLE_UNASSALPHA };
 
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, height);
-    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 4);
     TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, 32);
     TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_IEEEFP);
     TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+    TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, extraSamples);
     TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
     TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_ADOBE_DEFLATE);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tif, 0));
@@ -130,7 +133,7 @@ void Image::save_tiff(
     }
 
     for (uint32_t y = 0; y < height; y++) {
-        const float* row = &rgb[static_cast<size_t>(y) * width * 3];
+        const float* row = &rgb[static_cast<size_t>(y) * width * 4];
 
         TIFFWriteScanline(tif, const_cast<float*>(row), y, 0);
     }
@@ -281,7 +284,7 @@ void Image::save_exr(
     uint32_t width, uint32_t height)
 {
     const bool hasZBuffer = !z.empty();
-    const int numChannels = hasZBuffer ? 4 : 3;
+    const int numChannels = hasZBuffer ? 5 : 4;
 
     EXRHeader header;
     InitEXRHeader(&header);
@@ -296,23 +299,25 @@ void Image::save_exr(
     const size_t numPixels = static_cast<size_t>(width) * height;
 
     // De-interleave into planar channels.
-    std::vector<float> planes[3];
+    std::vector<float> planes[4];
 
-    for (size_t iImage = 0; iImage < 3; iImage++) {
+    for (size_t iImage = 0; iImage < 4; iImage++) {
         planes[iImage].resize(numPixels);
 
         for (size_t iPx = 0; iPx < numPixels; iPx++) {
-            planes[iImage][iPx] = rgb[3 * iPx + iImage];
+            planes[iImage][iPx] = rgb[4 * iPx + iImage];
         }
     }
 
     // EXR requires channels sorted alphabetically: B, G, R, Z
     float* image_ptr[4];
-    image_ptr[0] = planes[2].data(); // B
-    image_ptr[1] = planes[1].data(); // G
-    image_ptr[2] = planes[0].data(); // R
+    image_ptr[0] = planes[3].data(); // A
+    image_ptr[1] = planes[2].data(); // B
+    image_ptr[2] = planes[1].data(); // G
+    image_ptr[3] = planes[0].data(); // R
+
     if (hasZBuffer) {
-        image_ptr[3] = const_cast<float*>(z.data()); // Z
+        image_ptr[4] = const_cast<float*>(z.data()); // Z
     }
 
     image.images = reinterpret_cast<unsigned char**>(image_ptr);
@@ -323,11 +328,13 @@ void Image::save_exr(
         static_cast<EXRChannelInfo*>(
             malloc(sizeof(EXRChannelInfo) * numChannels));
 
-    strcpy(header.channels[0].name, "B");
-    strcpy(header.channels[1].name, "G");
-    strcpy(header.channels[2].name, "R");
+    strcpy(header.channels[0].name, "A");
+    strcpy(header.channels[1].name, "B");
+    strcpy(header.channels[2].name, "G");
+    strcpy(header.channels[3].name, "R");
+
     if (hasZBuffer) {
-        strcpy(header.channels[3].name, "Z");
+        strcpy(header.channels[4].name, "Z");
     }
 
     header.pixel_types =
@@ -336,15 +343,15 @@ void Image::save_exr(
     header.requested_pixel_types =
         static_cast<int*>(malloc(sizeof(int) * numChannels));
 
-    for (int i = 0; i < 3; i++) {
-        header.pixel_types[i] = TINYEXR_PIXELTYPE_FLOAT;
+    for (int i = 0; i < 4; i++) {
+        header.pixel_types[i]           = TINYEXR_PIXELTYPE_FLOAT;
         header.requested_pixel_types[i] = TINYEXR_PIXELTYPE_HALF;
     }
 
     if (hasZBuffer) {
         // Keep depth at full float precision.
-        header.pixel_types[3] = TINYEXR_PIXELTYPE_FLOAT;
-        header.requested_pixel_types[3] = TINYEXR_PIXELTYPE_FLOAT;
+        header.pixel_types[4]           = TINYEXR_PIXELTYPE_FLOAT;
+        header.requested_pixel_types[4] = TINYEXR_PIXELTYPE_FLOAT;
     }
 
     const char* err = nullptr;

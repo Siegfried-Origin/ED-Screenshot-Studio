@@ -25,17 +25,6 @@ public:
 private:
     bool cmdProcessImage(VkCommandBuffer commandBuffer);
 
-    virtual void eventFileDropped(const std::filesystem::path& filepath) override;
-    virtual void eventOpenFileDialog(SDL_Window* parent) override;
-
-    static void SDLCALL onFileOpen(
-        void* userdata,
-        const char* const* filelist,
-        int filter
-    );
-
-    void openDocument(const std::filesystem::path& filepath);
-
     void beginMainWindow();
     void endMainWindow();
 
@@ -53,6 +42,26 @@ private:
     // overlaps the canvas (no border can be dragged past its canvas side)
     // and the zoom stays within the configured bounds.
     void clampView(const ImVec2& canvasSize, float imageWidth, float imageHeight);
+
+    virtual void eventFileDropped(const std::filesystem::path& filepath) override;
+    virtual void eventOpenFile(SDL_Window* parent) override;
+    virtual void eventSaveFile(SDL_Window* parent) override;
+
+    static void SDLCALL onFileOpen(
+        void* userdata,
+        const char* const* filelist,
+        int filter
+    );
+
+	static void SDLCALL onFileSave(
+		void* userdata,
+		const char* const* filelist,
+		int filter
+	);
+
+    void openDocument(const std::filesystem::path& filepath);
+    void exportLDR(const std::filesystem::path& filepath);
+    void exportHDR(const std::filesystem::path& filepath);
 
     ImFont* _fontMainWindowEurocaps = nullptr;
     ImFont* _fontMainWindowEurostile = nullptr;
@@ -104,4 +113,13 @@ private:
 
     // Ensures the default docking layout is only built on first launch.
     bool _dockLayoutInitialized = false;
+
+
+    static constexpr SDL_DialogFileFilter saveFilters[] = {
+        { "PNG", "png" },
+        { "JPEG", "jpg" },
+        { "BMP", "bmp" },
+        { "TIFF", "tiff" },
+        { "OpenEXR", "exr" }
+    };
 };
