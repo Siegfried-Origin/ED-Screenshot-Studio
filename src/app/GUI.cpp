@@ -308,6 +308,7 @@ void GUI::beginMainWindow()
 
     // The Main window fills the whole viewport, so keep it square.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::Begin("Main", nullptr,
         ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoSavedSettings |
@@ -315,7 +316,7 @@ void GUI::beginMainWindow()
         ImGuiWindowFlags_NoTitleBar |
         ImGuiWindowFlags_MenuBar |
         ImGuiWindowFlags_NoResize);
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
 }
 
 
