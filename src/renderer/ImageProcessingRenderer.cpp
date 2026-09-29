@@ -367,6 +367,11 @@ void ImageProcessingRenderer::cmdRender(
 {
     uint32_t iPingPong = 0;
 
+	// Reset image access
+	for (size_t i = 0; i < _imageProcessed.size(); i++) {
+		_imageProcessed[i]->resetImageAccess();
+	}
+
     // Exposure pass
     {
         DescriptorSetCombinedImageSampler& srcDescriptor = *_imageInputDescriptor;// *_imageProcessedDescriptor[iPingPong];

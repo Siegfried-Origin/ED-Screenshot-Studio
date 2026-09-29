@@ -216,6 +216,10 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
         }
     }
 
+    // Reset access for processed imags
+	_processedImageHDR->resetImageAccess();
+	_processedImageLDR->resetImageAccess();
+
     _imageProcessingRenderer->cmdRender(
         commandBuffer,
         *_processedImageHDR,
@@ -803,6 +807,8 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
             vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
             vkResetFences(device().device(), 1, &_fences[Queue::Transfer]);
 
+            _processedImageLDR->resetImageAccess();
+
             GPU::Buffer transferBuffer(
                 device(),
                 _processedImageLDR->width() * _processedImageLDR->height() * 4,
@@ -826,7 +832,7 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
 
             _processedImageLDR->cmdBarrierTransition(
                 _commandBuffers[Queue::Transfer],
-                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT,
                 VK_ACCESS_TRANSFER_READ_BIT,
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
             );
@@ -906,6 +912,8 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
             vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
             vkResetFences(device().device(), 1, &_fences[Queue::Transfer]);
 
+            _processedImageHDR->resetImageAccess();
+
             GPU::Buffer transferBuffer(
                 device(),
                 _processedImageHDR->width() * _processedImageHDR->height() * 4 * sizeof(float),
@@ -929,7 +937,7 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
 
             _processedImageHDR->cmdBarrierTransition(
                 _commandBuffers[Queue::Transfer],
-                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT,
                 VK_ACCESS_TRANSFER_READ_BIT,
                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
             );
