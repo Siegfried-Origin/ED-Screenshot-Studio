@@ -7,6 +7,9 @@
 #include <tiffio.h>
 #include <tinyexr.h>
 
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb_image_write.h>
+
 
 using namespace io;
 
@@ -379,4 +382,21 @@ void Image::save_image_ldr(
     const std::vector<uint8_t>& rgb,
     uint32_t width, uint32_t height)
 {
+    int ret;
+
+    if (filepath.extension() == ".png") {
+        ret = stbi_write_png(filepath.string().c_str(), width, height, 4, rgb.data(), 4 * sizeof(uint8_t));
+    }
+    else if (filepath.extension() == ".jpg" ||
+        filepath.extension() == ".jpeg") {
+        ret = stbi_write_jpg(filepath.string().c_str(), width, height, 4, rgb.data(), 90);
+    }
+    else if (filepath.extension() == ".bmp") {
+        ret = stbi_write_bmp(filepath.string().c_str(), width, height, 4, rgb.data());
+    }
+    else if (filepath.extension() == ".tga") {
+        ret = stbi_write_tga(filepath.string().c_str(), width, height, 4, rgb.data());
+    }
+
+    // TODO handle ret
 }
