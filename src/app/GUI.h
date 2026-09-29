@@ -122,8 +122,8 @@ private:
     bool _dockLayoutInitialized = false;
 
     static constexpr SDL_DialogFileFilter saveFilters[] = {
-        { "PNG", "png" },
         { "JPEG", "jpg" },
+        { "PNG", "png" },
         { "BMP", "bmp" },
         { "Truevision TGA", "TGA"},
         { "TIFF", "tiff" },
