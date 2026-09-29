@@ -8,6 +8,7 @@
 #include <tinyexr.h>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STBIW_WINDOWS_UTF8
 #include <stb_image_write.h>
 
 
@@ -385,7 +386,7 @@ void Image::save_image_ldr(
     int ret;
 
     if (filepath.extension() == ".png") {
-        ret = stbi_write_png(filepath.string().c_str(), width, height, 4, rgb.data(), 4 * sizeof(uint8_t));
+        ret = stbi_write_png(filepath.string().c_str(), width, height, 4, rgb.data(), 4 * sizeof(uint8_t) * width);
     }
     else if (filepath.extension() == ".jpg" ||
         filepath.extension() == ".jpeg") {
