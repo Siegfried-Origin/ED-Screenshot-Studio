@@ -9,9 +9,9 @@ layout(location = 0) out vec4 o_color;
 float gamma_channel(float channel)
 {
     if (channel <= 0.0031308) {
-        return max(0.0, 12.92 * channel);
+        return 12.92 * channel;
     } else {
-        return min(1.0, 1.055 * pow(channel, 1.0 / 2.4) - 0.055);
+        return 1.055 * pow(channel, 1.0 / 2.4) - 0.055;
     }
 }
 
@@ -19,6 +19,8 @@ float gamma_channel(float channel)
 void main()
 {
     vec4 color = texture(i_image, i_uv);
+
+    color.rgb = clamp(color.rgb, 0.0, 1.0);
 
     o_color.rgb = vec3(
         gamma_channel(color.r),
