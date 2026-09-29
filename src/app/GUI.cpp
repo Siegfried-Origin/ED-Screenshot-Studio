@@ -337,9 +337,9 @@ void GUI::menuBar()
 {
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("Open...", "Ctrl+O"))           { requestOpenFile(); }
-            if (ImGui::MenuItem("Save", "Ctrl+S"))              { requestSaveFile(); }
-            if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S"))  { /* Handle save as */ }
+            if (ImGui::MenuItem("Open...",      "Ctrl+O"))                                  { requestOpenFile(); }
+            if (ImGui::MenuItem("Save",         "Ctrl+S",       nullptr, _documentLoaded))  { requestSaveFile(); }
+            if (ImGui::MenuItem("Save As...",   "Ctrl+Shift+S", nullptr, _documentLoaded))  { requestSaveAsFile(); }
             ImGui::Separator();
             if (ImGui::MenuItem("Exit", "Alt+F4")) { quit(); }
             ImGui::EndMenu();
@@ -599,7 +599,22 @@ void GUI::eventSaveFile(SDL_Window* parent)
 		return;
 	}
 
-	// Save file dialog
+    if (!_hasSavedFilePath) {
+        eventSaveAsFile(parent);
+    }
+    else {
+        exportAs(_savedFilePath);
+    }
+}
+
+
+void GUI::eventSaveAsFile(SDL_Window* parent)
+{
+	if (!_documentLoaded) {
+		return;
+	}
+
+	// Save As file dialog
 	SDL_ShowSaveFileDialog(
 		GUI::onFileSave,            // callback
 		this,                       // userdata
@@ -645,19 +660,7 @@ void SDLCALL GUI::onFileSave(
 		}
 	}
 
-	if (filepath.extension() == ".png" ||
-        filepath.extension() == ".jpg" ||
-        filepath.extension() == ".jpeg" ||
-        filepath.extension() == ".bmp")
-    {
-        pGUI->exportLDR(filepath);
-    }
-    else if (
-        filepath.extension() == ".exr" || 
-        filepath.extension() == ".tiff")
-    {
-        pGUI->exportHDR(filepath);
-    }
+    pGUI->exportAs(filepath);
 }
 
 
@@ -692,6 +695,9 @@ void GUI::openDocument(const std::filesystem::path& filepath)
 
         ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
         _imageDescriptorSet = VK_NULL_HANDLE;
+
+        _hasSavedFilePath = false;
+        _savedFilePath = "";
     }
     try {
         std::thread([this, filepath]() {
@@ -744,6 +750,9 @@ void GUI::openDocument(const std::filesystem::path& filepath)
             _saturation = _imageProcessingRenderer->saturation();
             _gamma      = _imageProcessingRenderer->gamma();
 
+            _hasSavedFilePath = false;
+            _savedFilePath = "";
+
             _processedImageHDR = new GPU::Image(
                 device(),
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, // TODO
@@ -771,6 +780,28 @@ void GUI::openDocument(const std::filesystem::path& filepath)
     }
     catch (const std::exception& e) {
         //std::cerr << "Failed to load image: " << e.what() << std::endl;
+    }
+}
+
+
+void GUI::exportAs(const std::filesystem::path& filepath)
+{
+    if (filepath.extension() == ".png" ||
+        filepath.extension() == ".jpg" ||
+        filepath.extension() == ".jpeg" ||
+        filepath.extension() == ".bmp")
+    {
+        _hasSavedFilePath = true;
+        _savedFilePath = filepath;
+        exportLDR(filepath);
+    }
+    else if (
+        filepath.extension() == ".exr" ||
+        filepath.extension() == ".tiff")
+    {
+        _hasSavedFilePath = true;
+        _savedFilePath = filepath;
+        exportHDR(filepath);
     }
 }
 

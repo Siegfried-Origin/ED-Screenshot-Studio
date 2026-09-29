@@ -46,6 +46,7 @@ private:
     virtual void eventFileDropped(const std::filesystem::path& filepath) override;
     virtual void eventOpenFile(SDL_Window* parent) override;
     virtual void eventSaveFile(SDL_Window* parent) override;
+    virtual void eventSaveAsFile(SDL_Window* parent) override;
 
     static void SDLCALL onFileOpen(
         void* userdata,
@@ -60,6 +61,7 @@ private:
 	);
 
     void openDocument(const std::filesystem::path& filepath);
+    void exportAs(const std::filesystem::path& filepath);
     void exportLDR(const std::filesystem::path& filepath);
     void exportHDR(const std::filesystem::path& filepath);
 
@@ -103,6 +105,9 @@ private:
     float _saturation       = 0.0f;
     float _gamma            = 1.0f;
 
+	bool _hasSavedFilePath = false;
+	std::filesystem::path _savedFilePath;
+
     // When true the image is fitted to the canvas and stays fitted across
     // window resizes. Set to false as soon as the user pans or zooms.
     bool _viewFitting = true;
@@ -113,7 +118,6 @@ private:
 
     // Ensures the default docking layout is only built on first launch.
     bool _dockLayoutInitialized = false;
-
 
     static constexpr SDL_DialogFileFilter saveFilters[] = {
         { "PNG", "png" },

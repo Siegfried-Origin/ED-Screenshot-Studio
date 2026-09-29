@@ -79,6 +79,11 @@ void GUIBase::run()
                         else if (event.key.key == SDLK_S) {
                             requestSaveFile();
                         }
+                        // Ctrl + Shift + S Save As file
+                        else if (event.key.key == SDLK_S && 
+                                (event.key.mod & SDL_KMOD_SHIFT)) {
+                            requestSaveAsFile();
+                        }
                     }
                     break;
             }
@@ -100,6 +105,11 @@ void GUIBase::run()
 		if (_requestSaveFile) {
 			_requestSaveFile = false;
 			eventSaveFile(_window);
+		}
+
+		if (_requestSaveAsFile) {
+			_requestSaveAsFile = false;
+			eventSaveAsFile(_window);
 		}
 
         // Acquire an image

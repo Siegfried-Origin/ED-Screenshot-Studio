@@ -33,6 +33,7 @@ public:
     void maximizeRestoreWindow();
     void requestOpenFile() { _requestOpenFile = true; }
 	void requestSaveFile() { _requestSaveFile = true; }
+	void requestSaveAsFile() { _requestSaveAsFile = true; }
 
     virtual void render(
         VkCommandBuffer commandBuffer,
@@ -44,6 +45,7 @@ public:
     virtual void eventFileDropped(const std::filesystem::path& filepath) = 0;
     virtual void eventOpenFile(SDL_Window* parent) = 0;
     virtual void eventSaveFile(SDL_Window* parent) = 0;
+	virtual void eventSaveAsFile(SDL_Window* parent) = 0;
 
 protected:
     const GPU::Device& device() const { return *_pDevice; }
@@ -137,6 +139,7 @@ private:
     int _width, _height;
     bool _requestOpenFile = false;
 	bool _requestSaveFile = false;
+	bool _requestSaveAsFile = false;
 
 protected:
     const float _titlebarHeight = 32.f;
