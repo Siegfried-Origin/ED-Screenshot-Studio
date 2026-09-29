@@ -764,7 +764,7 @@ void GUI::openDocument(const std::filesystem::path& filepath)
             _processedImageLDR = new GPU::Image(
                 device(),
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, // TODO
-                VK_FORMAT_R8G8B8A8_SRGB,
+                VK_FORMAT_R8G8B8A8_UNORM,
                 _pDocument->imageRGB().width(),
                 _pDocument->imageRGB().height()
             );
@@ -789,7 +789,8 @@ void GUI::exportAs(const std::filesystem::path& filepath)
     if (filepath.extension() == ".png" ||
         filepath.extension() == ".jpg" ||
         filepath.extension() == ".jpeg" ||
-        filepath.extension() == ".bmp")
+        filepath.extension() == ".bmp" ||
+        filepath.extension() == ".tga")
     {
         _hasSavedFilePath = true;
         _savedFilePath = filepath;

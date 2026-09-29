@@ -123,6 +123,7 @@ private:
         { "PNG", "png" },
         { "JPEG", "jpg" },
         { "BMP", "bmp" },
+        { "Truevision TGA", "TGA"},
         { "TIFF", "tiff" },
         { "OpenEXR", "exr" }
     };

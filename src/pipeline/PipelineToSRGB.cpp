@@ -13,7 +13,7 @@ PipelineToSRGB::PipelineToSRGB(
     : IPipelineQuad(
         device,
         pipelineCache,
-        { VK_FORMAT_R8G8B8A8_SRGB },
+        { VK_FORMAT_R8G8B8A8_UNORM },
         to_sRGB_frag_size,
         to_sRGB_frag,
         {
