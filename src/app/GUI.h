@@ -25,17 +25,6 @@ public:
 private:
     bool cmdProcessImage(VkCommandBuffer commandBuffer);
 
-    virtual void eventFileDropped(const std::filesystem::path& filepath) override;
-    virtual void eventOpenFileDialog(SDL_Window* parent) override;
-
-    static void SDLCALL onFileOpen(
-        void* userdata,
-        const char* const* filelist,
-        int filter
-    );
-
-    void openDocument(const std::filesystem::path& filepath);
-
     void beginMainWindow();
     void endMainWindow();
 
@@ -54,6 +43,28 @@ private:
     // and the zoom stays within the configured bounds.
     void clampView(const ImVec2& canvasSize, float imageWidth, float imageHeight);
 
+    virtual void eventFileDropped(const std::filesystem::path& filepath) override;
+    virtual void eventOpenFile(SDL_Window* parent) override;
+    virtual void eventSaveFile(SDL_Window* parent) override;
+    virtual void eventSaveAsFile(SDL_Window* parent) override;
+
+    static void SDLCALL onFileOpen(
+        void* userdata,
+        const char* const* filelist,
+        int filter
+    );
+
+	static void SDLCALL onFileSave(
+		void* userdata,
+		const char* const* filelist,
+		int filter
+	);
+
+    void openDocument(const std::filesystem::path& filepath);
+    void exportAs(const std::filesystem::path& filepath);
+    void exportLDR(const std::filesystem::path& filepath);
+    void exportHDR(const std::filesystem::path& filepath);
+
     ImFont* _fontMainWindowEurocaps = nullptr;
     ImFont* _fontMainWindowEurostile = nullptr;
 
@@ -65,6 +76,8 @@ private:
 
     std::mutex _documentMutex;
     std::atomic<bool> _documentLoaded = false;
+	std::atomic<bool> _hasErrorMessage = false;
+	std::string _errorMessage;
 
     // Image viewer view state.
     // _viewZoom is the scale in screen-pixels per image-pixel.
@@ -94,6 +107,9 @@ private:
     float _saturation       = 0.0f;
     float _gamma            = 1.0f;
 
+	bool _hasSavedFilePath = false;
+	std::filesystem::path _savedFilePath;
+
     // When true the image is fitted to the canvas and stays fitted across
     // window resizes. Set to false as soon as the user pans or zooms.
     bool _viewFitting = true;
@@ -104,4 +120,13 @@ private:
 
     // Ensures the default docking layout is only built on first launch.
     bool _dockLayoutInitialized = false;
+
+    static constexpr SDL_DialogFileFilter saveFilters[] = {
+        { "JPEG", "jpg" },
+        { "PNG", "png" },
+        { "BMP", "bmp" },
+        { "Truevision TGA", "TGA"},
+        { "TIFF", "tiff" },
+        { "OpenEXR", "exr" }
+    };
 };

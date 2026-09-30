@@ -5,7 +5,8 @@
 
 ImageProcessingRenderer::ImageProcessingRenderer(
     const GPU::Device& device,
-    const GPU::PipelineCache& pipelineCache
+    const GPU::PipelineCache& pipelineCache,
+	VkFormat formatHDR
 )
     : _device(device)
     , _pipelineCache(pipelineCache)
@@ -71,6 +72,11 @@ ImageProcessingRenderer::ImageProcessingRenderer(
 
     _pipelineStandardAdjustments = new PipelineStandardAdjustments(device, pipelineCache, COMPOSITING_FORMAT, standardAdjustmentsStageFlags);
 
+    std::array<VkShaderStageFlags, PipelineToHDR::N_PARAMS> toHDRStageFlags;
+    toHDRStageFlags[PipelineToHDR::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
+
+    _pipelineToHDR = new PipelineToHDR(device, pipelineCache, formatHDR, toHDRStageFlags);
+
     std::array<VkShaderStageFlags, PipelineToSRGB::N_PARAMS> toSRGBStageFlags;
     toSRGBStageFlags[PipelineToSRGB::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
     
@@ -125,6 +131,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 
     delete _pipelineExposure;
     delete _pipelineStandardAdjustments;
+	delete _pipelineToHDR;
     delete _pipelineToSRGB;
 
     delete _exposureParamsBuffer;
@@ -258,6 +265,7 @@ void ImageProcessingRenderer::setDocument(
 
     _pipelineExposure           ->resize(document.width(), document.height());
     _pipelineStandardAdjustments->resize(document.width(), document.height());
+	_pipelineToHDR              ->resize(document.width(), document.height());
     _pipelineToSRGB             ->resize(document.width(), document.height());
 
     setDefaultParameters();
@@ -359,6 +367,11 @@ void ImageProcessingRenderer::cmdRender(
 {
     uint32_t iPingPong = 0;
 
+	// Reset image access
+	for (size_t i = 0; i < _imageProcessed.size(); i++) {
+		_imageProcessed[i]->resetImageAccess();
+	}
+
     // Exposure pass
     {
         DescriptorSetCombinedImageSampler& srcDescriptor = *_imageInputDescriptor;// *_imageProcessedDescriptor[iPingPong];
@@ -419,39 +432,29 @@ void ImageProcessingRenderer::cmdRender(
         );
     }
 
+	// HDR pass (transform to target HDR format)
     {
+        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
         GPU::Image& src = *_imageProcessed[iPingPong];
 
         src.cmdBarrierTransition(
             commandBuffer,
-            VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_ACCESS_TRANSFER_READ_BIT,
-            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+            PipelineToHDR::inputStageMask(),
+            PipelineToHDR::inputAccessMask(),
+            PipelineToHDR::inputLayout()
         );
 
         targetHDR.cmdBarrierTransition(
             commandBuffer,
-            VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_ACCESS_TRANSFER_WRITE_BIT,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+            PipelineToHDR::targetStageMask(),
+            PipelineToHDR::targetAccessMask(),
+            PipelineToHDR::targetLayout()
         );
 
-        const VkImageCopy copyRegion = {
-            { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // srcSubresource
-            { 0, 0, 0 },                                    // srcOffset
-            { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // dstSubresource
-            { 0, 0, 0 },                                    // dstOffset
-            { targetHDR.width(), targetHDR.height(), 1 }    // extent
-        };
-
-        vkCmdCopyImage(
+        _pipelineToHDR->cmdRender(
             commandBuffer,
-            src.image(),
-            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            targetHDR.image(),
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            1,
-            &copyRegion
+            srcDescriptor,
+            targetHDR.imageView()
         );
     }
 

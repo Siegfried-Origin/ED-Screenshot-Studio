@@ -36,6 +36,7 @@ set(SHADERS
     shader/quad.vert
     shader/exposure.frag
     shader/standard_adjustments.frag
+    shader/to_HDR.frag
     shader/to_sRGB.frag
 )
 
@@ -64,6 +65,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/IPipelineQuad.cpp
     pipeline/PipelineExposure.cpp
     pipeline/PipelineStandardAdjustments.cpp
+    pipeline/PipelineToHDR.cpp
     pipeline/PipelineToSRGB.cpp
 
     renderer/ImageProcessingRenderer.cpp
@@ -94,5 +96,6 @@ target_compile_definitions(EDScreenshotStudio PRIVATE UNICODE _UNICODE)
 
 target_link_libraries(EDScreenshotStudio PRIVATE SDL3::SDL3 Vulkan::Vulkan imgui zlib tiff tinyexr)
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr)
+target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/stb)
 
 install(TARGETS EDScreenshotStudio DESTINATION .)
