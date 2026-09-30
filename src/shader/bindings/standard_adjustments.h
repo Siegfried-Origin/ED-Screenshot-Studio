@@ -1,3 +1,7 @@
+#ifndef SHADER_BINDINGS_STANDARD_ADJUSTMENTS_H
+#define SHADER_BINDINGS_STANDARD_ADJUSTMENTS_H
+
+
 #include "common/structs.h"
 
 #define SET_IMAGE 0
@@ -15,3 +19,6 @@ layout(set = SET_PARAMS, binding = BINDING_UNIFORM) uniform _Params {
     StandardAdjustmentsParams params;
 } _standardAdjustments;
 #endif
+
+
+#endif // SHADER_BINDINGS_STANDARD_ADJUSTMENTS_H

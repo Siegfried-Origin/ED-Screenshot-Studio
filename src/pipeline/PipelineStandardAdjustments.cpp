@@ -10,6 +10,7 @@ PipelineStandardAdjustments::PipelineStandardAdjustments(
     VkFormat outputFormat,
     const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags)
     : IPipelineQuad(
+        "PipelineStandardAdjustments",
         device,
         pipelineCache,
         { outputFormat },

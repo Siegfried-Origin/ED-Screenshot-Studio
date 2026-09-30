@@ -6,6 +6,7 @@
 
 
 IPipelineQuad::IPipelineQuad(
+    const std::string& debugName,
     const GPU::Device& device,
     const GPU::PipelineCache& pipelineCache,
     const std::vector<VkFormat>& outputFormats,
@@ -18,6 +19,7 @@ IPipelineQuad::IPipelineQuad(
     VkFormat stencilFormat,
     uint32_t stencilReference)
     : IPipelineGraphics(
+        debugName,
         device,
         pipelineCache)
     , _outputFormats(outputFormats)

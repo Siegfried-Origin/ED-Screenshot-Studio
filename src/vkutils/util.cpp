@@ -110,3 +110,11 @@ uint32_t maxMipsForResolution(uint32_t width, uint32_t height)
 
     return maxMips;
 }
+
+
+void imageBarrierDstToSrcFields(VkImageMemoryBarrier& barrier)
+{
+    barrier.srcAccessMask = barrier.dstAccessMask;
+    barrier.oldLayout = barrier.newLayout;
+    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex;
+}

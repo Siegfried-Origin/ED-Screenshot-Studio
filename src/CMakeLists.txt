@@ -38,6 +38,9 @@ set(SHADERS
     shader/standard_adjustments.frag
     shader/to_HDR.frag
     shader/to_sRGB.frag
+
+    shader/bloom/bloom_downscale.frag
+    shader/bloom/bloom_upscale.frag
 )
 
 foreach(SHADER ${SHADERS})
@@ -68,7 +71,13 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/PipelineToHDR.cpp
     pipeline/PipelineToSRGB.cpp
 
+    pipeline/bloom/PipelineBloomDownscale.cpp
+    pipeline/bloom/PipelineBloomUpscale.cpp
+
     renderer/ImageProcessingRenderer.cpp
+
+    renderpass/IRenderPass.cpp
+    renderpass/Bloom.cpp
 
     vkutils/Buffer.cpp
     vkutils/CommandPool.cpp
@@ -90,7 +99,7 @@ else()
     add_executable(EDScreenshotStudio ${ED_SCREENSHOT_STUDIO_SRC})
 endif()
 
-target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/shader)
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_BINARY_DIR})
 target_compile_definitions(EDScreenshotStudio PRIVATE UNICODE _UNICODE)
 

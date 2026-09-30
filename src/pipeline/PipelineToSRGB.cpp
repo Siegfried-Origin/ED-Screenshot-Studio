@@ -11,6 +11,7 @@ PipelineToSRGB::PipelineToSRGB(
     const GPU::PipelineCache& pipelineCache,
     const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags)
     : IPipelineQuad(
+        "PipelineToSRGB",
         device,
         pipelineCache,
         { VK_FORMAT_R8G8B8A8_UNORM },

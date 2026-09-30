@@ -7,9 +7,11 @@
 
 
 IPipelineGraphics::IPipelineGraphics(
+    const std::string& debugName,
     const GPU::Device& device,
     const GPU::PipelineCache& pipelineCache)
     : IPipeline(device, pipelineCache)
+    , _debugName(debugName)
 {
 }
 
@@ -46,18 +48,18 @@ void IPipelineGraphics::cmdBindPipeline(VkCommandBuffer commandBuffer) const
 
 
 void IPipelineGraphics::createPipeline(
-    const void* pNext,
+    const void*                                     pNext,
     uint32_t                                        stageCount,
-    const VkPipelineShaderStageCreateInfo* pStages,
-    const VkPipelineVertexInputStateCreateInfo* pVertexInputState,
-    const VkPipelineInputAssemblyStateCreateInfo* pInputAssemblyState,
-    const VkPipelineTessellationStateCreateInfo* pTessellationState,
-    const VkPipelineViewportStateCreateInfo* pViewportState,
-    const VkPipelineRasterizationStateCreateInfo* pRasterizationState,
-    const VkPipelineMultisampleStateCreateInfo* pMultisampleState,
-    const VkPipelineDepthStencilStateCreateInfo* pDepthStencilState,
-    const VkPipelineColorBlendStateCreateInfo* pColorBlendState,
-    const VkPipelineDynamicStateCreateInfo* pDynamicState,
+    const VkPipelineShaderStageCreateInfo*          pStages,
+    const VkPipelineVertexInputStateCreateInfo*     pVertexInputState,
+    const VkPipelineInputAssemblyStateCreateInfo*   pInputAssemblyState,
+    const VkPipelineTessellationStateCreateInfo*    pTessellationState,
+    const VkPipelineViewportStateCreateInfo*        pViewportState,
+    const VkPipelineRasterizationStateCreateInfo*   pRasterizationState,
+    const VkPipelineMultisampleStateCreateInfo*     pMultisampleState,
+    const VkPipelineDepthStencilStateCreateInfo*    pDepthStencilState,
+    const VkPipelineColorBlendStateCreateInfo*      pColorBlendState,
+    const VkPipelineDynamicStateCreateInfo*         pDynamicState,
     VkRenderPass                                    renderPass,
     uint32_t                                        subpass)
 {
@@ -105,10 +107,13 @@ void IPipelineGraphics::createPipeline(
 
     SDL_LogVerbose(
         SDL_LOG_CATEGORY_APPLICATION,
-        "[Pipeline] creation time: %" PRIu64 " ns, cache hit: %s",
+        "[Pipeline] %s creation time: %" PRIu64 " ns, cache hit: %s",
+        _debugName.c_str(),
         cacheFeedback.duration,
         cacheHit ? "true" : "false"
     );
+
+    setObjectName(_device.device(), _pipeline, _debugName);
 }
 
 

@@ -12,6 +12,7 @@ PipelineToHDR::PipelineToHDR(
     VkFormat format,
     const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags)
     : IPipelineQuad(
+        "PipelineToHDR",
         device,
         pipelineCache,
         { format },

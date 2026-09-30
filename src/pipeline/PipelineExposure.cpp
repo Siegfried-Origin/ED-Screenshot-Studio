@@ -10,6 +10,7 @@ PipelineExposure::PipelineExposure(
     VkFormat outputFormat,
     const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags)
     : IPipelineQuad(
+        "PipelineExposure",
         device,
         pipelineCache,
         { outputFormat },

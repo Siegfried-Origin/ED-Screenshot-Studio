@@ -10,6 +10,7 @@ class IPipelineQuad : public IPipelineGraphics
 {
 public:
     IPipelineQuad(
+        const std::string& debugName,
         const GPU::Device& device,
         const GPU::PipelineCache& pipelineCache,
         const std::vector<VkFormat>& outputFormats,

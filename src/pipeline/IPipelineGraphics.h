@@ -2,10 +2,14 @@
 
 #include <pipeline/IPipeline.h>
 
+#include <string>
+
+
 class IPipelineGraphics : public IPipeline
 {
 public:
     IPipelineGraphics(
+        const std::string& debugName,
         const GPU::Device& device,
         const GPU::PipelineCache& pipelineCache
     );
@@ -49,5 +53,6 @@ protected:
     VkFormat _outputFormat = VK_FORMAT_UNDEFINED;
 
 private:
+    const std::string _debugName;
     VkPipeline _pipeline = VK_NULL_HANDLE;
 };
