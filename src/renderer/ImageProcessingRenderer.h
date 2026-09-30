@@ -5,9 +5,12 @@
 #include <io/Document.h>
 
 #include <pipeline/PipelineExposure.h>
+#include <pipeline/PipelineMix.h>
 #include <pipeline/PipelineStandardAdjustments.h>
 #include <pipeline/PipelineToHDR.h>
 #include <pipeline/PipelineToSRGB.h>
+
+#include <renderpass/Bloom.h>
 
 #include <shader/bindings/common/structs.h>
 
@@ -20,7 +23,7 @@
 #include <array>
 
 #define COMPOSITING_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
-
+#define BLOOM_MAX_STEPS 6
 
 class ImageProcessingRenderer
 {
@@ -28,7 +31,7 @@ public:
     ImageProcessingRenderer(
         const GPU::Device&        device,
         const GPU::PipelineCache& pipelineCache,
-		VkFormat formatHDR
+        VkFormat formatHDR
     );
 
     ~ImageProcessingRenderer();
@@ -51,6 +54,8 @@ public:
     void setSaturation(float saturation);
     void setGamma(float gamma);
 
+    void setBloomMix(float mix);
+
     void setDefaultParameters();
 
     float exposure()    const { return _exposureParams.exposure; }
@@ -63,6 +68,8 @@ public:
     float vibrance()    const { return _standardAdjustmentsParams.vibrance; }
     float saturation()  const { return _standardAdjustmentsParams.saturation; }
     float gamma()       const { return _standardAdjustmentsParams.gamma; }
+
+    float bloomMix()    const { return _mixParams.mixFactor; }
 
     void cmdRender(
         VkCommandBuffer commandBuffer,
@@ -86,22 +93,27 @@ private:
     DescriptorSetCombinedImageSampler* _imageInputDescriptor    = nullptr;
     DescriptorSetCombinedImageSampler* _imageZbufferDescriptor  = nullptr;
 
-    std::array<DescriptorSetCombinedImageSampler*, 2> _imageProcessedDescriptor = { nullptr };
+    // 1 extra descriptor is used for bloom effect
+    std::array<DescriptorSetCombinedImageSampler*, 3> _imageProcessedDescriptor = { nullptr };
 
     DescriptorSetUniformBuffer* _exposureParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _standardAdjustmentsParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _mixParamsDescriptor = nullptr;
 
     PipelineExposure*               _pipelineExposure               = nullptr;
     PipelineStandardAdjustments*    _pipelineStandardAdjustments    = nullptr;
     PipelineToHDR*                  _pipelineToHDR                  = nullptr;
     PipelineToSRGB*                 _pipelineToSRGB                 = nullptr;
+    PipelineMix*                    _pipelineMix                    = nullptr;
+    Bloom*                          _pipelineBloom                  = nullptr;
 
     // Copy of the original image
     GPU::Image* _inputImage     = nullptr;
     GPU::Image* _inputZbuffer   = nullptr;
 
     // Ping pong images for processed image
-    std::array<GPU::Image*, 2> _imageProcessed = { nullptr };
+    // 1 extra image is used for bloom effect
+    std::array<GPU::Image*, 3> _imageProcessed = { nullptr };
 
     // Exposure parameters
     ExposureParams _exposureParams;
@@ -113,8 +125,19 @@ private:
     GPU::Buffer* _standardAdjustmentsParamsBuffer = nullptr;
     StandardAdjustmentsParams* _mappedStandardAdjustmentsParams = nullptr;
 
+    // Bloom resources
+    BloomResources* _bloomResources = nullptr;
+
+    // Mix resources
+    MixParams _mixParams;
+    GPU::Buffer* _mixParamsBuffer = nullptr;
+    MixParams* _mappedMixParams = nullptr;
+
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
         PipelineExposure::  stageFlagsForParam(PipelineExposure::   INPUT_RENDER)   |
+        Bloom::             stageFlagsForParam(Bloom::              INPUT_IMAGE)    |
+        PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_A)        |
+        PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_B)        |
         PipelineToHDR::     stageFlagsForParam(PipelineToHDR::      INPUT_RENDER)   |
         PipelineToSRGB::    stageFlagsForParam(PipelineToSRGB::     INPUT_RENDER);
 
@@ -123,4 +146,7 @@ private:
 
     const VkShaderStageFlags STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS =
         PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::STANDARD_ADJUSTMENTS_PARAMS);
+
+    const VkShaderStageFlags MIX_PARAMS_STAGE_FLAGS =
+        PipelineMix::stageFlagsForParam(PipelineMix::MIX_PARAMS);
 };

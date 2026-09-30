@@ -78,7 +78,7 @@ GUI::GUI()
     _imageProcessingRenderer = new ImageProcessingRenderer(
         device(),
         *pipelineCache(),
-		VK_FORMAT_R32G32B32A32_SFLOAT
+        VK_FORMAT_R32G32B32A32_SFLOAT
     );
 
     //const std::filesystem::path testImage = "C:\\samples\\test.tiff";
@@ -217,8 +217,8 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
     }
 
     // Reset access for processed imags
-	_processedImageHDR->resetImageAccess();
-	_processedImageLDR->resetImageAccess();
+    _processedImageHDR->resetImageAccess();
+    _processedImageLDR->resetImageAccess();
 
     _imageProcessingRenderer->cmdRender(
         commandBuffer,
@@ -373,6 +373,10 @@ void GUI::controlsPanel()
         ImGui::Separator();
 
         if (ImGui::SliderFloat("Gamma",         &_gamma,         0.1f, 4.0f))   { _imageProcessingRenderer->setGamma(_gamma); }
+
+        ImGui::SeparatorText("Effects");
+
+        if (ImGui::SliderFloat("Bloom Factor", &_bloomMix, 0.0f, 1.0f))         { _imageProcessingRenderer->setBloomMix(_bloomMix); }
     }
 
     ImGui::End();
@@ -595,9 +599,9 @@ void GUI::eventOpenFile(SDL_Window* parent)
 
 void GUI::eventSaveFile(SDL_Window* parent)
 {
-	if (!_documentLoaded) {
-		return;
-	}
+    if (!_documentLoaded) {
+        return;
+    }
 
     if (!_hasSavedFilePath) {
         eventSaveAsFile(parent);
@@ -610,19 +614,19 @@ void GUI::eventSaveFile(SDL_Window* parent)
 
 void GUI::eventSaveAsFile(SDL_Window* parent)
 {
-	if (!_documentLoaded) {
-		return;
-	}
+    if (!_documentLoaded) {
+        return;
+    }
 
-	// Save As file dialog
-	SDL_ShowSaveFileDialog(
-		GUI::onFileSave,            // callback
-		this,                       // userdata
-		parent,                     // parent window
+    // Save As file dialog
+    SDL_ShowSaveFileDialog(
+        GUI::onFileSave,            // callback
+        this,                       // userdata
+        parent,                     // parent window
         saveFilters,
-		SDL_arraysize(saveFilters),
-		nullptr                      // default location
-	);
+        SDL_arraysize(saveFilters),
+        nullptr                      // default location
+    );
 }
 
 
@@ -651,14 +655,14 @@ void SDLCALL GUI::onFileSave(
 
     GUI* pGUI = static_cast<GUI*>(userdata);
 
-	std::filesystem::path filepath(filelist[0]);
+    std::filesystem::path filepath(filelist[0]);
 
-	if (filepath.extension().empty()) {
-		// Append the default extension for the selected filter.
-		if (filter >= 0 && filter < SDL_arraysize(saveFilters)) {
-			filepath += "." + std::string(saveFilters[filter].pattern);
-		}
-	}
+    if (filepath.extension().empty()) {
+        // Append the default extension for the selected filter.
+        if (filter >= 0 && filter < SDL_arraysize(saveFilters)) {
+            filepath += "." + std::string(saveFilters[filter].pattern);
+        }
+    }
 
     pGUI->exportAs(filepath);
 }
@@ -750,6 +754,8 @@ void GUI::openDocument(const std::filesystem::path& filepath)
             _saturation = _imageProcessingRenderer->saturation();
             _gamma      = _imageProcessingRenderer->gamma();
 
+            _bloomMix   = _imageProcessingRenderer->bloomMix();
+
             _hasSavedFilePath = false;
             _savedFilePath = "";
 
@@ -779,8 +785,8 @@ void GUI::openDocument(const std::filesystem::path& filepath)
         }).detach();
     }
     catch (const std::exception& e) {
-		_hasErrorMessage = true;
-		_errorMessage = "Failed to load image: " + std::string(e.what());
+        _hasErrorMessage = true;
+        _errorMessage = "Failed to load image: " + std::string(e.what());
     }
 }
 
@@ -832,7 +838,7 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
         }
         
         // Transfer image to CPU
-		std::vector<uint8_t> imageData(_processedImageLDR->width() * _processedImageLDR->height() * 4);
+        std::vector<uint8_t> imageData(_processedImageLDR->width() * _processedImageLDR->height() * 4);
 
         {
             std::scoped_lock lock(_queueMutexes[Queue::Transfer]);
@@ -889,22 +895,22 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
 
             vkQueueSubmit(device().queue(Queue::Transfer), 1, &submitInfo, _fences[Queue::Transfer]);
 
-			vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
+            vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
 
             transferBuffer.bind();
-			const uint8_t* mappedData = static_cast<const uint8_t*>(transferBuffer.mappedMemory());
+            const uint8_t* mappedData = static_cast<const uint8_t*>(transferBuffer.mappedMemory());
             std::memcpy(imageData.data(), mappedData, imageData.size());
         }
 
-		// Save image to disk
-		try {
-			io::Image::save_image_ldr(
+        // Save image to disk
+        try {
+            io::Image::save_image_ldr(
                 filepath,
                 imageData,
                 _processedImageLDR->width(),
                 _processedImageLDR->height()
             );
-		}
+        }
         catch (const std::exception& e) {
             _hasErrorMessage = true;
             _errorMessage = "Failed to save image: " + std::string(e.what());
@@ -1004,15 +1010,15 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
 
         // Save image to disk
         try {
-			if (filepath.extension() == ".exr") {
-				io::Image::save_exr(
-					filepath,
-					imageDataRGB,
-					imageDataZ,
-					_processedImageHDR->width(),
-					_processedImageHDR->height()
-				);
-			}
+            if (filepath.extension() == ".exr") {
+                io::Image::save_exr(
+                    filepath,
+                    imageDataRGB,
+                    imageDataZ,
+                    _processedImageHDR->width(),
+                    _processedImageHDR->height()
+                );
+            }
             else if (filepath.extension() == ".tiff") {
                 io::Image::save_tiff(
                     filepath,
@@ -1023,7 +1029,7 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
                 );
             }
             else {
-				throw std::runtime_error("Unsupported file extension for HDR export.");
+                throw std::runtime_error("Unsupported file extension for HDR export.");
             }
         }
         catch (const std::exception& e) {

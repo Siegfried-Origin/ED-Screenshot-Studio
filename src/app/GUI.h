@@ -54,11 +54,11 @@ private:
         int filter
     );
 
-	static void SDLCALL onFileSave(
-		void* userdata,
-		const char* const* filelist,
-		int filter
-	);
+    static void SDLCALL onFileSave(
+        void* userdata,
+        const char* const* filelist,
+        int filter
+    );
 
     void openDocument(const std::filesystem::path& filepath);
     void exportAs(const std::filesystem::path& filepath);
@@ -76,8 +76,8 @@ private:
 
     std::mutex _documentMutex;
     std::atomic<bool> _documentLoaded = false;
-	std::atomic<bool> _hasErrorMessage = false;
-	std::string _errorMessage;
+    std::atomic<bool> _hasErrorMessage = false;
+    std::string _errorMessage;
 
     // Image viewer view state.
     // _viewZoom is the scale in screen-pixels per image-pixel.
@@ -107,8 +107,10 @@ private:
     float _saturation       = 0.0f;
     float _gamma            = 1.0f;
 
-	bool _hasSavedFilePath = false;
-	std::filesystem::path _savedFilePath;
+    float _bloomMix         = 0.0f;
+
+    bool _hasSavedFilePath = false;
+    std::filesystem::path _savedFilePath;
 
     // When true the image is fitted to the canvas and stays fitted across
     // window resizes. Set to false as soon as the user pans or zooms.

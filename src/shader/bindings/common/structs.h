@@ -24,6 +24,12 @@ struct ExposureParams
 };
 
 
+struct MixParams
+{
+    float mixFactor;
+};
+
+
 struct StandardAdjustmentsParams
 {
     float contrast;

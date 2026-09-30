@@ -32,8 +32,8 @@ public:
     void minimizeWindow();
     void maximizeRestoreWindow();
     void requestOpenFile() { _requestOpenFile = true; }
-	void requestSaveFile() { _requestSaveFile = true; }
-	void requestSaveAsFile() { _requestSaveAsFile = true; }
+    void requestSaveFile() { _requestSaveFile = true; }
+    void requestSaveAsFile() { _requestSaveAsFile = true; }
 
     virtual void render(
         VkCommandBuffer commandBuffer,
@@ -45,7 +45,7 @@ public:
     virtual void eventFileDropped(const std::filesystem::path& filepath) = 0;
     virtual void eventOpenFile(SDL_Window* parent) = 0;
     virtual void eventSaveFile(SDL_Window* parent) = 0;
-	virtual void eventSaveAsFile(SDL_Window* parent) = 0;
+    virtual void eventSaveAsFile(SDL_Window* parent) = 0;
 
 protected:
     const GPU::Device& device() const { return *_pDevice; }
@@ -121,7 +121,7 @@ protected: // TODO : make private
     std::array<VkCommandPool, Queue::Count> _commandPools;
     std::array<VkCommandBuffer, Queue::Count> _commandBuffers;
     std::array<VkFence, Queue::Count> _fences;
-	std::array<std::mutex, Queue::Count> _queueMutexes;
+    std::array<std::mutex, Queue::Count> _queueMutexes;
 
 private:
     // createVulkanRenderPass
@@ -138,8 +138,8 @@ private:
     bool _borderlessWindow = true;
     int _width, _height;
     bool _requestOpenFile = false;
-	bool _requestSaveFile = false;
-	bool _requestSaveAsFile = false;
+    bool _requestSaveFile = false;
+    bool _requestSaveAsFile = false;
 
 protected:
     const float _titlebarHeight = 32.f;

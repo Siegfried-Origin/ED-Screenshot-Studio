@@ -15,15 +15,15 @@ Bloom::Bloom(
     : IRenderPass(device, pipelineCache)
     , _nMaxSteps(bloomSteps)
     , _format(outputFormat)
-    , _downscalePipelines(_nSteps, nullptr)
-    , _upscalePipelines(_nSteps, nullptr)
+    , _downscalePipelines(bloomSteps, nullptr)
+    , _upscalePipelines(bloomSteps, nullptr)
 {
     const std::array<VkShaderStageFlags, PipelineBloomDownscale::N_PARAMS> internalStageFlags = {
         PipelineBloomDownscale::stageFlagsForParam(PipelineBloomDownscale::INPUT_IMAGE) |
         PipelineBloomUpscale::stageFlagsForParam(PipelineBloomUpscale::INPUT_IMAGE)
     };
 
-    for (size_t iStep = 0; iStep < _nSteps; iStep++) {
+    for (size_t iStep = 0; iStep < _nMaxSteps; iStep++) {
         _downscalePipelines[iStep] = new PipelineBloomDownscale(
             _device,
             _pipelineCache,

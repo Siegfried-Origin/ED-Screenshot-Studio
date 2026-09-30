@@ -6,7 +6,7 @@
 ImageProcessingRenderer::ImageProcessingRenderer(
     const GPU::Device& device,
     const GPU::PipelineCache& pipelineCache,
-	VkFormat formatHDR
+    VkFormat formatHDR
 )
     : _device(device)
     , _pipelineCache(pipelineCache)
@@ -38,17 +38,28 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     VK_THROW_IF_FAILED(vkCreateSampler(device.device(), &samplerCreateInfo, nullptr, &_samplerProcessed));
 
     // Create descriptor pool for all descriptor sets
-    _descriptorPool = new GPU::DescriptorPool(device,
-        {
-            DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Input image
-            DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Input zbuffer
-            DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Ping image
-            DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Pong image
-            DescriptorSetUniformBuffer::layoutBindings(EXPOSURE_PARAMS_STAGE_FLAGS),
-            DescriptorSetUniformBuffer::layoutBindings(STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS)
-        }
+    std::vector<std::vector<VkDescriptorSetLayoutBinding>> descriptorSetLayoutBindings = {
+        DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Input image
+        DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Input zbuffer
+        DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Ping image
+        DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Pong image
+        DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Extra image for bloom effect
+        DescriptorSetUniformBuffer::layoutBindings(EXPOSURE_PARAMS_STAGE_FLAGS),
+        DescriptorSetUniformBuffer::layoutBindings(STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS),
+        DescriptorSetUniformBuffer::layoutBindings(MIX_PARAMS_STAGE_FLAGS)
+    };
+
+    std::vector<std::vector<VkDescriptorSetLayoutBinding>> bloomBindings = BloomResources::layoutBindings(BLOOM_MAX_STEPS);
+
+    descriptorSetLayoutBindings.insert(
+        descriptorSetLayoutBindings.end(),
+        bloomBindings.begin(),
+        bloomBindings.end()
     );
 
+    _descriptorPool = new GPU::DescriptorPool(device, descriptorSetLayoutBindings);
+
+    // Create descriptor sets
     _imageInputDescriptor   = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
     _imageZbufferDescriptor = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
 
@@ -58,29 +69,54 @@ ImageProcessingRenderer::ImageProcessingRenderer(
 
     _exposureParamsDescriptor               = new DescriptorSetUniformBuffer(device, *_descriptorPool, EXPOSURE_PARAMS_STAGE_FLAGS);
     _standardAdjustmentsParamsDescriptor    = new DescriptorSetUniformBuffer(device, *_descriptorPool, STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS);
+    _mixParamsDescriptor                    = new DescriptorSetUniformBuffer(device, *_descriptorPool, MIX_PARAMS_STAGE_FLAGS);
 
     // Create pipelines
-    std::array<VkShaderStageFlags, PipelineExposure::N_PARAMS> exposureStageFlags;
-    exposureStageFlags[PipelineExposure::INPUT_RENDER]      = IMAGE_PROCESSED_STAGE_FLAGS;
-    exposureStageFlags[PipelineExposure::EXPOSURE_PARAMS]   = EXPOSURE_PARAMS_STAGE_FLAGS;
+    {
+        std::array<VkShaderStageFlags, PipelineExposure::N_PARAMS> exposureStageFlags;
+        exposureStageFlags[PipelineExposure::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
+        exposureStageFlags[PipelineExposure::EXPOSURE_PARAMS] = EXPOSURE_PARAMS_STAGE_FLAGS;
 
-    _pipelineExposure = new PipelineExposure(device, pipelineCache, COMPOSITING_FORMAT, exposureStageFlags);
+        _pipelineExposure = new PipelineExposure(device, pipelineCache, COMPOSITING_FORMAT, exposureStageFlags);
+    }
 
-    std::array<VkShaderStageFlags, PipelineStandardAdjustments::N_PARAMS> standardAdjustmentsStageFlags;
-    standardAdjustmentsStageFlags[PipelineStandardAdjustments::INPUT_RENDER]                = IMAGE_PROCESSED_STAGE_FLAGS;
-    standardAdjustmentsStageFlags[PipelineStandardAdjustments::STANDARD_ADJUSTMENTS_PARAMS] = STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS;
+    {
+        std::array<VkShaderStageFlags, PipelineMix::N_PARAMS> mixStageFlags;
+        mixStageFlags[PipelineMix::INPUT_A] = IMAGE_PROCESSED_STAGE_FLAGS;
+        mixStageFlags[PipelineMix::INPUT_B] = IMAGE_PROCESSED_STAGE_FLAGS;
+        mixStageFlags[PipelineMix::MIX_PARAMS] = MIX_PARAMS_STAGE_FLAGS;
 
-    _pipelineStandardAdjustments = new PipelineStandardAdjustments(device, pipelineCache, COMPOSITING_FORMAT, standardAdjustmentsStageFlags);
+        _pipelineMix = new PipelineMix(device, pipelineCache, COMPOSITING_FORMAT, mixStageFlags);
+    }
 
-    std::array<VkShaderStageFlags, PipelineToHDR::N_PARAMS> toHDRStageFlags;
-    toHDRStageFlags[PipelineToHDR::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
+    {
+        std::array<VkShaderStageFlags, PipelineStandardAdjustments::N_PARAMS> standardAdjustmentsStageFlags;
+        standardAdjustmentsStageFlags[PipelineStandardAdjustments::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
+        standardAdjustmentsStageFlags[PipelineStandardAdjustments::STANDARD_ADJUSTMENTS_PARAMS] = STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS;
 
-    _pipelineToHDR = new PipelineToHDR(device, pipelineCache, formatHDR, toHDRStageFlags);
+        _pipelineStandardAdjustments = new PipelineStandardAdjustments(device, pipelineCache, COMPOSITING_FORMAT, standardAdjustmentsStageFlags);
+    }
 
-    std::array<VkShaderStageFlags, PipelineToSRGB::N_PARAMS> toSRGBStageFlags;
-    toSRGBStageFlags[PipelineToSRGB::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
-    
-    _pipelineToSRGB = new PipelineToSRGB(device, pipelineCache, toSRGBStageFlags);
+    {
+        std::array<VkShaderStageFlags, PipelineToHDR::N_PARAMS> toHDRStageFlags;
+        toHDRStageFlags[PipelineToHDR::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
+
+        _pipelineToHDR = new PipelineToHDR(device, pipelineCache, formatHDR, toHDRStageFlags);
+    }
+
+    {
+        std::array<VkShaderStageFlags, PipelineToSRGB::N_PARAMS> toSRGBStageFlags;
+        toSRGBStageFlags[PipelineToSRGB::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
+        
+        _pipelineToSRGB = new PipelineToSRGB(device, pipelineCache, toSRGBStageFlags);
+    }
+
+    {
+        std::array<VkShaderStageFlags, Bloom::N_PARAMS> bloomStageFlags;
+        bloomStageFlags[Bloom::INPUT_IMAGE] = IMAGE_PROCESSED_STAGE_FLAGS;
+
+        _pipelineBloom = new Bloom(device, pipelineCache, COMPOSITING_FORMAT, bloomStageFlags, BLOOM_MAX_STEPS);
+    }
 
     // Create exposure parameters buffer
     _exposureParamsBuffer = new GPU::Buffer(
@@ -108,6 +144,22 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _standardAdjustmentsParamsBuffer->bind();
     _mappedStandardAdjustmentsParams = (StandardAdjustmentsParams*)(_standardAdjustmentsParamsBuffer->mappedMemory());
 
+    // Create bloom resources
+    _bloomResources = new BloomResources(device, *_descriptorPool, COMPOSITING_FORMAT, BLOOM_MAX_STEPS);
+
+    // Create mix parameters buffer
+    _mixParamsBuffer = new GPU::Buffer(
+        device,
+        sizeof(MixParams),
+        _mixParamsDescriptor->bufferUsage(),
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    );
+
+    _mixParamsDescriptor->update(*_mixParamsBuffer);
+
+    _mixParamsBuffer->bind();
+    _mappedMixParams = (MixParams*)(_mixParamsBuffer->mappedMemory());
+
     setDefaultParameters();
 }
 
@@ -131,11 +183,14 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 
     delete _pipelineExposure;
     delete _pipelineStandardAdjustments;
-	delete _pipelineToHDR;
+    delete _pipelineToHDR;
     delete _pipelineToSRGB;
+
+    delete _pipelineBloom;
 
     delete _exposureParamsBuffer;
     delete _standardAdjustmentsParamsBuffer;
+    delete _bloomResources;
 }
 
 
@@ -265,8 +320,12 @@ void ImageProcessingRenderer::setDocument(
 
     _pipelineExposure           ->resize(document.width(), document.height());
     _pipelineStandardAdjustments->resize(document.width(), document.height());
-	_pipelineToHDR              ->resize(document.width(), document.height());
+    _pipelineToHDR              ->resize(document.width(), document.height());
     _pipelineToSRGB             ->resize(document.width(), document.height());
+    _pipelineMix                ->resize(document.width(), document.height());
+
+    _pipelineBloom              ->resize(document.width(), document.height());
+    _bloomResources             ->resize(document.width(), document.height());
 
     setDefaultParameters();
 }
@@ -342,6 +401,13 @@ void ImageProcessingRenderer::setGamma(float gamma)
 }
 
 
+void ImageProcessingRenderer::setBloomMix(float mix)
+{
+    _mixParams.mixFactor = mix;
+    std::memcpy(_mappedMixParams, &_mixParams, sizeof(MixParams));
+}
+
+
 void ImageProcessingRenderer::setDefaultParameters()
 {
     // Set default exposure parameters
@@ -357,6 +423,8 @@ void ImageProcessingRenderer::setDefaultParameters()
     setVibrance     (0.0f);
     setSaturation   (0.0f);
     setGamma        (1.0f);
+
+    setBloomMix     (0.0f);
 }
 
 
@@ -367,10 +435,10 @@ void ImageProcessingRenderer::cmdRender(
 {
     uint32_t iPingPong = 0;
 
-	// Reset image access
-	for (size_t i = 0; i < _imageProcessed.size(); i++) {
-		_imageProcessed[i]->resetImageAccess();
-	}
+    // Reset image access
+    for (size_t i = 0; i < _imageProcessed.size(); i++) {
+        _imageProcessed[i]->resetImageAccess();
+    }
 
     // Exposure pass
     {
@@ -398,6 +466,63 @@ void ImageProcessingRenderer::cmdRender(
             commandBuffer,
             srcDescriptor,
             *_exposureParamsDescriptor,
+            dst.imageView()
+        );
+    }
+
+    // Bloom pass
+    {
+        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
+        DescriptorSetCombinedImageSampler& bloomSrcDescriptor = *_imageProcessedDescriptor[2];
+
+        GPU::Image& src = *_imageProcessed[iPingPong];
+        GPU::Image& bloomSrc = *_imageProcessed[2];
+
+        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
+
+        iPingPong = 1 - iPingPong;
+
+        src.cmdBarrierTransition(
+            commandBuffer,
+            Bloom::inputStageMask(),
+            Bloom::inputAccessMask(),
+            Bloom::inputLayout()
+        );
+
+        _pipelineBloom->cmdRender(
+            commandBuffer,
+            srcDescriptor,
+            *_bloomResources,
+            bloomSrc.imageView()
+        );
+
+        // Mix bloom
+        src.cmdBarrierTransition(
+            commandBuffer,
+            PipelineMix::inputStageMask(),
+            PipelineMix::inputAccessMask(),
+            PipelineMix::inputLayout()
+        );
+
+        bloomSrc.cmdBarrierTransition(
+            commandBuffer,
+            PipelineMix::inputStageMask(),
+            PipelineMix::inputAccessMask(),
+            PipelineMix::inputLayout()
+        );
+
+        dst.cmdBarrierTransition(
+            commandBuffer,
+            PipelineMix::targetStageMask(),
+            PipelineMix::targetAccessMask(),
+            PipelineMix::targetLayout()
+        );
+
+        _pipelineMix->cmdRender(
+            commandBuffer,
+            srcDescriptor,
+            bloomSrcDescriptor,
+            *_mixParamsDescriptor,
             dst.imageView()
         );
     }
@@ -432,7 +557,7 @@ void ImageProcessingRenderer::cmdRender(
         );
     }
 
-	// HDR pass (transform to target HDR format)
+    // HDR pass (transform to target HDR format)
     {
         DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
         GPU::Image& src = *_imageProcessed[iPingPong];

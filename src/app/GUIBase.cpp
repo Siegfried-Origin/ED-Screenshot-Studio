@@ -102,15 +102,15 @@ void GUIBase::run()
             eventOpenFile(_window);
         }
 
-		if (_requestSaveFile) {
-			_requestSaveFile = false;
-			eventSaveFile(_window);
-		}
+        if (_requestSaveFile) {
+            _requestSaveFile = false;
+            eventSaveFile(_window);
+        }
 
-		if (_requestSaveAsFile) {
-			_requestSaveAsFile = false;
-			eventSaveAsFile(_window);
-		}
+        if (_requestSaveAsFile) {
+            _requestSaveAsFile = false;
+            eventSaveAsFile(_window);
+        }
 
         // Acquire an image
         uint32_t iSwapchainImage = 0;
@@ -227,7 +227,7 @@ void GUIBase::run()
         };
 
         {
-			std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+            std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
             VK_THROW_IF_FAILED(vkQueueSubmit(_pDevice->queue(Queue::Graphics), 1, &submitInfo, _fences[Queue::Graphics]));
         }
 
