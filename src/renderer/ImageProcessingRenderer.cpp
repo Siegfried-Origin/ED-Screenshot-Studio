@@ -46,7 +46,8 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Extra image for bloom effect
         DescriptorSetUniformBuffer::layoutBindings(EXPOSURE_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS),
-        DescriptorSetUniformBuffer::layoutBindings(MIX_PARAMS_STAGE_FLAGS)
+        DescriptorSetUniformBuffer::layoutBindings(MIX_PARAMS_STAGE_FLAGS),
+        DescriptorSetUniformBuffer::layoutBindings(SMAA_PARAMS_STAGE_FLAGS)
     };
 
     std::vector<std::vector<VkDescriptorSetLayoutBinding>> bloomBindings = BloomResources::layoutBindings(BLOOM_MAX_STEPS);
@@ -55,6 +56,14 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         descriptorSetLayoutBindings.end(),
         bloomBindings.begin(),
         bloomBindings.end()
+    );
+
+    std::vector<std::vector<VkDescriptorSetLayoutBinding>> smaaBindings = SMAAResources::layoutBindings();
+
+    descriptorSetLayoutBindings.insert(
+        descriptorSetLayoutBindings.end(),
+        smaaBindings.begin(),
+        smaaBindings.end()
     );
 
     _descriptorPool = new GPU::DescriptorPool(device, descriptorSetLayoutBindings);
@@ -70,6 +79,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _exposureParamsDescriptor               = new DescriptorSetUniformBuffer(device, *_descriptorPool, EXPOSURE_PARAMS_STAGE_FLAGS);
     _standardAdjustmentsParamsDescriptor    = new DescriptorSetUniformBuffer(device, *_descriptorPool, STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS);
     _mixParamsDescriptor                    = new DescriptorSetUniformBuffer(device, *_descriptorPool, MIX_PARAMS_STAGE_FLAGS);
+    _smaaParamsDescriptor                   = new DescriptorSetUniformBuffer(device, *_descriptorPool, SMAA_PARAMS_STAGE_FLAGS);
 
     // Create pipelines
     {
@@ -118,6 +128,15 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         _pipelineBloom = new Bloom(device, pipelineCache, COMPOSITING_FORMAT, bloomStageFlags, BLOOM_MAX_STEPS);
     }
 
+    {
+        std::array<VkShaderStageFlags, SMAA::N_PARAMS> smaaStageFlags;
+        smaaStageFlags[SMAA::INPUT_IMAGE] = IMAGE_PROCESSED_STAGE_FLAGS;
+        smaaStageFlags[SMAA::INPUT_DEPTH] = IMAGE_PROCESSED_STAGE_FLAGS;
+        smaaStageFlags[SMAA::SMAA_PARAMS] = SMAA_PARAMS_STAGE_FLAGS;
+
+        _pipelineSMAA = new SMAA(device, pipelineCache, COMPOSITING_FORMAT, smaaStageFlags);
+    }
+
     // Create exposure parameters buffer
     _exposureParamsBuffer = new GPU::Buffer(
         device,
@@ -147,6 +166,30 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     // Create bloom resources
     _bloomResources = new BloomResources(device, *_descriptorPool, COMPOSITING_FORMAT, BLOOM_MAX_STEPS);
 
+    // Create SMAA resources
+    _smaaResources = new SMAAResources(device, *_descriptorPool);
+
+    // Create SMAA parameters buffer
+    _smaaParamsBuffer = new GPU::Buffer(
+        device,
+        sizeof(SMAAParams),
+        _smaaParamsDescriptor->bufferUsage(),
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    );
+
+    _smaaParamsDescriptor->update(*_smaaParamsBuffer);
+
+    _smaaParamsBuffer->bind();
+    _mappedSMAAParams = (SMAAParams*)(_smaaParamsBuffer->mappedMemory());
+
+    // Quality oriented settings: low threshold to catch faint edges, the
+    // depth predication (when available) raises it again on flat surfaces
+    _smaaParams.threshold            = 0.01f;
+    _smaaParams.predicationThreshold = 0.01f;
+    _smaaParams.usePredication       = 0u;
+    _smaaParams.cornerRounding       = 25.0f;
+    std::memcpy(_mappedSMAAParams, &_smaaParams, sizeof(SMAAParams));
+
     // Create mix parameters buffer
     _mixParamsBuffer = new GPU::Buffer(
         device,
@@ -171,6 +214,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _exposureParamsDescriptor;
     delete _standardAdjustmentsParamsDescriptor;
     delete _mixParamsDescriptor;
+    delete _smaaParamsDescriptor;
 
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         delete _imageProcessedDescriptor[i];
@@ -189,12 +233,15 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _pipelineMix;
 
     delete _pipelineBloom;
+    delete _pipelineSMAA;
 
     delete _exposureParamsBuffer;
     delete _standardAdjustmentsParamsBuffer;
     delete _mixParamsBuffer;
+    delete _smaaParamsBuffer;
 
     delete _bloomResources;
+    delete _smaaResources;
 }
 
 
@@ -307,6 +354,9 @@ void ImageProcessingRenderer::setDocument(
         );
     }
 
+    // Upload SMAA lookup textures (only done once)
+    _smaaResources->cmdUploadLookupTextures(commandBuffer);
+
     vkEndCommandBuffer(commandBuffer);
 
     const VkSubmitInfo submitInfo = {
@@ -330,6 +380,13 @@ void ImageProcessingRenderer::setDocument(
 
     _pipelineBloom              ->resize(document.width(), document.height());
     _bloomResources             ->resize(document.width(), document.height());
+
+    _pipelineSMAA               ->resize(document.width(), document.height());
+    _smaaResources              ->resize(document.width(), document.height());
+
+    // Use the depth buffer to improve SMAA edge detection when available
+    _smaaParams.usePredication = document.hasZBuffer() ? 1u : 0u;
+    std::memcpy(_mappedSMAAParams, &_smaaParams, sizeof(SMAAParams));
 
     setDefaultParameters();
 }
@@ -412,6 +469,33 @@ void ImageProcessingRenderer::setBloomMix(float mix)
 }
 
 
+void ImageProcessingRenderer::setSMAAEnabled(bool enabled)
+{
+    _smaaEnabled = enabled;
+}
+
+
+void ImageProcessingRenderer::setSMAAThreshold(float threshold)
+{
+    _smaaParams.threshold = threshold;
+    std::memcpy(_mappedSMAAParams, &_smaaParams, sizeof(SMAAParams));
+}
+
+
+void ImageProcessingRenderer::setSMAAPredicationThreshold(float threshold)
+{
+    _smaaParams.predicationThreshold = threshold;
+    std::memcpy(_mappedSMAAParams, &_smaaParams, sizeof(SMAAParams));
+}
+
+
+void ImageProcessingRenderer::setSMAACornerRounding(float cornerRounding)
+{
+    _smaaParams.cornerRounding = cornerRounding;
+    std::memcpy(_mappedSMAAParams, &_smaaParams, sizeof(SMAAParams));
+}
+
+
 void ImageProcessingRenderer::setDefaultParameters()
 {
     // Set default exposure parameters
@@ -429,6 +513,11 @@ void ImageProcessingRenderer::setDefaultParameters()
     setGamma        (1.0f);
 
     setBloomMix     (0.0f);
+
+    setSMAAEnabled  (true);
+    setSMAAThreshold(0.01f);
+    setSMAAPredicationThreshold(0.01f);
+    setSMAACornerRounding(25.0f);
 }
 
 
@@ -444,13 +533,51 @@ void ImageProcessingRenderer::cmdRender(
         _imageProcessed[i]->resetImageAccess();
     }
 
+    // SMAA pass (antialiasing on the original image, before any other effect)
+    if (_smaaEnabled) {
+        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageInputDescriptor;
+        GPU::Image& src = *_inputImage;
+        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
+
+        iPingPong = 1 - iPingPong;
+
+        src.cmdBarrierTransition(
+            commandBuffer,
+            SMAA::inputStageMask(),
+            SMAA::inputAccessMask(),
+            SMAA::inputLayout()
+        );
+
+        dst.cmdBarrierTransition(
+            commandBuffer,
+            SMAA::targetStageMask(),
+            SMAA::targetAccessMask(),
+            SMAA::targetLayout()
+        );
+
+        _inputZbuffer->cmdBarrierTransition(
+            commandBuffer,
+            SMAA::inputStageMask(),
+            SMAA::inputAccessMask(),
+            SMAA::inputLayout()
+        );
+
+        _pipelineSMAA->cmdRender(
+            commandBuffer,
+            srcDescriptor,
+            *_imageZbufferDescriptor,
+            *_smaaParamsDescriptor,
+            *_smaaResources,
+            dst.imageView()
+        );
+    }
+
     // Bloom pass
     {
-        DescriptorSetCombinedImageSampler& srcDescriptor        = *_imageInputDescriptor;
-        //DescriptorSetCombinedImageSampler& srcDescriptor        = *_imageProcessedDescriptor[iPingPong];
+        DescriptorSetCombinedImageSampler& srcDescriptor        = _smaaEnabled ? *_imageProcessedDescriptor[iPingPong] : *_imageInputDescriptor;
         DescriptorSetCombinedImageSampler& bloomSrcDescriptor   = *_imageProcessedDescriptor[2];
 
-        GPU::Image& src         = *_inputImage;
+        GPU::Image& src         = _smaaEnabled ? *_imageProcessed[iPingPong] : *_inputImage;
         GPU::Image& bloomSrc    = *_imageProcessed[2];
 
         GPU::Image& dst         = *_imageProcessed[1 - iPingPong];

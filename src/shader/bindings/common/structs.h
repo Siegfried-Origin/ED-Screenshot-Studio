@@ -43,4 +43,17 @@ struct StandardAdjustmentsParams
     float gamma;
 };
 
+
+struct SMAAParams
+{
+    // Edge detection threshold on perceptual values
+    float threshold;
+    // Relative depth difference considered as a geometric edge
+    float predicationThreshold;
+    // 1 when a depth buffer is available
+    uint usePredication;
+    // Corner rounding in [0, 100] (blending weight pass)
+    float cornerRounding;
+};
+
 #endif // STRUCTS_BINDING_H

@@ -11,6 +11,7 @@
 #include <pipeline/PipelineToSRGB.h>
 
 #include <renderpass/Bloom.h>
+#include <renderpass/SMAA.h>
 
 #include <shader/bindings/common/structs.h>
 
@@ -56,6 +57,11 @@ public:
 
     void setBloomMix(float mix);
 
+    void setSMAAEnabled(bool enabled);
+    void setSMAAThreshold(float threshold);
+    void setSMAAPredicationThreshold(float threshold);
+    void setSMAACornerRounding(float cornerRounding);
+
     void setDefaultParameters();
 
     float exposure()    const { return _exposureParams.exposure; }
@@ -70,6 +76,12 @@ public:
     float gamma()       const { return _standardAdjustmentsParams.gamma; }
 
     float bloomMix()    const { return _mixParams.mixFactor; }
+
+    bool smaaEnabled()  const { return _smaaEnabled; }
+    float smaaThreshold()               const { return _smaaParams.threshold; }
+    float smaaPredicationThreshold()    const { return _smaaParams.predicationThreshold; }
+    float smaaCornerRounding()          const { return _smaaParams.cornerRounding; }
+    bool smaaUsesDepth()                const { return _smaaParams.usePredication != 0u; }
 
     void cmdRender(
         VkCommandBuffer commandBuffer,
@@ -99,6 +111,7 @@ private:
     DescriptorSetUniformBuffer* _exposureParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _standardAdjustmentsParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _mixParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _smaaParamsDescriptor = nullptr;
 
     PipelineExposure*               _pipelineExposure               = nullptr;
     PipelineStandardAdjustments*    _pipelineStandardAdjustments    = nullptr;
@@ -106,6 +119,7 @@ private:
     PipelineToSRGB*                 _pipelineToSRGB                 = nullptr;
     PipelineMix*                    _pipelineMix                    = nullptr;
     Bloom*                          _pipelineBloom                  = nullptr;
+    SMAA*                           _pipelineSMAA                   = nullptr;
 
     // Copy of the original image
     GPU::Image* _inputImage     = nullptr;
@@ -128,6 +142,13 @@ private:
     // Bloom resources
     BloomResources* _bloomResources = nullptr;
 
+    // SMAA resources
+    SMAAResources* _smaaResources = nullptr;
+    bool _smaaEnabled = true;
+    SMAAParams _smaaParams;
+    GPU::Buffer* _smaaParamsBuffer = nullptr;
+    SMAAParams* _mappedSMAAParams = nullptr;
+
     // Mix resources
     MixParams _mixParams;
     GPU::Buffer* _mixParamsBuffer = nullptr;
@@ -135,6 +156,7 @@ private:
 
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
         PipelineExposure::  stageFlagsForParam(PipelineExposure::   INPUT_RENDER)   |
+        SMAA::              stageFlagsForParam(SMAA::               INPUT_IMAGE)    |
         Bloom::             stageFlagsForParam(Bloom::              INPUT_IMAGE)    |
         PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_A)        |
         PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_B)        |
@@ -149,4 +171,7 @@ private:
 
     const VkShaderStageFlags MIX_PARAMS_STAGE_FLAGS =
         PipelineMix::stageFlagsForParam(PipelineMix::MIX_PARAMS);
+
+    const VkShaderStageFlags SMAA_PARAMS_STAGE_FLAGS =
+        SMAA::stageFlagsForParam(SMAA::SMAA_PARAMS);
 };

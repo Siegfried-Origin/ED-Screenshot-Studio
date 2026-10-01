@@ -108,6 +108,10 @@ private:
     float _gamma            = 1.0f;
 
     float _bloomMix         = 0.0f;
+    bool  _smaaEnabled      = true;
+    float _smaaThreshold    = 0.01f;
+    float _smaaPredicationThreshold = 0.01f;
+    float _smaaCornerRounding = 25.0f;
 
     bool _hasSavedFilePath = false;
     std::filesystem::path _savedFilePath;

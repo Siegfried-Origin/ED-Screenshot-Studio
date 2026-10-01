@@ -16,6 +16,7 @@ function(compile_shader shader_source shader_output)
             Vulkan::glslc ${src_input}
             --target-env=vulkan1.4
             -I${CMAKE_CURRENT_SOURCE_DIR}/shader
+            -I${CMAKE_SOURCE_DIR}/3rdparty/smaa
             -o ${spirv}
         DEPENDS ${src_input}
         COMMENT "Compiling ${shader_source}"
@@ -42,6 +43,10 @@ set(SHADERS
 
     shader/bloom/bloom_downscale.frag
     shader/bloom/bloom_upscale.frag
+
+    shader/smaa/smaa_edge_detection.frag
+    shader/smaa/smaa_blending_weight.frag
+    shader/smaa/smaa_neighborhood_blending.frag
 )
 
 foreach(SHADER ${SHADERS})
@@ -76,10 +81,15 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/bloom/PipelineBloomDownscale.cpp
     pipeline/bloom/PipelineBloomUpscale.cpp
 
+    pipeline/smaa/PipelineSMAAEdgeDetection.cpp
+    pipeline/smaa/PipelineSMAABlendingWeight.cpp
+    pipeline/smaa/PipelineSMAANeighborhoodBlending.cpp
+
     renderer/ImageProcessingRenderer.cpp
 
     renderpass/IRenderPass.cpp
     renderpass/Bloom.cpp
+    renderpass/SMAA.cpp
 
     vkutils/Buffer.cpp
     vkutils/CommandPool.cpp
@@ -108,5 +118,6 @@ target_compile_definitions(EDScreenshotStudio PRIVATE UNICODE _UNICODE)
 target_link_libraries(EDScreenshotStudio PRIVATE SDL3::SDL3 Vulkan::Vulkan imgui zlib tiff tinyexr)
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr)
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/stb)
+target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/smaa)
 
 install(TARGETS EDScreenshotStudio DESTINATION .)

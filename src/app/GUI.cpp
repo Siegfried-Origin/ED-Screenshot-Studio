@@ -377,6 +377,16 @@ void GUI::controlsPanel()
         ImGui::SeparatorText("Effects");
 
         if (ImGui::SliderFloat("Bloom Factor", &_bloomMix,      0.0f, 0.2f))    { _imageProcessingRenderer->setBloomMix(_bloomMix); }
+        if (ImGui::Checkbox("SMAA",            &_smaaEnabled))                  { _imageProcessingRenderer->setSMAAEnabled(_smaaEnabled); }
+#if 0 // SMAA tuning, debug only
+        ImGui::BeginDisabled(!_smaaEnabled);
+        if (ImGui::SliderFloat("SMAA Threshold", &_smaaThreshold, 0.01f, 0.2f, "%.3f")) { _imageProcessingRenderer->setSMAAThreshold(_smaaThreshold); }
+        if (ImGui::SliderFloat("SMAA Corner Rounding", &_smaaCornerRounding, 0.0f, 100.0f, "%.0f")) { _imageProcessingRenderer->setSMAACornerRounding(_smaaCornerRounding); }
+        ImGui::BeginDisabled(!_imageProcessingRenderer->smaaUsesDepth());
+        if (ImGui::SliderFloat("SMAA Depth Threshold", &_smaaPredicationThreshold, 0.001f, 0.1f, "%.3f", ImGuiSliderFlags_Logarithmic)) { _imageProcessingRenderer->setSMAAPredicationThreshold(_smaaPredicationThreshold); }
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+#endif
     }
 
     ImGui::End();
@@ -755,6 +765,10 @@ void GUI::openDocument(const std::filesystem::path& filepath)
             _gamma      = _imageProcessingRenderer->gamma();
 
             _bloomMix   = _imageProcessingRenderer->bloomMix();
+            _smaaEnabled = _imageProcessingRenderer->smaaEnabled();
+            _smaaThreshold = _imageProcessingRenderer->smaaThreshold();
+            _smaaPredicationThreshold = _imageProcessingRenderer->smaaPredicationThreshold();
+            _smaaCornerRounding = _imageProcessingRenderer->smaaCornerRounding();
 
             _hasSavedFilePath = false;
             _savedFilePath = "";
