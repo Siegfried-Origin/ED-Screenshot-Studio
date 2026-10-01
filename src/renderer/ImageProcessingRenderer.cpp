@@ -170,6 +170,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 
     delete _exposureParamsDescriptor;
     delete _standardAdjustmentsParamsDescriptor;
+    delete _mixParamsDescriptor;
 
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         delete _imageProcessedDescriptor[i];
@@ -185,11 +186,14 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _pipelineStandardAdjustments;
     delete _pipelineToHDR;
     delete _pipelineToSRGB;
+    delete _pipelineMix;
 
     delete _pipelineBloom;
 
     delete _exposureParamsBuffer;
     delete _standardAdjustmentsParamsBuffer;
+    delete _mixParamsBuffer;
+
     delete _bloomResources;
 }
 
