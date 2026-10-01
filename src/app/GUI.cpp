@@ -376,7 +376,7 @@ void GUI::controlsPanel()
 
         ImGui::SeparatorText("Effects");
 
-        if (ImGui::SliderFloat("Bloom Factor", &_bloomMix, 0.0f, 1.0f))         { _imageProcessingRenderer->setBloomMix(_bloomMix); }
+        if (ImGui::SliderFloat("Bloom Factor", &_bloomMix,      0.0f, 0.2f))    { _imageProcessingRenderer->setBloomMix(_bloomMix); }
     }
 
     ImGui::End();
