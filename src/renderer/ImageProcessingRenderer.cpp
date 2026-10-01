@@ -444,45 +444,16 @@ void ImageProcessingRenderer::cmdRender(
         _imageProcessed[i]->resetImageAccess();
     }
 
-    // Exposure pass
-    {
-        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageInputDescriptor;// *_imageProcessedDescriptor[iPingPong];
-        GPU::Image& src = *_inputImage;// *_imageProcessed[iPingPong];
-        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
-
-        iPingPong = 1 - iPingPong;
-
-        src.cmdBarrierTransition(
-            commandBuffer,
-            PipelineExposure::inputStageMask(),
-            PipelineExposure::inputAccessMask(),
-            PipelineExposure::inputLayout()
-        );
-
-        dst.cmdBarrierTransition(
-            commandBuffer,
-            PipelineExposure::targetStageMask(),
-            PipelineExposure::targetAccessMask(),
-            PipelineExposure::targetLayout()
-        );
-
-        _pipelineExposure->cmdRender(
-            commandBuffer,
-            srcDescriptor,
-            *_exposureParamsDescriptor,
-            dst.imageView()
-        );
-    }
-
     // Bloom pass
     {
-        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
-        DescriptorSetCombinedImageSampler& bloomSrcDescriptor = *_imageProcessedDescriptor[2];
+        DescriptorSetCombinedImageSampler& srcDescriptor        = *_imageInputDescriptor;
+        //DescriptorSetCombinedImageSampler& srcDescriptor        = *_imageProcessedDescriptor[iPingPong];
+        DescriptorSetCombinedImageSampler& bloomSrcDescriptor   = *_imageProcessedDescriptor[2];
 
-        GPU::Image& src = *_imageProcessed[iPingPong];
-        GPU::Image& bloomSrc = *_imageProcessed[2];
+        GPU::Image& src         = *_inputImage;
+        GPU::Image& bloomSrc    = *_imageProcessed[2];
 
-        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
+        GPU::Image& dst         = *_imageProcessed[1 - iPingPong];
 
         iPingPong = 1 - iPingPong;
 
@@ -534,6 +505,36 @@ void ImageProcessingRenderer::cmdRender(
             srcDescriptor,
             bloomSrcDescriptor,
             *_mixParamsDescriptor,
+            dst.imageView()
+        );
+    }
+
+    // Exposure pass
+    {
+        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
+        GPU::Image& src = *_imageProcessed[iPingPong];
+        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
+
+        iPingPong = 1 - iPingPong;
+
+        src.cmdBarrierTransition(
+            commandBuffer,
+            PipelineExposure::inputStageMask(),
+            PipelineExposure::inputAccessMask(),
+            PipelineExposure::inputLayout()
+        );
+
+        dst.cmdBarrierTransition(
+            commandBuffer,
+            PipelineExposure::targetStageMask(),
+            PipelineExposure::targetAccessMask(),
+            PipelineExposure::targetLayout()
+        );
+
+        _pipelineExposure->cmdRender(
+            commandBuffer,
+            srcDescriptor,
+            *_exposureParamsDescriptor,
             dst.imageView()
         );
     }
