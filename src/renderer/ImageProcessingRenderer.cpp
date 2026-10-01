@@ -493,6 +493,13 @@ void ImageProcessingRenderer::cmdRender(
             Bloom::inputLayout()
         );
 
+        bloomSrc.cmdBarrierTransition(
+            commandBuffer,
+            Bloom::targetStageMask(),
+            Bloom::targetAccessMask(),
+            Bloom::targetLayout()
+        );
+
         _pipelineBloom->cmdRender(
             commandBuffer,
             srcDescriptor,
