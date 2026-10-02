@@ -46,10 +46,17 @@ private:
     // Renders the loaded image inside a dockable window (see ImageViewer).
     void imageViewer();
 
+    // Shows the last error reported by setErrorMessage() in a modal popup.
+    void errorPopup();
+
+    // Reports an error to the user. Safe to call from any thread.
+    void setErrorMessage(const std::string& message);
+
     virtual void eventFileDropped(const std::filesystem::path& filepath) override;
     virtual void eventOpenFile(SDL_Window* parent) override;
     virtual void eventSaveFile(SDL_Window* parent) override;
     virtual void eventSaveAsFile(SDL_Window* parent) override;
+    virtual void eventBeforeFrame() override;
 
     static void SDLCALL onFileOpen(
         void* userdata,
@@ -79,8 +86,20 @@ private:
 
     std::mutex _documentMutex;
     std::atomic<bool> _documentLoaded = false;
+
+    // Number of background load / export threads still running.
+    std::atomic<int> _backgroundTasks = 0;
+
+    std::mutex _errorMutex;
     std::atomic<bool> _hasErrorMessage = false;
     std::string _errorMessage;
+
+    // Results of the file dialogs. SDL may call the dialog callbacks from
+    // another thread: they are processed on the main thread, between two
+    // frames (see eventBeforeFrame()).
+    std::mutex _dialogMutex;
+    std::filesystem::path _dialogOpenPath;
+    std::filesystem::path _dialogSavePath;
 
     // Pan / zoom viewer with crop & rotate tool.
     ImageViewer _imageViewer;
@@ -109,7 +128,7 @@ private:
         { "JPEG", "jpg" },
         { "PNG", "png" },
         { "BMP", "bmp" },
-        { "Truevision TGA", "TGA"},
+        { "Truevision TGA", "tga" },
         { "TIFF", "tiff" },
         { "OpenEXR", "exr" }
     };

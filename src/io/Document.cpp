@@ -18,14 +18,16 @@ Document::Document(
     uint32_t width = 0;
     uint32_t height = 0;
 
-    if (filepath.extension() == ".tiff" || filepath.extension() == ".tif") {
+    const std::string ext = io::lowercaseExtension(filepath);
+
+    if (ext == ".tiff" || ext == ".tif") {
         io::Image::load_tiff(filepath, rgb, z, width, height, _hasZBuffer);
     }
-    else if (filepath.extension() == ".exr") {
+    else if (ext == ".exr") {
         io::Image::load_exr(filepath, rgb, z, width, height, _hasZBuffer);
     }
     else {
-        throw std::runtime_error("Unsupported image format: " + filepath.string());
+        throw std::runtime_error("Unsupported image format: " + filepath.u8string());
     }
 
     // Prepare data for GPU transfer

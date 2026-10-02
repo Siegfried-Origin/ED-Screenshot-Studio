@@ -48,6 +48,10 @@ public:
     virtual void eventSaveFile(SDL_Window* parent) = 0;
     virtual void eventSaveAsFile(SDL_Window* parent) = 0;
 
+    // Called on the main thread before each frame, while no command buffer is
+    // being recorded.
+    virtual void eventBeforeFrame() {}
+
 protected:
     const GPU::Device& device() const { return *_pDevice; }
     GPU::PipelineCache* pipelineCache() const { return _pPipelineCache; }

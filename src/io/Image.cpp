@@ -1,5 +1,7 @@
 #include <io/Image.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <cstdlib>
 #include <string>
@@ -14,6 +16,49 @@
 
 using namespace io;
 
+
+namespace {
+
+// Opens a TIFF file, with Unicode path support on Windows.
+TIFF* openTiff(const std::filesystem::path& filepath, const char* mode)
+{
+#ifdef _WIN32
+    return TIFFOpenW(filepath.c_str(), mode);
+#else
+    return TIFFOpen(filepath.c_str(), mode);
+#endif
+}
+
+
+// Only 32 bit float interleaved images are supported (as written by
+// ED Screenshot and by this program).
+bool isFloatTiffDirectory(TIFF* tif)
+{
+    uint16_t bitsPerSample = 0;
+    uint16_t sampleFormat = SAMPLEFORMAT_UINT;
+    uint16_t planarConfig = PLANARCONFIG_CONTIG;
+
+    TIFFGetFieldDefaulted(tif, TIFFTAG_BITSPERSAMPLE, &bitsPerSample);
+    TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLEFORMAT, &sampleFormat);
+    TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &planarConfig);
+
+    return bitsPerSample == 32
+        && sampleFormat == SAMPLEFORMAT_IEEEFP
+        && planarConfig == PLANARCONFIG_CONTIG;
+}
+
+} // namespace
+
+
+std::string io::lowercaseExtension(const std::filesystem::path& filepath)
+{
+    std::string ext = filepath.extension().u8string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+
+    return ext;
+}
+
+
 void Image::load_tiff(
     const std::filesystem::path& filepath,
     std::vector<float>& rgb,
@@ -27,10 +72,10 @@ void Image::load_tiff(
     height = 0;
     hasZBuffer = false;
 
-    TIFF* tif = TIFFOpen(filepath.string().c_str(), "r");
+    TIFF* tif = openTiff(filepath, "r");
 
     if (!tif) {
-		throw std::runtime_error("Failed to open TIFF file: " + filepath.string());
+        throw std::runtime_error("Failed to open TIFF file: " + filepath.u8string());
     }
 
     bool firstDirectory = true;
@@ -47,6 +92,11 @@ void Image::load_tiff(
         const tmsize_t scanlineSize = TIFFScanlineSize(tif);
 
         if (firstDirectory) {
+            if (!isFloatTiffDirectory(tif) || samplesPerPixel < 3 || dirWidth == 0 || dirHeight == 0) {
+                TIFFClose(tif);
+                throw std::runtime_error("Unsupported TIFF format, 32 bit float RGB expected: " + filepath.u8string());
+            }
+
             // First directory holds the interleaved RGB color image.
             width = dirWidth;
             height = dirHeight;
@@ -56,7 +106,8 @@ void Image::load_tiff(
 
             for (uint32_t y = 0; y < dirHeight; y++) {
                 if (TIFFReadScanline(tif, scanline.data(), y, 0) < 0) {
-                    break;
+                    TIFFClose(tif);
+                    throw std::runtime_error("Failed to read TIFF file: " + filepath.u8string());
                 }
 
                 const float* src =
@@ -73,13 +124,19 @@ void Image::load_tiff(
             firstDirectory = false;
         }
         else {
-            // Subsequent directory holds the single-channel depth image.
+            // Subsequent directory holds the single-channel depth image. It is
+            // optional: ignore it when it does not match the color image.
+            if (!isFloatTiffDirectory(tif) || dirWidth != width || dirHeight != height) {
+                break;
+            }
+
             z.resize(static_cast<size_t>(dirWidth) * dirHeight);
 
             std::vector<uint8_t> scanline(scanlineSize);
 
             for (uint32_t y = 0; y < dirHeight; y++) {
                 if (TIFFReadScanline(tif, scanline.data(), y, 0) < 0) {
+                    z.clear();
                     break;
                 }
 
@@ -108,10 +165,10 @@ void Image::save_tiff(
     const std::vector<float>& z,
     uint32_t width, uint32_t height)
 {
-    TIFF* tif = TIFFOpen(filepath.string().c_str(), "w");
+    TIFF* tif = openTiff(filepath, "w");
 
     if (!tif) {
-		throw std::runtime_error("Failed to open TIFF file for writing: " + filepath.string());
+        throw std::runtime_error("Failed to open TIFF file for writing: " + filepath.u8string());
     }
 
     const bool hasZBuffer = !z.empty();
@@ -185,11 +242,16 @@ void Image::load_exr(
     height = 0;
     hasZBuffer = false;
 
-    const std::string filename = filepath.string();
+    // tinyexr expects UTF-8 file names
+    const std::string filename = filepath.u8string();
 
     EXRVersion version;
     if (ParseEXRVersionFromFile(&version, filename.c_str()) != TINYEXR_SUCCESS) {
-        return;
+        throw std::runtime_error("Not a valid EXR file: " + filename);
+    }
+
+    if (version.multipart || version.tiled) {
+        throw std::runtime_error("Unsupported EXR format, single part scanline image expected: " + filename);
     }
 
     EXRHeader header;
@@ -371,7 +433,7 @@ void Image::save_exr(
     int ret = SaveEXRImageToFile(
         &image,
         &header,
-        filepath.string().c_str(),
+        filepath.u8string().c_str(),    // tinyexr expects UTF-8 file names
         &err);
 
     free(header.channels);
@@ -386,7 +448,7 @@ void Image::save_exr(
             FreeEXRErrorMessage(err);
         }
 
-        throw std::runtime_error("Failed to save EXR image: " + filepath.string() + " Error: " + errorMessage);
+        throw std::runtime_error("Failed to save EXR image: " + filepath.u8string() + " Error: " + errorMessage);
     }
 }
 
@@ -396,23 +458,26 @@ void Image::save_image_ldr(
     const std::vector<uint8_t>& rgb,
     uint32_t width, uint32_t height)
 {
-    int ret;
+    // stb expects UTF-8 file names (STBIW_WINDOWS_UTF8)
+    const std::string filename = filepath.u8string();
+    const std::string ext = lowercaseExtension(filepath);
 
-    if (filepath.extension() == ".png") {
-        ret = stbi_write_png(filepath.string().c_str(), width, height, 4, rgb.data(), 4 * sizeof(uint8_t) * width);
+    int ret = 0;
+
+    if (ext == ".png") {
+        ret = stbi_write_png(filename.c_str(), width, height, 4, rgb.data(), 4 * sizeof(uint8_t) * width);
     }
-    else if (filepath.extension() == ".jpg" ||
-        filepath.extension() == ".jpeg") {
-        ret = stbi_write_jpg(filepath.string().c_str(), width, height, 4, rgb.data(), 90);
+    else if (ext == ".jpg" || ext == ".jpeg") {
+        ret = stbi_write_jpg(filename.c_str(), width, height, 4, rgb.data(), 90);
     }
-    else if (filepath.extension() == ".bmp") {
-        ret = stbi_write_bmp(filepath.string().c_str(), width, height, 4, rgb.data());
+    else if (ext == ".bmp") {
+        ret = stbi_write_bmp(filename.c_str(), width, height, 4, rgb.data());
     }
-    else if (filepath.extension() == ".tga") {
-        ret = stbi_write_tga(filepath.string().c_str(), width, height, 4, rgb.data());
+    else if (ext == ".tga") {
+        ret = stbi_write_tga(filename.c_str(), width, height, 4, rgb.data());
     }
 
     if (ret == 0) {
-		throw std::runtime_error("Failed to save image: " + filepath.string());
+        throw std::runtime_error("Failed to save image: " + filename);
     }
 }

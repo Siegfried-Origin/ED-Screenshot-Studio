@@ -39,7 +39,9 @@ uint32_t chooseMemoryTypeFromFlags(
         }
     }
 
-    return 0;
+    // Falling back to an arbitrary type would fail later in a less obvious
+    // way (e.g. mapping memory that is not host visible).
+    throw std::runtime_error("[VULKAN] Could not find a suitable memory type");
 }
 
 

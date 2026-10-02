@@ -16,6 +16,7 @@
 #include <backends/imgui_impl_vulkan.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <sstream>
 #include <thread>
@@ -23,6 +24,15 @@
 
 
 namespace {
+
+// Decrements the background task counter when a task ends, whichever way.
+struct BackgroundTaskGuard
+{
+    std::atomic<int>& count;
+
+    ~BackgroundTaskGuard() { --count; }
+};
+
 
 // Resamples (bilinear) an interleaved image through the crop / rotate
 // geometry. width and height are updated to the output size.
@@ -205,6 +215,12 @@ GUI::GUI()
 
 GUI::~GUI()
 {
+    // Background tasks use this object: wait for them to end (e.g. an export
+    // still writing its file).
+    while (_backgroundTasks > 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
     // Not clean but we need to wait for the command buffer to finish before
     // destroying the image descriptor set while not having the handle for 
     // the command buffer fence.
@@ -278,6 +294,8 @@ void GUI::render(
         imageViewer();
     }
 
+    errorPopup();
+
     endMainWindow();
 
     // ------------------------------------------------------------------------
@@ -341,7 +359,35 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
         }
     }
 
-    // Reset access for processed imags
+    // First frame with a new document: finish its setup on the main thread
+    // (ImGui is not thread safe).
+    if (_imageDescriptorSet == VK_NULL_HANDLE) {
+        _imageDescriptorSet = ImGui_ImplVulkan_AddTexture(
+            _processedImageLDR->imageView(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+        );
+
+        // Initialize the control values from the renderer's current parameters.
+        _exposure   = _imageProcessingRenderer->exposure();
+        _contrast   = _imageProcessingRenderer->contrast();
+        _highlights = _imageProcessingRenderer->highlights();
+        _shadows    = _imageProcessingRenderer->shadows();
+        _white      = _imageProcessingRenderer->white();
+        _black      = _imageProcessingRenderer->black();
+        _clarity    = _imageProcessingRenderer->clarity();
+        _vibrance   = _imageProcessingRenderer->vibrance();
+        _saturation = _imageProcessingRenderer->saturation();
+        _gamma      = _imageProcessingRenderer->gamma();
+
+        _bloomMix   = _imageProcessingRenderer->bloomMix();
+    }
+
+    // The processed image is still valid: nothing changed since last frame.
+    if (!_imageProcessingRenderer->needsRender()) {
+        return true;
+    }
+
+    // Reset access for processed images
     _processedImageHDR->resetImageAccess();
     _processedImageLDR->resetImageAccess();
 
@@ -607,6 +653,10 @@ void GUI::shortcuts()
 void GUI::controlsPanel()
 {
     if (ImGui::Begin("Controls")) {
+        // Nothing to adjust without an image. This also keeps the renderer
+        // parameters untouched while a document is being loaded.
+        ImGui::BeginDisabled(!_documentLoaded);
+
         ImGui::SeparatorText("Crop");
 
         _imageViewer.cropControls();
@@ -637,6 +687,8 @@ void GUI::controlsPanel()
         ImGui::SeparatorText("Effects");
 
         if (ImGui::SliderFloat("Bloom Factor", &_bloomMix,      0.0f, 0.2f))    { _imageProcessingRenderer->setBloomMix(_bloomMix); }
+
+        ImGui::EndDisabled();
     }
 
     ImGui::End();
@@ -663,16 +715,10 @@ void GUI::imageViewer()
 
 void GUI::eventFileDropped(const std::filesystem::path& filepath)
 {
-    std::string ext = filepath.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+    const std::string ext = io::lowercaseExtension(filepath);
 
-    if (ext == ".tiff" || ext == ".exr") {
-        try {
-            openDocument(filepath);
-        }
-        catch (const std::exception& e) {
-            //std::cerr << "Failed to load image: " << e.what() << std::endl;
-        }
+    if (ext == ".tiff" || ext == ".tif" || ext == ".exr") {
+        openDocument(filepath);
     }
 }
 
@@ -681,7 +727,7 @@ void GUI::eventOpenFile(SDL_Window* parent)
 {
     // Open file dialog
     SDL_DialogFileFilter filters[] = {
-        { "TIFF", "tiff" },
+        { "TIFF", "tiff;tif" },
         { "OpenEXR", "exr" }
     };
 
@@ -740,7 +786,10 @@ void SDLCALL GUI::onFileOpen(
     }
 
     GUI* pGUI = static_cast<GUI*>(userdata);
-    pGUI->openDocument(std::filesystem::path(filelist[0]));
+
+    // SDL strings are UTF-8
+    std::scoped_lock lock(pGUI->_dialogMutex);
+    pGUI->_dialogOpenPath = std::filesystem::u8path(filelist[0]);
 }
 
 
@@ -755,16 +804,70 @@ void SDLCALL GUI::onFileSave(
 
     GUI* pGUI = static_cast<GUI*>(userdata);
 
-    std::filesystem::path filepath(filelist[0]);
+    // SDL strings are UTF-8
+    std::filesystem::path filepath = std::filesystem::u8path(filelist[0]);
 
     if (filepath.extension().empty()) {
         // Append the default extension for the selected filter.
-        if (filter >= 0 && filter < SDL_arraysize(saveFilters)) {
+        if (filter >= 0 && filter < (int)SDL_arraysize(saveFilters)) {
             filepath += "." + std::string(saveFilters[filter].pattern);
         }
     }
 
-    pGUI->exportAs(filepath);
+    std::scoped_lock lock(pGUI->_dialogMutex);
+    pGUI->_dialogSavePath = filepath;
+}
+
+
+void GUI::eventBeforeFrame()
+{
+    std::filesystem::path openPath;
+    std::filesystem::path savePath;
+
+    {
+        std::scoped_lock lock(_dialogMutex);
+        openPath.swap(_dialogOpenPath);
+        savePath.swap(_dialogSavePath);
+    }
+
+    if (!openPath.empty()) {
+        openDocument(openPath);
+    }
+
+    if (!savePath.empty()) {
+        exportAs(savePath);
+    }
+}
+
+
+void GUI::errorPopup()
+{
+    if (_hasErrorMessage.exchange(false)) {
+        ImGui::OpenPopup("Error");
+    }
+
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    if (ImGui::BeginPopupModal("Error", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        {
+            std::scoped_lock lock(_errorMutex);
+            ImGui::TextUnformatted(_errorMessage.c_str());
+        }
+
+        if (ImGui::Button("OK")) {
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+}
+
+
+void GUI::setErrorMessage(const std::string& message)
+{
+    std::scoped_lock lock(_errorMutex);
+    _errorMessage = message;
+    _hasErrorMessage = true;
 }
 
 
@@ -812,8 +915,12 @@ void GUI::openDocument(const std::filesystem::path& filepath)
 
     lockDocument.unlock();
 
+    ++_backgroundTasks;
+
     try {
         std::thread([this, filepath]() {
+            BackgroundTaskGuard guard{ _backgroundTasks };
+
             std::scoped_lock lock(_documentMutex);
             _documentLoaded = false;
 
@@ -852,23 +959,6 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                 );
             }
 
-            // Initialize the control values from the renderer's current parameters.
-            _exposure   = _imageProcessingRenderer->exposure();
-            _contrast   = _imageProcessingRenderer->contrast();
-            _highlights = _imageProcessingRenderer->highlights();
-            _shadows    = _imageProcessingRenderer->shadows();
-            _white      = _imageProcessingRenderer->white();
-            _black      = _imageProcessingRenderer->black();
-            _clarity    = _imageProcessingRenderer->clarity();
-            _vibrance   = _imageProcessingRenderer->vibrance();
-            _saturation = _imageProcessingRenderer->saturation();
-            _gamma      = _imageProcessingRenderer->gamma();
-
-            _bloomMix   = _imageProcessingRenderer->bloomMix();
-
-            _hasSavedFilePath = false;
-            _savedFilePath = "";
-
             _processedImageHDR = new GPU::Image(
                 device(),
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, // TODO
@@ -885,22 +975,14 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                 _pDocument->imageRGB().height()
             );
 
-            _imageDescriptorSet = ImGui_ImplVulkan_AddTexture(
-                _processedImageLDR->imageView(),
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-            );
-
+            // The ImGui texture is created on the main thread, see
+            // cmdProcessImage().
             _imageViewer.requestReset();
             _documentLoaded = true;
             }
             catch (const std::exception& e) {
                 // Release any partially created resources so the next load
                 // starts from a clean state.
-                if (_imageDescriptorSet != VK_NULL_HANDLE) {
-                    ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
-                    _imageDescriptorSet = VK_NULL_HANDLE;
-                }
-
                 delete _processedImageLDR;
                 _processedImageLDR = nullptr;
 
@@ -910,37 +992,33 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                 delete _pDocument;
                 _pDocument = nullptr;
 
-                _errorMessage = "Failed to load image: " + std::string(e.what());
-                _hasErrorMessage = true;
+                setErrorMessage("Failed to load image: " + std::string(e.what()));
             }
         }).detach();
     }
     catch (const std::exception& e) {
-        _hasErrorMessage = true;
-        _errorMessage = "Failed to start loading image: " + std::string(e.what());
+        --_backgroundTasks;
+        setErrorMessage("Failed to start loading image: " + std::string(e.what()));
     }
 }
 
 
 void GUI::exportAs(const std::filesystem::path& filepath)
 {
-    if (filepath.extension() == ".png" ||
-        filepath.extension() == ".jpg" ||
-        filepath.extension() == ".jpeg" ||
-        filepath.extension() == ".bmp" ||
-        filepath.extension() == ".tga")
-    {
+    const std::string ext = io::lowercaseExtension(filepath);
+
+    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga") {
         _hasSavedFilePath = true;
         _savedFilePath = filepath;
         exportLDR(filepath);
     }
-    else if (
-        filepath.extension() == ".exr" ||
-        filepath.extension() == ".tiff")
-    {
+    else if (ext == ".exr" || ext == ".tiff" || ext == ".tif") {
         _hasSavedFilePath = true;
         _savedFilePath = filepath;
         exportHDR(filepath);
+    }
+    else {
+        setErrorMessage("Unsupported file format: " + filepath.u8string());
     }
 }
 
@@ -949,8 +1027,12 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
 {
     const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
 
+    ++_backgroundTasks;
+
     std::thread([this, filepath, crop]() {
-        std::scoped_lock lock(_documentMutex);
+        BackgroundTaskGuard guard{ _backgroundTasks };
+
+        std::unique_lock lockDocument(_documentMutex);
 
         if (!_documentLoaded || !_processedImageLDR) {
             return;
@@ -1035,11 +1117,18 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
             std::memcpy(imageData.data(), mappedData, imageData.size());
         }
 
+        unsigned int outWidth  = _processedImageLDR->width();
+        unsigned int outHeight = _processedImageLDR->height();
+
+        // The copy left the image in a transfer layout: render it again.
+        _imageProcessingRenderer->invalidate();
+
+        // The document is not needed anymore: don't block the viewer while
+        // writing the file.
+        lockDocument.unlock();
+
         // Save image to disk
         try {
-            unsigned int outWidth  = _processedImageLDR->width();
-            unsigned int outHeight = _processedImageLDR->height();
-
             imageData = applyCrop(imageData, outWidth, outHeight, 4, crop);
 
             io::Image::save_image_ldr(
@@ -1050,8 +1139,7 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
             );
         }
         catch (const std::exception& e) {
-            _hasErrorMessage = true;
-            _errorMessage = "Failed to save image: " + std::string(e.what());
+            setErrorMessage("Failed to save image: " + std::string(e.what()));
         }
     }).detach();
 }
@@ -1061,10 +1149,14 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
 {
     const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
 
-    std::thread([this, filepath, crop]() {
-        std::scoped_lock lock(_documentMutex);
+    ++_backgroundTasks;
 
-        if (!_documentLoaded || !_processedImageLDR) {
+    std::thread([this, filepath, crop]() {
+        BackgroundTaskGuard guard{ _backgroundTasks };
+
+        std::unique_lock lockDocument(_documentMutex);
+
+        if (!_documentLoaded || !_processedImageHDR) {
             return;
         }
 
@@ -1148,15 +1240,24 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
             std::memcpy(imageDataRGB.data(), mappedData, imageDataRGB.size() * sizeof(float));
         }
 
+        unsigned int outWidth  = _processedImageHDR->width();
+        unsigned int outHeight = _processedImageHDR->height();
+
+        // The copy left the image in a transfer layout: render it again.
+        _imageProcessingRenderer->invalidate();
+
+        // The document is not needed anymore: don't block the viewer while
+        // writing the file.
+        lockDocument.unlock();
+
         // Save image to disk
         try {
-            unsigned int outWidth  = _processedImageHDR->width();
-            unsigned int outHeight = _processedImageHDR->height();
+            const std::string ext = io::lowercaseExtension(filepath);
 
             imageDataRGB = applyCrop(imageDataRGB, outWidth, outHeight, 4, crop);
             imageDataZ.assign((size_t)outWidth * outHeight, 0.0f);
 
-            if (filepath.extension() == ".exr") {
+            if (ext == ".exr") {
                 io::Image::save_exr(
                     filepath,
                     imageDataRGB,
@@ -1165,7 +1266,7 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
                     outHeight
                 );
             }
-            else if (filepath.extension() == ".tiff") {
+            else if (ext == ".tiff" || ext == ".tif") {
                 io::Image::save_tiff(
                     filepath,
                     imageDataRGB,
@@ -1179,8 +1280,7 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
             }
         }
         catch (const std::exception& e) {
-            _hasErrorMessage = true;
-            _errorMessage = "Failed to save image: " + std::string(e.what());
+            setErrorMessage("Failed to save image: " + std::string(e.what()));
         }
     }).detach();
 }

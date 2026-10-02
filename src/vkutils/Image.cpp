@@ -126,7 +126,7 @@ void Image::cmdBarrierTransition(
         if (i == 0) {
             srcStageMask = images[i]->_imageBarrierLastStageMask;
         }
-        else {
+        else if (images[i]->_imageBarrierLastStageMask != srcStageMask) {
             // If the source stage mask is different, we cannot combine the
             // barriers
             commonSrcStageMask = false;

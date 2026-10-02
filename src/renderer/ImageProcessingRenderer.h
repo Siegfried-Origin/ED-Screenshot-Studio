@@ -21,6 +21,7 @@
 #include <vkutils/PipelineCache.h>
 
 #include <array>
+#include <atomic>
 
 #define COMPOSITING_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
 #define BLOOM_MAX_STEPS 6
@@ -77,7 +78,20 @@ public:
         GPU::Image& targetLDR
     );
 
+    // True when the document or a parameter changed since the last
+    // cmdRender(): the targets do not need to be rendered again otherwise.
+    bool needsRender() const { return _needsRender; }
+
+    // Forces the next render, e.g. after the targets were used outside of
+    // the renderer. Safe to call from any thread.
+    void invalidate() { _needsRender = true; }
+
 private:
+    // Copy the parameters to the GPU buffers.
+    void uploadExposureParams();
+    void uploadStandardAdjustmentsParams();
+    void uploadMixParams();
+
     void createImages(uint32_t width, uint32_t height, VkFormat srcImageFormat);
     void destroyImages();
 
@@ -132,6 +146,8 @@ private:
     MixParams _mixParams;
     GPU::Buffer* _mixParamsBuffer = nullptr;
     MixParams* _mappedMixParams = nullptr;
+
+    std::atomic<bool> _needsRender = true;
 
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
         PipelineExposure::  stageFlagsForParam(PipelineExposure::   INPUT_RENDER)   |

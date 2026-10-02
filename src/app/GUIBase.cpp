@@ -44,6 +44,12 @@ void GUIBase::run()
     SDL_AddEventWatch(sdlEventWatch, this);
 
     while (!_quit) {
+        // Nothing to draw while minimized: sleep until the next event instead
+        // of spinning on a swapchain that cannot be acquired.
+        if (SDL_GetWindowFlags(_window) & SDL_WINDOW_MINIMIZED) {
+            SDL_WaitEvent(nullptr);
+        }
+
         if (_requestResize) {
             onWindowResized();
             _requestResize = false;
@@ -55,7 +61,8 @@ void GUIBase::run()
                     _quit = true;
                     break;
                 case SDL_EVENT_DROP_FILE:
-                    eventFileDropped(event.drop.data);
+                    // SDL strings are UTF-8
+                    eventFileDropped(std::filesystem::u8path(event.drop.data));
                     break;
                 case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
                     {
@@ -94,11 +101,6 @@ void GUIBase::run()
             std::rethrow_exception(std::exchange(_liveResizeException, nullptr));
         }
 
-        {
-            std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
-            VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
-        }
-
         // Trigger opening file dialog if requested
         if (_requestOpenFile) {
             _requestOpenFile = false;
@@ -115,6 +117,7 @@ void GUIBase::run()
             eventSaveAsFile(_window);
         }
 
+        eventBeforeFrame();
         renderFrame();
     }
 
@@ -186,37 +189,8 @@ void GUIBase::renderFrame()
 
     cmdRenderImGui(_commandBuffers[Queue::Graphics], iSwapchainImage);
 
-    // ------------------------------------------------------------------------
-    // Barriers to final layout
-    // ------------------------------------------------------------------------
-
-    const VkImageMemoryBarrier barrierImageToPresent = {
-         VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr,
-         VK_ACCESS_NONE,                                // srcAccessMask
-         VK_ACCESS_MEMORY_READ_BIT,                     // destAccessMask
-         VK_IMAGE_LAYOUT_UNDEFINED,                     // oldLayout
-         VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,               // newLayout
-         VK_QUEUE_FAMILY_IGNORED,                       // srcQueueFamilyIndex
-         VK_QUEUE_FAMILY_IGNORED,                       // dstQueueFamilyIndex
-         _pSwapchain->image(iSwapchainImage),           // image
-         {                                              // imageSubresourceRange
-             VK_IMAGE_ASPECT_COLOR_BIT,                 // aspect
-             0,                                         // mipLevel
-             1,                                         // levelCount
-             0,                                         // baseArrayLayer
-             1,                                         // layerCount
-         }
-    };
-
-    vkCmdPipelineBarrier(
-        _commandBuffers[Queue::Graphics],               // commandBuffer
-        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,              // srcStageMask
-        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,             // dstStageMask
-        0,                                              // dependencyFlags
-        0, nullptr,                                     // pMemoryBarriers
-        0, nullptr,                                     // pBufferMemoryBarriers
-        1, &barrierImageToPresent                       // pImageMemoryBarriers
-    );
+    // No barrier needed: the render pass leaves the swapchain image in its
+    // present layout (see createVulkanRenderPass()).
 
     // ------------------------------------------------------------------------
     // Submit command buffer

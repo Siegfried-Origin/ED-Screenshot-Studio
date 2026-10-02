@@ -338,77 +338,98 @@ void ImageProcessingRenderer::setDocument(
 void ImageProcessingRenderer::setExposure(float exposure)
 {
     _exposureParams.exposure = exposure;
-    std::memcpy(_mappedExposureParams, &_exposureParams, sizeof(ExposureParams));
+    uploadExposureParams();
 }
 
 
 void ImageProcessingRenderer::setContrast(float contrast)
 {
     _standardAdjustmentsParams.contrast = contrast;
-    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+    uploadStandardAdjustmentsParams();
 }
 
 
 void ImageProcessingRenderer::setHighlights(float highlights)
 {
     _standardAdjustmentsParams.highlights = highlights;
-    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+    uploadStandardAdjustmentsParams();
 }
 
 
 void ImageProcessingRenderer::setShadows(float shadows)
 {
     _standardAdjustmentsParams.shadows = shadows;
-    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+    uploadStandardAdjustmentsParams();
 }
 
 
 void ImageProcessingRenderer::setWhite(float white)
 {
     _standardAdjustmentsParams.white = white;
-    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+    uploadStandardAdjustmentsParams();
 }
 
 
 void ImageProcessingRenderer::setBlack(float black)
 {
     _standardAdjustmentsParams.black = black;
-    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+    uploadStandardAdjustmentsParams();
 }
 
 
 void ImageProcessingRenderer::setClarity(float clarity)
 {
     _standardAdjustmentsParams.clarity = clarity;
-    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+    uploadStandardAdjustmentsParams();
 }
 
 
 void ImageProcessingRenderer::setVibrance(float vibrance)
 {
     _standardAdjustmentsParams.vibrance = vibrance;
-    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+    uploadStandardAdjustmentsParams();
 }
 
 
 void ImageProcessingRenderer::setSaturation(float saturation)
 {
     _standardAdjustmentsParams.saturation = saturation;
-    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+    uploadStandardAdjustmentsParams();
 }
 
 
 void ImageProcessingRenderer::setGamma(float gamma)
 {
     _standardAdjustmentsParams.gamma = gamma;
-    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+    uploadStandardAdjustmentsParams();
 }
 
 
 void ImageProcessingRenderer::setBloomMix(float mix)
 {
     _mixParams.mixFactor = mix;
+    uploadMixParams();
+}
+
+
+void ImageProcessingRenderer::uploadExposureParams()
+{
+    std::memcpy(_mappedExposureParams, &_exposureParams, sizeof(ExposureParams));
+    _needsRender = true;
+}
+
+
+void ImageProcessingRenderer::uploadStandardAdjustmentsParams()
+{
+    std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
+    _needsRender = true;
+}
+
+
+void ImageProcessingRenderer::uploadMixParams()
+{
     std::memcpy(_mappedMixParams, &_mixParams, sizeof(MixParams));
+    _needsRender = true;
 }
 
 
@@ -620,6 +641,8 @@ void ImageProcessingRenderer::cmdRender(
             targetLDR.imageView()
         );
     }
+
+    _needsRender = false;
 }
 
 

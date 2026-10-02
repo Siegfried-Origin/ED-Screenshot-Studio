@@ -256,7 +256,12 @@ VkResult Swapchain::acquireNextImage(
         &_iSwapchainImage
     );
 
-    if (result != VK_SUCCESS) {
+    // Suboptimal still acquires an image and signals the semaphore: render
+    // this frame and recreate the swapchain on the next one.
+    if (result == VK_SUBOPTIMAL_KHR) {
+        _valid = false;
+    }
+    else if (result != VK_SUCCESS) {
         _valid = false;
         return result;
     }
@@ -282,7 +287,7 @@ VkResult Swapchain::acquireNextImage(
     *signalTimelineSemaphore    = _semaphoreTimeline;
     *signalTimelineValue        = _timelineValue;
 
-    return result;
+    return VK_SUCCESS;
 }
 
 

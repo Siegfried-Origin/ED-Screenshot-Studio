@@ -1,12 +1,16 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 #include <vector>
 #include <cstdint>
 
 
 namespace io
 {
+    // File extension in lower case, including the dot (e.g. ".tiff").
+    std::string lowercaseExtension(const std::filesystem::path& filepath);
+
     class Image
     {
     public:

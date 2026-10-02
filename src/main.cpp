@@ -6,6 +6,7 @@
 #endif
 
 #include <app/GUI.h>
+#include <config.h>
 
 #ifdef WIN32
 int WINAPI wWinMain(
@@ -17,12 +18,14 @@ int WINAPI wWinMain(
 int main(int argc, char* argv[])
 #endif
 {
-    GUI gui;
-
     try {
+        GUI gui;
         gui.run();
     } catch (const std::exception& e) {
+        // Also shown in a message box: there is no console to read it from
+        // in a WIN32 application. SDL allows this call even after SDL_Quit().
         std::cerr << "Exception: " << e.what() << std::endl;
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, APP_NAME_STR, e.what(), nullptr);
         return 1;
     }
 
