@@ -242,17 +242,21 @@ void GUI::render(
     // Host a dockspace inside the main window so the image viewer and any
     // future panels can be docked around each other.
     const ImGuiID dockSpaceId = ImGui::GetID("MainDockSpace");
-    ImGui::DockSpace(dockSpaceId);
 
     // On first launch (no saved ImGui settings) dock the viewer into the
-    // main area of the dockspace and the controls panel to its left.
+    // main area of the dockspace and the controls panel to its left. This
+    // must happen before DockSpace() which creates the node. A saved
+    // dockspace that was never split (e.g. settings saved while the layout
+    // was not built) gets the default layout too.
     if (!_dockLayoutInitialized) {
         _dockLayoutInitialized = true;
 
-        if (ImGui::DockBuilderGetNode(dockSpaceId) == nullptr) {
+        const ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockSpaceId);
+
+        if (node == nullptr || !node->IsSplitNode()) {
             ImGui::DockBuilderRemoveNode(dockSpaceId);
             ImGui::DockBuilderAddNode(dockSpaceId, ImGuiDockNodeFlags_DockSpace);
-            ImGui::DockBuilderSetNodeSize(dockSpaceId, ImGui::GetMainViewport()->Size);
+            ImGui::DockBuilderSetNodeSize(dockSpaceId, ImGui::GetContentRegionAvail());
 
             // Split off a left column for the controls; the remainder holds
             // the viewer.
@@ -265,6 +269,8 @@ void GUI::render(
             ImGui::DockBuilderFinish(dockSpaceId);
         }
     }
+
+    ImGui::DockSpace(dockSpaceId);
 
     controlsPanel();
 
