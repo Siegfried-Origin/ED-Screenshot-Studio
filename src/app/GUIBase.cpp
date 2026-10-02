@@ -613,7 +613,15 @@ void GUIBase::createImGui()
 
     resizeImGui();
 
-    ImFont* font = io.Fonts->AddFontFromMemoryCompressedTTF(inter_compressed_data, inter_compressed_size);
+    // Inter has its own glyphs in the Private Use Area (U+E000-U+E2DC) which
+    // would take precedence over the merged Material icons: leave that area
+    // to the icon font.
+    static const ImWchar privateUseArea[] = { 0xE000, 0xF8FF, 0 };
+
+    ImFontConfig interConfig;
+    interConfig.GlyphExcludeRanges = privateUseArea;
+
+    ImFont* font = io.Fonts->AddFontFromMemoryCompressedTTF(inter_compressed_data, inter_compressed_size, 0.0f, &interConfig);
 
     {
         ImGuiStyle* style = &ImGui::GetStyle();
