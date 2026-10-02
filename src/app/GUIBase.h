@@ -9,6 +9,7 @@
 #include <imgui.h>
 
 #include <array>
+#include <exception>
 #include <filesystem>
 #include <mutex>
 
@@ -57,6 +58,12 @@ private:
     void createSDL();
     void destroySDL();
 
+    // Records, submits and presents one frame.
+    void renderFrame();
+
+    // Redraws the window during a live resize (see sdlEventWatch()).
+    void onLiveResize();
+
     void createVulkan();
     void destroyVulkan();
 
@@ -104,6 +111,11 @@ private:
     static void freeRequiredFeatures(void* features);
     static SDL_HitTestResult SDLCALL sdlHitTest(SDL_Window* win, const SDL_Point* area, void* data);
 
+    // On Windows the main loop is blocked in the OS modal loop while the
+    // window is resized or moved. SDL then sends live resize expose events
+    // from a timer, which this watch uses to keep the content up to date.
+    static bool SDLCALL sdlEventWatch(void* userdata, SDL_Event* event);
+
     // createSDL
     SDL_Window* _window = nullptr;
     float _displayScale = 1.f;
@@ -142,6 +154,17 @@ private:
 
     bool _quit = false;
     bool _requestResize = true;
+
+    // True while renderFrame() runs, so a live resize redraw never re-enters it.
+    bool _inFrame = false;
+
+    // Live resize redraws are throttled to keep resizing responsive.
+    Uint64 _lastLiveResizeFrameNS = 0;
+    static constexpr Uint64 LiveResizeFrameIntervalNS = SDL_NS_PER_SECOND / 30;
+
+    // Exception thrown during a live resize redraw: it cannot cross SDL's C
+    // callback, so it is rethrown from run().
+    std::exception_ptr _liveResizeException;
     bool _isMaximized;
     bool _borderlessWindow = true;
     int _width, _height;

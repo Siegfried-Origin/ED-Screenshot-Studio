@@ -15,6 +15,7 @@
 
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 #include <config.h>
 
@@ -39,6 +40,8 @@ GUIBase::~GUIBase()
 void GUIBase::run()
 {
     SDL_Event event;
+
+    SDL_AddEventWatch(sdlEventWatch, this);
 
     while (!_quit) {
         if (_requestResize) {
@@ -87,6 +90,10 @@ void GUIBase::run()
             ImGui_ImplSDL3_ProcessEvent(&event);
         }
 
+        if (_liveResizeException) {
+            std::rethrow_exception(std::exchange(_liveResizeException, nullptr));
+        }
+
         {
             std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
             VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
@@ -108,127 +115,173 @@ void GUIBase::run()
             eventSaveAsFile(_window);
         }
 
-        // Acquire an image
-        uint32_t iSwapchainImage = 0;
-        VkSemaphore semaphoreImageAcquired = VK_NULL_HANDLE;
-        VkSemaphore semaphoreTimeline = VK_NULL_HANDLE;
-        uint64_t signalTimelineValue = 0;
-        VkSemaphore semaphoreRenderReady = VK_NULL_HANDLE;
-
-        VkResult acquireOk = _pSwapchain->acquireNextImage(
-            &iSwapchainImage,
-            &semaphoreImageAcquired,
-            &semaphoreRenderReady,
-            &semaphoreTimeline,
-            &signalTimelineValue
-        );
-
-        if (acquireOk != VK_SUCCESS) {
-            _requestResize = true;
-            continue;
-        }
-
-        {
-            std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
-            VK_THROW_IF_FAILED(vkResetFences(_pDevice->device(), 1, &_fences[Queue::Graphics]));
-        }
-
-        //if (_minimized) {
-        //    SDL_Delay(100);
-        //    continue;
-        //}
-
-        const VkCommandBufferBeginInfo commandBufferBeginInfo = {
-            VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,   // sType, pNext
-            VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr    // flags, pInheritanceInfo
-        };
-
-        VK_THROW_IF_FAILED(vkBeginCommandBuffer(_commandBuffers[Queue::Graphics], &commandBufferBeginInfo));
-
-        ImGui_ImplVulkan_NewFrame();
-        ImGui_ImplSDL3_NewFrame();
-        ImGui::NewFrame();
-
-        render(
-            _commandBuffers[Queue::Graphics],
-            _pSwapchain->image(iSwapchainImage),
-            _pSwapchain->imageView(iSwapchainImage),
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-        );
-
-        ImGui::Render();
-        ImGui::UpdatePlatformWindows();
-        ImGui::RenderPlatformWindowsDefault();
-
-        cmdRenderImGui(_commandBuffers[Queue::Graphics], iSwapchainImage);
-
-        // ------------------------------------------------------------------------
-        // Barriers to final layout
-        // ------------------------------------------------------------------------
-
-        const VkImageMemoryBarrier barrierImageToPresent = {
-             VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr,
-             VK_ACCESS_NONE,                                // srcAccessMask
-             VK_ACCESS_MEMORY_READ_BIT,                     // destAccessMask
-             VK_IMAGE_LAYOUT_UNDEFINED,                     // oldLayout
-             VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,               // newLayout
-             VK_QUEUE_FAMILY_IGNORED,                       // srcQueueFamilyIndex
-             VK_QUEUE_FAMILY_IGNORED,                       // dstQueueFamilyIndex
-             _pSwapchain->image(iSwapchainImage),           // image
-             {                                              // imageSubresourceRange
-                 VK_IMAGE_ASPECT_COLOR_BIT,                 // aspect
-                 0,                                         // mipLevel
-                 1,                                         // levelCount
-                 0,                                         // baseArrayLayer
-                 1,                                         // layerCount
-             }
-        };
-
-        vkCmdPipelineBarrier(
-            _commandBuffers[Queue::Graphics],               // commandBuffer
-            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,              // srcStageMask
-            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,             // dstStageMask
-            0,                                              // dependencyFlags
-            0, nullptr,                                     // pMemoryBarriers
-            0, nullptr,                                     // pBufferMemoryBarriers
-            1, &barrierImageToPresent                       // pImageMemoryBarriers
-        );
-
-        // ------------------------------------------------------------------------
-        // Submit command buffer
-        // ------------------------------------------------------------------------
-
-        VK_THROW_IF_FAILED(vkEndCommandBuffer(_commandBuffers[Queue::Graphics]));
-
-        const VkPipelineStageFlags waitStage = {
-            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
-        };
-
-        const VkSemaphore signalSemaphores[] = { semaphoreRenderReady, semaphoreTimeline };
-        const uint64_t signalSemaphoreValues[] = { 0, signalTimelineValue };
-
-        const VkTimelineSemaphoreSubmitInfo timelineInfo = {
-            VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, nullptr,  // sType, pNext
-            0, nullptr,                                                 // pWaitSemaphoreValues
-            C_ARRAY_SIZE(signalSemaphoreValues),                        // signalSemaphoreValueCount
-            signalSemaphoreValues,                                      // pSignalSemaphoreValues
-        };
-
-        const VkSubmitInfo submitInfo = {
-            VK_STRUCTURE_TYPE_SUBMIT_INFO, &timelineInfo,   // sType, pNext
-            1, &semaphoreImageAcquired, &waitStage,         // waitSemaphores, pWaitDstStageMask
-            1, &_commandBuffers[Queue::Graphics],           // commandBuffers
-            C_ARRAY_SIZE(signalSemaphores),                 // signalSemaphoreCount
-            signalSemaphores                                // signalSemaphores
-        };
-
-        {
-            std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
-            VK_THROW_IF_FAILED(vkQueueSubmit(_pDevice->queue(Queue::Graphics), 1, &submitInfo, _fences[Queue::Graphics]));
-        }
-
-        _pSwapchain->present(_pDevice->queue(Queue::Graphics));
+        renderFrame();
     }
+
+    SDL_RemoveEventWatch(sdlEventWatch, this);
+}
+
+
+void GUIBase::renderFrame()
+{
+    _inFrame = true;
+
+    {
+        std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+        VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
+    }
+
+    // Acquire an image
+    uint32_t iSwapchainImage = 0;
+    VkSemaphore semaphoreImageAcquired = VK_NULL_HANDLE;
+    VkSemaphore semaphoreTimeline = VK_NULL_HANDLE;
+    uint64_t signalTimelineValue = 0;
+    VkSemaphore semaphoreRenderReady = VK_NULL_HANDLE;
+
+    VkResult acquireOk = _pSwapchain->acquireNextImage(
+        &iSwapchainImage,
+        &semaphoreImageAcquired,
+        &semaphoreRenderReady,
+        &semaphoreTimeline,
+        &signalTimelineValue
+    );
+
+    if (acquireOk != VK_SUCCESS) {
+        _requestResize = true;
+        _inFrame = false;
+        return;
+    }
+
+    {
+        std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+        VK_THROW_IF_FAILED(vkResetFences(_pDevice->device(), 1, &_fences[Queue::Graphics]));
+    }
+
+    //if (_minimized) {
+    //    SDL_Delay(100);
+    //    continue;
+    //}
+
+    const VkCommandBufferBeginInfo commandBufferBeginInfo = {
+        VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,   // sType, pNext
+        VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr    // flags, pInheritanceInfo
+    };
+
+    VK_THROW_IF_FAILED(vkBeginCommandBuffer(_commandBuffers[Queue::Graphics], &commandBufferBeginInfo));
+
+    ImGui_ImplVulkan_NewFrame();
+    ImGui_ImplSDL3_NewFrame();
+    ImGui::NewFrame();
+
+    render(
+        _commandBuffers[Queue::Graphics],
+        _pSwapchain->image(iSwapchainImage),
+        _pSwapchain->imageView(iSwapchainImage),
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+    );
+
+    ImGui::Render();
+    ImGui::UpdatePlatformWindows();
+    ImGui::RenderPlatformWindowsDefault();
+
+    cmdRenderImGui(_commandBuffers[Queue::Graphics], iSwapchainImage);
+
+    // ------------------------------------------------------------------------
+    // Barriers to final layout
+    // ------------------------------------------------------------------------
+
+    const VkImageMemoryBarrier barrierImageToPresent = {
+         VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr,
+         VK_ACCESS_NONE,                                // srcAccessMask
+         VK_ACCESS_MEMORY_READ_BIT,                     // destAccessMask
+         VK_IMAGE_LAYOUT_UNDEFINED,                     // oldLayout
+         VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,               // newLayout
+         VK_QUEUE_FAMILY_IGNORED,                       // srcQueueFamilyIndex
+         VK_QUEUE_FAMILY_IGNORED,                       // dstQueueFamilyIndex
+         _pSwapchain->image(iSwapchainImage),           // image
+         {                                              // imageSubresourceRange
+             VK_IMAGE_ASPECT_COLOR_BIT,                 // aspect
+             0,                                         // mipLevel
+             1,                                         // levelCount
+             0,                                         // baseArrayLayer
+             1,                                         // layerCount
+         }
+    };
+
+    vkCmdPipelineBarrier(
+        _commandBuffers[Queue::Graphics],               // commandBuffer
+        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,              // srcStageMask
+        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,             // dstStageMask
+        0,                                              // dependencyFlags
+        0, nullptr,                                     // pMemoryBarriers
+        0, nullptr,                                     // pBufferMemoryBarriers
+        1, &barrierImageToPresent                       // pImageMemoryBarriers
+    );
+
+    // ------------------------------------------------------------------------
+    // Submit command buffer
+    // ------------------------------------------------------------------------
+
+    VK_THROW_IF_FAILED(vkEndCommandBuffer(_commandBuffers[Queue::Graphics]));
+
+    const VkPipelineStageFlags waitStage = {
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+    };
+
+    const VkSemaphore signalSemaphores[] = { semaphoreRenderReady, semaphoreTimeline };
+    const uint64_t signalSemaphoreValues[] = { 0, signalTimelineValue };
+
+    const VkTimelineSemaphoreSubmitInfo timelineInfo = {
+        VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, nullptr,  // sType, pNext
+        0, nullptr,                                                 // pWaitSemaphoreValues
+        C_ARRAY_SIZE(signalSemaphoreValues),                        // signalSemaphoreValueCount
+        signalSemaphoreValues,                                      // pSignalSemaphoreValues
+    };
+
+    const VkSubmitInfo submitInfo = {
+        VK_STRUCTURE_TYPE_SUBMIT_INFO, &timelineInfo,   // sType, pNext
+        1, &semaphoreImageAcquired, &waitStage,         // waitSemaphores, pWaitDstStageMask
+        1, &_commandBuffers[Queue::Graphics],           // commandBuffers
+        C_ARRAY_SIZE(signalSemaphores),                 // signalSemaphoreCount
+        signalSemaphores                                // signalSemaphores
+    };
+
+    {
+        std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+        VK_THROW_IF_FAILED(vkQueueSubmit(_pDevice->queue(Queue::Graphics), 1, &submitInfo, _fences[Queue::Graphics]));
+    }
+
+    _pSwapchain->present(_pDevice->queue(Queue::Graphics));
+
+    _inFrame = false;
+}
+
+
+void GUIBase::onLiveResize()
+{
+    if (_inFrame) {
+        return;
+    }
+
+    int width, height;
+    SDL_GetWindowSizeInPixels(_window, &width, &height);
+
+    // Only redraw when the size changed: when the window is just moved, the
+    // compositor keeps showing the last frame.
+    if (width == _width && height == _height) {
+        return;
+    }
+
+    const Uint64 now = SDL_GetTicksNS();
+
+    if (now - _lastLiveResizeFrameNS < LiveResizeFrameIntervalNS) {
+        return;
+    }
+
+    _lastLiveResizeFrameNS = now;
+
+    onWindowResized();
+    renderFrame();
 }
 
 
@@ -928,6 +981,25 @@ void GUIBase::freeRequiredFeatures(void* features)
         std::free(features);
         features = NULL;
     }
+}
+
+
+bool SDLCALL GUIBase::sdlEventWatch(void* userdata, SDL_Event* event)
+{
+    // data1 is 1 for the expose events sent during a live resize.
+    GUIBase* gui = static_cast<GUIBase*>(userdata);
+
+    if (event->type == SDL_EVENT_WINDOW_EXPOSED && event->window.data1 == 1 && !gui->_liveResizeException) {
+        try {
+            gui->onLiveResize();
+        }
+        catch (...) {
+            gui->_liveResizeException = std::current_exception();
+            gui->_inFrame = false;
+        }
+    }
+
+    return true;
 }
 
 
