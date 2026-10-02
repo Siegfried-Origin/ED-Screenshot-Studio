@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 
 namespace {
@@ -40,6 +41,46 @@ constexpr RatioPreset RatioPresets[] = {
 
 constexpr int RatioPresetCount = (int)(sizeof(RatioPresets) / sizeof(RatioPresets[0]));
 constexpr int RatioPresetCustom = RatioPresetCount - 2;
+
+// Draws a curved double arrow centered on the mouse position, bending around
+// the rotation pivot (Lightroom-like rotation cursor).
+void drawRotateCursor(ImDrawList* drawList, const ImVec2& mouse, const ImVec2& pivot)
+{
+    ImVec2 dir = mouse - pivot;
+    const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+    dir = (len > 1e-3f) ? dir * (1.0f / len) : ImVec2(1.0f, 0.0f);
+
+    // Arc whose middle point is the mouse position, concave toward the pivot.
+    const float radius = 11.0f;
+    const float span   = 0.9f;
+    const float mid    = std::atan2(dir.y, dir.x);
+    const ImVec2 center = mouse - dir * radius;
+
+    const ImU32 colors[2]    = { IM_COL32(0, 0, 0, 255), IM_COL32(255, 255, 255, 255) };
+    const float thickness[2] = { 4.0f, 1.75f };
+    const float headSize[2]  = { 6.5f, 4.5f };
+
+    // Black outline pass, then white pass.
+    for (int pass = 0; pass < 2; ++pass) {
+        drawList->PathArcTo(center, radius, mid - span, mid + span, 16);
+        drawList->PathStroke(colors[pass], 0, thickness[pass]);
+
+        for (int end = -1; end <= 1; end += 2) {
+            const float a = mid + (float)end * span;
+            const ImVec2 radial(std::cos(a), std::sin(a));
+            const ImVec2 tangent = ImVec2(-radial.y, radial.x) * (float)end;
+            const ImVec2 p = center + radial * radius;
+            const float hs = headSize[pass];
+
+            drawList->AddTriangleFilled(
+                p + tangent * hs,
+                p + radial * hs - tangent * (0.25f * hs),
+                p - radial * hs - tangent * (0.25f * hs),
+                colors[pass]
+            );
+        }
+    }
+}
 
 } // namespace
 
@@ -363,9 +404,11 @@ void ImageViewer::contentBounds(ImVec2& min, ImVec2& max) const
 
 void ImageViewer::fitToCanvas(const ImVec2& canvasSize, const ImVec2& contentSize)
 {
+    const float padding = _cropMode ? CropModePadding : 0.0f;
+
     _viewZoom = std::min(
-        canvasSize.x / contentSize.x,
-        canvasSize.y / contentSize.y
+        std::max(canvasSize.x - 2.0f * padding, 1.0f) / contentSize.x,
+        std::max(canvasSize.y - 2.0f * padding, 1.0f) / contentSize.y
     );
 
     _viewOffset = ImVec2(
@@ -413,28 +456,36 @@ void ImageViewer::clampView(const ImVec2& canvasSize, const ImVec2& contentSize)
 
 int ImageViewer::hitTestCrop(const ImVec2& mouse, const ImVec2& cropMin, const ImVec2& cropMax) const
 {
-    const float r = HandleRadius;
+    const float dl = std::abs(mouse.x - cropMin.x);
+    const float dr = std::abs(mouse.x - cropMax.x);
+    const float dt = std::abs(mouse.y - cropMin.y);
+    const float db = std::abs(mouse.y - cropMax.y);
 
-    const bool inX = mouse.x > cropMin.x - r && mouse.x < cropMax.x + r;
-    const bool inY = mouse.y > cropMin.y - r && mouse.y < cropMax.y + r;
+    // Closest side on one axis when within the given distance, 0 otherwise.
+    auto nearest = [](float dMin, float dMax, float distance, int handleMin, int handleMax) {
+        if (std::min(dMin, dMax) >= distance) {
+            return 0;
+        }
+        return (dMin <= dMax) ? handleMin : handleMax;
+    };
 
-    int handles = 0;
+    // Corners have a larger grab area than edges.
+    const int cornerX = nearest(dl, dr, CornerGrabDistance, HandleLeft, HandleRight);
+    const int cornerY = nearest(dt, db, CornerGrabDistance, HandleTop, HandleBottom);
 
-    if (inY && std::abs(mouse.x - cropMin.x) < r) handles |= HandleLeft;
-    if (inY && std::abs(mouse.x - cropMax.x) < r) handles |= HandleRight;
-    if (inX && std::abs(mouse.y - cropMin.y) < r) handles |= HandleTop;
-    if (inX && std::abs(mouse.y - cropMax.y) < r) handles |= HandleBottom;
-
-    // Prefer a single side when the crop is tiny on screen.
-    if ((handles & HandleLeft) && (handles & HandleRight)) {
-        handles &= ~(std::abs(mouse.x - cropMin.x) < std::abs(mouse.x - cropMax.x) ? HandleRight : HandleLeft);
+    if (cornerX != 0 && cornerY != 0) {
+        return cornerX | cornerY;
     }
-    if ((handles & HandleTop) && (handles & HandleBottom)) {
-        handles &= ~(std::abs(mouse.y - cropMin.y) < std::abs(mouse.y - cropMax.y) ? HandleBottom : HandleTop);
-    }
 
-    if (handles != 0) {
-        return handles;
+    const float e = EdgeGrabDistance;
+    const bool inX = mouse.x > cropMin.x - e && mouse.x < cropMax.x + e;
+    const bool inY = mouse.y > cropMin.y - e && mouse.y < cropMax.y + e;
+
+    const int edgeX = inY ? nearest(dl, dr, e, HandleLeft, HandleRight) : 0;
+    const int edgeY = inX ? nearest(dt, db, e, HandleTop, HandleBottom) : 0;
+
+    if (edgeX != 0 || edgeY != 0) {
+        return edgeX | edgeY;
     }
 
     if (mouse.x >= cropMin.x && mouse.x <= cropMax.x &&
@@ -529,7 +580,7 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
     contentBounds(contentMin, contentMax);
     ImVec2 contentSize = contentMax - contentMin;
 
-    if (_viewFitting) {
+    if (_viewFitting && _dragMode != DragMode::Rotate) {
         fitToCanvas(canvasSize, contentSize);
     }
     else if (canvasSize.x != _prevCanvasSize.x || canvasSize.y != _prevCanvasSize.y) {
@@ -588,9 +639,11 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
                 _dragMode = DragMode::Move;
             }
             else {
-                const ImVec2 center = toScreen((_crop.min + _crop.max) * 0.5f);
                 _dragMode = DragMode::Rotate;
-                _dragStartMouseAngle = std::atan2(io.MousePos.y - center.y, io.MousePos.x - center.x);
+                _rotatePivot = toScreen((_crop.min + _crop.max) * 0.5f);
+                _rotateOrigin = _viewOffset - contentMin * _viewZoom;
+                _rotateZoom = _viewZoom;
+                _dragStartMouseAngle = std::atan2(io.MousePos.y - _rotatePivot.y, io.MousePos.x - _rotatePivot.x);
             }
         }
     }
@@ -685,8 +738,7 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
     }
 
     case DragMode::Rotate: {
-        const ImVec2 center = toScreen((_crop.min + _crop.max) * 0.5f);
-        const float mouseAngle = std::atan2(io.MousePos.y - center.y, io.MousePos.x - center.x);
+        const float mouseAngle = std::atan2(io.MousePos.y - _rotatePivot.y, io.MousePos.x - _rotatePivot.x);
         float delta = (mouseAngle - _dragStartMouseAngle) * 180.0f / Pi;
 
         // Unwrap around +/-180 degrees.
@@ -713,7 +765,13 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
     contentBounds(contentMin, contentMax);
     contentSize = contentMax - contentMin;
 
-    if (hovered && io.MouseWheel != 0.0f) {
+    if (_dragMode == DragMode::Rotate) {
+        // Keep the image center and zoom where they were when the rotation
+        // started, whatever the rotated bounds are.
+        _viewZoom = _rotateZoom;
+        _viewOffset = _rotateOrigin + contentMin * _rotateZoom;
+    }
+    else if (hovered && io.MouseWheel != 0.0f) {
         const float minZoom = _viewMinImageSize / std::max(contentSize.x, contentSize.y);
 
         const float newZoom = std::clamp(
@@ -732,11 +790,15 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         _viewFitting = false;
     }
 
-    clampView(canvasSize, contentSize);
+    if (_dragMode != DragMode::Rotate) {
+        clampView(canvasSize, contentSize);
+    }
 
     // ------------------------------------------------------------------------
     // Cursor feedback
     // ------------------------------------------------------------------------
+
+    bool showRotateCursor = false;
 
     if (_cropMode && (hovered || active)) {
         int handles = -1;
@@ -759,6 +821,11 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
             if (h && v)  ImGui::SetMouseCursor(nwse ? ImGuiMouseCursor_ResizeNWSE : ImGuiMouseCursor_ResizeNESW);
             else if (h)  ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
             else         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+        }
+        else {
+            // No system cursor for rotation: hide it and draw our own.
+            ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+            showRotateCursor = true;
         }
     }
 
@@ -800,13 +867,43 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
     }
 
     drawList->PopClipRect();
+
+    if (showRotateCursor) {
+        ImDrawList* foreground = ImGui::GetForegroundDrawList();
+        const ImVec2 pivot = (_dragMode == DragMode::Rotate) ? _rotatePivot : (cropMin + cropMax) * 0.5f;
+
+        drawRotateCursor(foreground, io.MousePos, pivot);
+
+        if (_dragMode == DragMode::Rotate) {
+            char label[32];
+            snprintf(label, sizeof(label), "%.1f deg", _crop.angle);
+
+            const ImVec2 textPos = io.MousePos + ImVec2(18.0f, 14.0f);
+            const ImVec2 textSize = ImGui::CalcTextSize(label);
+
+            foreground->AddRectFilled(
+                textPos - ImVec2(4.0f, 2.0f),
+                textPos + textSize + ImVec2(4.0f, 2.0f),
+                IM_COL32(0, 0, 0, 180), 3.0f
+            );
+            foreground->AddText(textPos, IM_COL32(255, 255, 255, 255), label);
+        }
+    }
 }
 
 
 void ImageViewer::cropControls()
 {
-    if (ImGui::Button(_cropMode ? "Done" : "Crop & Rotate")) {
-        setCropMode(!_cropMode);
+    // Crop options are only shown while editing the crop.
+    if (!_cropMode) {
+        if (ImGui::Button("Crop & Rotate")) {
+            setCropMode(true);
+        }
+        return;
+    }
+
+    if (ImGui::Button("Done")) {
+        setCropMode(false);
     }
 
     ImGui::SameLine();
@@ -820,6 +917,16 @@ void ImageViewer::cropControls()
 
     if (ImGui::SliderFloat("Angle", &angle, -MaxAngle, MaxAngle, "%.2f deg")) {
         setAngle(angle);
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::SmallButton("0")) {
+        setAngle(0.0f);
+    }
+
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Reset angle");
     }
 
     bool ratioChanged = false;
@@ -863,8 +970,6 @@ void ImageViewer::cropControls()
         applyAspectRatio();
     }
 
-    if (_cropMode) {
-        ImGui::TextDisabled("Drag handles to resize, inside to move,");
-        ImGui::TextDisabled("outside to rotate. Middle button pans.");
-    }
+    ImGui::TextDisabled("Drag the border to resize, inside to move,");
+    ImGui::TextDisabled("outside to rotate. Middle button pans.");
 }

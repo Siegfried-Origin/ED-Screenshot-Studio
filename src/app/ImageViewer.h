@@ -111,11 +111,14 @@ private:
     // rectangle in normal mode, the whole rotated image in crop mode.
     void contentBounds(ImVec2& min, ImVec2& max) const;
 
+    // Fits the content in the canvas. In crop mode a margin is kept around the
+    // image so there is room outside of it to grab for rotation.
     void fitToCanvas(const ImVec2& canvasSize, const ImVec2& contentSize);
     void clampView(const ImVec2& canvasSize, const ImVec2& contentSize);
 
     // Hit-test of the crop rectangle on screen. Returns HandleBits for
-    // handles, 0 when inside, -1 when outside.
+    // handles (a band on both sides of the border, larger at the corners),
+    // 0 when inside, -1 when outside (rotation area).
     int hitTestCrop(const ImVec2& mouse, const ImVec2& cropMin, const ImVec2& cropMax) const;
 
     void drawCropOverlay(
@@ -169,7 +172,16 @@ private:
     ImVec2 _dragStartMin = ImVec2(0.0f, 0.0f);
     ImVec2 _dragStartMax = ImVec2(0.0f, 0.0f);
 
+    // Rotation drag: fixed screen pivot, and view frozen for the whole drag
+    // (zoom and screen position of the image center) so the image does not
+    // jump around while the rotated bounds change.
+    ImVec2 _rotatePivot = ImVec2(0.0f, 0.0f);
+    ImVec2 _rotateOrigin = ImVec2(0.0f, 0.0f);
+    float  _rotateZoom = 1.0f;
+
     static constexpr float MaxAngle = 45.0f;
-    static constexpr float HandleRadius = 10.0f;
+    static constexpr float EdgeGrabDistance = 8.0f;
+    static constexpr float CornerGrabDistance = 16.0f;
+    static constexpr float CropModePadding = 48.0f;
     static constexpr float MinCropSize = 16.0f;
 };
