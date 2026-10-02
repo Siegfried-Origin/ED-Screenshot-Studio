@@ -202,7 +202,7 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
     }
 
     {
-        std::unique_lock<std::mutex> lockQueue(_queueMutexes[Queue::Transfer]);
+        std::unique_lock<std::mutex> lockQueue(_queueMutexes[Queue::Transfer], std::try_to_lock);
 
         if (lockQueue.owns_lock()) {
             const VkResult loaded = vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, 0);
@@ -670,22 +670,28 @@ void SDLCALL GUI::onFileSave(
 
 void GUI::openDocument(const std::filesystem::path& filepath)
 {
+    std::unique_lock lockDocument(_documentMutex);
+
     if (_pDocument) {
-        std::scoped_lock lock(_documentMutex);
         _documentLoaded = false;
 
-        {
-            std::scoped_lock lockGfx(_queueMutexes[Queue::Graphics]);
-            std::scoped_lock lockTransfer(_queueMutexes[Queue::Transfer]);
+        // Poll the fences without holding the queue mutexes while waiting:
+        // the render loop needs the graphics queue mutex to submit the frame
+        // that signals the graphics fence. Blocking here with the mutex held
+        // would deadlock.
+        for (const Queue queue : { Queue::Transfer, Queue::Graphics }) {
+            for (;;) {
+                {
+                    std::scoped_lock lockQueue(_queueMutexes[queue]);
+                    const VkResult status = vkWaitForFences(device().device(), 1, &_fences[queue], VK_TRUE, 0);
 
-            const VkFence waitFences[] = { _fences[Queue::Transfer], _fences[Queue::Graphics] };
+                    if (status == VK_SUCCESS) {
+                        break;
+                    }
+                }
 
-            VK_THROW_IF_FAILED(vkWaitForFences(
-                device().device(),
-                C_ARRAY_SIZE(waitFences), waitFences,
-                VK_TRUE,
-                UINT64_MAX)
-            );
+                std::this_thread::yield();
+            }
         }
 
         delete _pDocument;
@@ -703,6 +709,9 @@ void GUI::openDocument(const std::filesystem::path& filepath)
         _hasSavedFilePath = false;
         _savedFilePath = "";
     }
+
+    lockDocument.unlock();
+
     try {
         std::thread([this, filepath]() {
             std::scoped_lock lock(_documentMutex);
@@ -723,6 +732,7 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                 }
             }
 
+            try {
             {
                 std::scoped_lock lock(_queueMutexes[Queue::Transfer]);
 
@@ -782,11 +792,32 @@ void GUI::openDocument(const std::filesystem::path& filepath)
 
             _viewInitialized = false;
             _documentLoaded = true;
+            }
+            catch (const std::exception& e) {
+                // Release any partially created resources so the next load
+                // starts from a clean state.
+                if (_imageDescriptorSet != VK_NULL_HANDLE) {
+                    ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
+                    _imageDescriptorSet = VK_NULL_HANDLE;
+                }
+
+                delete _processedImageLDR;
+                _processedImageLDR = nullptr;
+
+                delete _processedImageHDR;
+                _processedImageHDR = nullptr;
+
+                delete _pDocument;
+                _pDocument = nullptr;
+
+                _errorMessage = "Failed to load image: " + std::string(e.what());
+                _hasErrorMessage = true;
+            }
         }).detach();
     }
     catch (const std::exception& e) {
         _hasErrorMessage = true;
-        _errorMessage = "Failed to load image: " + std::string(e.what());
+        _errorMessage = "Failed to start loading image: " + std::string(e.what());
     }
 }
 
