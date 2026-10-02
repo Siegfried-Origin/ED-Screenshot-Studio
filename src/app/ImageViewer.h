@@ -23,12 +23,23 @@ public:
         float imageWidth  = 0.0f;
         float imageHeight = 0.0f;
 
-        // Rotation in degrees (clockwise on screen).
+        // Fine rotation in degrees (clockwise on screen).
         float angle = 0.0f;
+
+        // Additional clockwise 90 degree rotations, in [0, 3].
+        int quarterTurns = 0;
 
         // Crop rectangle in rotated space.
         ImVec2 min = ImVec2(0.0f, 0.0f);
         ImVec2 max = ImVec2(0.0f, 0.0f);
+
+        // Cosine and sine of the total rotation (quarter turns + angle),
+        // exact for the quarter turns.
+        void rotation(float& c, float& s) const;
+
+        // Image size once rotated by the quarter turns only.
+        float orientedWidth() const  { return (quarterTurns & 1) ? imageHeight : imageWidth; }
+        float orientedHeight() const { return (quarterTurns & 1) ? imageWidth : imageHeight; }
 
         // Rotated space -> image space.
         ImVec2 toImage(const ImVec2& d) const;
@@ -62,6 +73,23 @@ public:
     CropGeometry cropGeometry() const { return _crop; }
 
     bool cropMode() const { return _cropMode; }
+    void setCropMode(bool enabled);
+
+    // Resets crop, rotation and orientation.
+    void resetCrop();
+
+    // Rotates the image by 90 degrees, the crop rectangle follows.
+    void rotate90(bool clockwise);
+
+    // View commands. Zoom changes are applied about the canvas center on the
+    // next draw.
+    void fitView() { _viewFitting = true; }
+    void actualPixels() { _actualPixelsPending = true; }
+    void zoomIn() { ++_zoomStepsPending; }
+    void zoomOut() { --_zoomStepsPending; }
+
+    // Current zoom (screen pixels per image pixel).
+    float viewZoom() const { return _viewZoom; }
 
 private:
     enum class DragMode
@@ -82,7 +110,6 @@ private:
     };
 
     void resetCrop(float imageWidth, float imageHeight);
-    void setCropMode(bool enabled);
     void setAngle(float angle);
 
     // Current crop aspect ratio (width / height), <= 0 when unconstrained.
@@ -115,6 +142,10 @@ private:
     // image so there is room outside of it to grab for rotation.
     void fitToCanvas(const ImVec2& canvasSize, const ImVec2& contentSize);
     void clampView(const ImVec2& canvasSize, const ImVec2& contentSize);
+
+    // Sets the zoom, keeping the content point under the given canvas
+    // position (relative to the canvas' top-left corner) in place.
+    void zoomAbout(const ImVec2& canvasPoint, float zoom, const ImVec2& contentSize);
 
     // Hit-test of the crop rectangle on screen. Returns HandleBits for
     // handles (a band on both sides of the border, larger at the corners),
@@ -159,6 +190,10 @@ private:
 
     ImVec2 _prevCanvasSize = ImVec2(0.0f, 0.0f);
 
+    // Pending view commands (see zoomIn() and actualPixels()).
+    int  _zoomStepsPending = 0;
+    bool _actualPixelsPending = false;
+
     // Zoom constraints (screen-pixels per image-pixel).
     float _viewMaxZoom = 4.0f;
     float _viewMinImageSize = 300.0f;
@@ -183,5 +218,9 @@ private:
     static constexpr float EdgeGrabDistance = 8.0f;
     static constexpr float CornerGrabDistance = 16.0f;
     static constexpr float CropModePadding = 48.0f;
+
+    // Zoom in / out steps: zoom levels are powers of 2^(1 / ZoomStepsPerOctave)
+    // so 100% is always one of them.
+    static constexpr int ZoomStepsPerOctave = 4;
     static constexpr float MinCropSize = 16.0f;
 };

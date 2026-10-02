@@ -75,14 +75,14 @@ void GUIBase::run()
                         if (event.key.key == SDLK_O) {
                             requestOpenFile();
                         }
+                        // Ctrl + Shift + S Save As file
+                        else if (event.key.key == SDLK_S &&
+                                (event.key.mod & SDL_KMOD_SHIFT)) {
+                            requestSaveAsFile();
+                        }
                         // Ctrl + S Save file
                         else if (event.key.key == SDLK_S) {
                             requestSaveFile();
-                        }
-                        // Ctrl + Shift + S Save As file
-                        else if (event.key.key == SDLK_S && 
-                                (event.key.mod & SDL_KMOD_SHIFT)) {
-                            requestSaveAsFile();
                         }
                     }
                     break;

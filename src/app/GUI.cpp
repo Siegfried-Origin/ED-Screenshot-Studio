@@ -85,6 +85,56 @@ std::vector<T> applyCrop(
     return dst;
 }
 
+// Flat, square toolbar button with a tooltip (also shown when disabled).
+// Stays on the same line for the next toolbar item.
+bool toolbarButton(
+    const char* icon,
+    const char* tooltip,
+    const char* shortcut,
+    float size,
+    bool enabled = true,
+    bool selected = false)
+{
+    ImGui::BeginDisabled(!enabled);
+
+    if (selected) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    }
+
+    const bool pressed = ImGui::Button(icon, ImVec2(size, size));
+
+    if (selected) {
+        ImGui::PopStyleColor();
+    }
+
+    ImGui::EndDisabled();
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+        // Tooltips use the regular font size, not the toolbar's.
+        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase);
+
+        if (shortcut) {
+            ImGui::SetTooltip("%s (%s)", tooltip, shortcut);
+        }
+        else {
+            ImGui::SetTooltip("%s", tooltip);
+        }
+
+        ImGui::PopFont();
+    }
+
+    ImGui::SameLine();
+
+    return pressed;
+}
+
+
+void toolbarSeparator()
+{
+    ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
+    ImGui::SameLine();
+}
+
 } // namespace
 
 
@@ -186,6 +236,8 @@ void GUI::render(
 
     beginMainWindow();
     menuBar();
+    toolbar();
+    shortcuts();
 
     // Host a dockspace inside the main window so the image viewer and any
     // future panels can be docked around each other.
@@ -402,16 +454,145 @@ void GUI::endMainWindow()
 
 void GUI::menuBar()
 {
+    const bool hasImage = _documentLoaded;
+
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("Open...",      "Ctrl+O"))                                  { requestOpenFile(); }
-            if (ImGui::MenuItem("Save",         "Ctrl+S",       nullptr, _documentLoaded))  { requestSaveFile(); }
-            if (ImGui::MenuItem("Save As...",   "Ctrl+Shift+S", nullptr, _documentLoaded))  { requestSaveAsFile(); }
+            if (ImGui::MenuItem(ICON_MD_FOLDER_OPEN " Open...",   "Ctrl+O"))                              { requestOpenFile(); }
+            if (ImGui::MenuItem(ICON_MD_SAVE        " Save",      "Ctrl+S",       nullptr, hasImage))     { requestSaveFile(); }
+            if (ImGui::MenuItem(ICON_MD_SAVE_AS     " Save As...", "Ctrl+Shift+S", nullptr, hasImage))    { requestSaveAsFile(); }
             ImGui::Separator();
-            if (ImGui::MenuItem("Exit", "Alt+F4")) { quit(); }
+            if (ImGui::MenuItem(ICON_MD_EXIT_TO_APP " Exit",      "Alt+F4"))                              { quit(); }
             ImGui::EndMenu();
         }
+
+        if (ImGui::BeginMenu("Image")) {
+            if (ImGui::MenuItem(ICON_MD_ROTATE_LEFT  " Rotate 90\xc2\xb0 Left",  "Ctrl+[", nullptr, hasImage))   { _imageViewer.rotate90(false); }
+            if (ImGui::MenuItem(ICON_MD_ROTATE_RIGHT " Rotate 90\xc2\xb0 Right", "Ctrl+]", nullptr, hasImage))   { _imageViewer.rotate90(true); }
+            ImGui::Separator();
+            if (ImGui::MenuItem(ICON_MD_CROP_ROTATE  " Crop & Rotate", "R", _imageViewer.cropMode(), hasImage)) {
+                _imageViewer.setCropMode(!_imageViewer.cropMode());
+            }
+            if (ImGui::MenuItem(ICON_MD_RESTART_ALT  " Reset Crop",    nullptr, false, hasImage))              { _imageViewer.resetCrop(); }
+            ImGui::EndMenu();
+        }
+
+        if (ImGui::BeginMenu("View")) {
+            if (ImGui::MenuItem(ICON_MD_ZOOM_IN    " Zoom In",       "Ctrl++", nullptr, hasImage))                 { _imageViewer.zoomIn(); }
+            if (ImGui::MenuItem(ICON_MD_ZOOM_OUT   " Zoom Out",      "Ctrl+-", nullptr, hasImage))                 { _imageViewer.zoomOut(); }
+            ImGui::Separator();
+            if (ImGui::MenuItem(ICON_MD_FIT_SCREEN " Fit on Screen", "Ctrl+0", nullptr, hasImage))                 { _imageViewer.fitView(); }
+            if (ImGui::MenuItem(ICON_MD_PHOTO_SIZE_SELECT_ACTUAL " Actual Pixels (100%)", "Ctrl+1", nullptr, hasImage)) { _imageViewer.actualPixels(); }
+            ImGui::EndMenu();
+        }
+
         ImGui::EndMenuBar();
+    }
+}
+
+
+void GUI::toolbar()
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const bool hasImage = _documentLoaded;
+
+    // Larger font for the icons.
+    ImGui::PushFont(nullptr, style.FontSizeBase * 1.5f);
+
+    const float buttonSize = ImGui::GetFontSize() + 2.0f * style.FramePadding.y;
+    const ImVec2 padding(style.ItemSpacing.x * 0.5f, style.FramePadding.y);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(style.ItemInnerSpacing.x * 0.5f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+
+    ImGui::BeginChild(
+        "Toolbar",
+        ImVec2(0.0f, buttonSize + 2.0f * padding.y),
+        ImGuiChildFlags_AlwaysUseWindowPadding,
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+    );
+
+    if (toolbarButton(ICON_MD_FOLDER_OPEN, "Open...",    "Ctrl+O",       buttonSize))           { requestOpenFile(); }
+    if (toolbarButton(ICON_MD_SAVE,        "Save",       "Ctrl+S",       buttonSize, hasImage)) { requestSaveFile(); }
+    if (toolbarButton(ICON_MD_SAVE_AS,     "Save As...", "Ctrl+Shift+S", buttonSize, hasImage)) { requestSaveAsFile(); }
+
+    toolbarSeparator();
+
+    if (toolbarButton(ICON_MD_ROTATE_LEFT,  "Rotate 90\xc2\xb0 Left",  "Ctrl+[", buttonSize, hasImage))  { _imageViewer.rotate90(false); }
+    if (toolbarButton(ICON_MD_ROTATE_RIGHT, "Rotate 90\xc2\xb0 Right", "Ctrl+]", buttonSize, hasImage))  { _imageViewer.rotate90(true); }
+    if (toolbarButton(ICON_MD_CROP_ROTATE,  "Crop & Rotate",        "R",      buttonSize, hasImage, _imageViewer.cropMode())) {
+        _imageViewer.setCropMode(!_imageViewer.cropMode());
+    }
+
+    toolbarSeparator();
+
+    if (toolbarButton(ICON_MD_ZOOM_OUT,    "Zoom Out",      "Ctrl+-", buttonSize, hasImage))  { _imageViewer.zoomOut(); }
+    if (toolbarButton(ICON_MD_ZOOM_IN,     "Zoom In",       "Ctrl++", buttonSize, hasImage))  { _imageViewer.zoomIn(); }
+    if (toolbarButton(ICON_MD_FIT_SCREEN,  "Fit on Screen", "Ctrl+0", buttonSize, hasImage))  { _imageViewer.fitView(); }
+    if (toolbarButton(ICON_MD_PHOTO_SIZE_SELECT_ACTUAL, "Actual Pixels (100%)", "Ctrl+1", buttonSize, hasImage)) {
+        _imageViewer.actualPixels();
+    }
+
+    ImGui::PopFont();
+
+    // Current zoom level, vertically centered with the buttons.
+    if (hasImage) {
+        ImGui::SetCursorPosY(padding.y + 0.5f * (buttonSize - ImGui::GetTextLineHeight()));
+        ImGui::TextDisabled("%.0f%%", _imageViewer.viewZoom() * 100.0f);
+    }
+
+    ImGui::EndChild();
+
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+}
+
+
+void GUI::shortcuts()
+{
+    if (!_documentLoaded) {
+        return;
+    }
+
+    const ImGuiInputFlags global = ImGuiInputFlags_RouteGlobal;
+    const ImGuiInputFlags repeat = ImGuiInputFlags_RouteGlobal | ImGuiInputFlags_Repeat;
+
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_LeftBracket,  global)) { _imageViewer.rotate90(false); }
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_RightBracket, global)) { _imageViewer.rotate90(true); }
+
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Equal,                  repeat) ||
+        ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Equal, repeat) ||
+        ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_KeypadAdd,              repeat)) {
+        _imageViewer.zoomIn();
+    }
+
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Minus,          repeat) ||
+        ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_KeypadSubtract, repeat)) {
+        _imageViewer.zoomOut();
+    }
+
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_0,       global) ||
+        ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Keypad0, global)) {
+        _imageViewer.fitView();
+    }
+
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_1,       global) ||
+        ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Keypad1, global)) {
+        _imageViewer.actualPixels();
+    }
+
+    // Single key shortcuts must not fire while typing in a text field.
+    if (!ImGui::GetIO().WantTextInput) {
+        if (ImGui::Shortcut(ImGuiKey_R, global)) {
+            _imageViewer.setCropMode(!_imageViewer.cropMode());
+        }
+
+        // Enter commits the crop, like in Lightroom.
+        if (_imageViewer.cropMode() &&
+            (ImGui::Shortcut(ImGuiKey_Enter, global) || ImGui::Shortcut(ImGuiKey_KeypadEnter, global))) {
+            _imageViewer.setCropMode(false);
+        }
     }
 }
 

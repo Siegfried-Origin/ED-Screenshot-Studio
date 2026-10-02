@@ -31,6 +31,14 @@ private:
 
     void menuBar();
 
+    // Renders the toolbar (file, rotation and view commands) below the menu
+    // bar.
+    void toolbar();
+
+    // Handles the keyboard shortcuts of the image and view commands. File
+    // shortcuts are handled by GUIBase.
+    void shortcuts();
+
     // Renders the image adjustment controls (exposure, gamma, ...) inside a
     // dockable window docked to the left of the viewer by default.
     void controlsPanel();
