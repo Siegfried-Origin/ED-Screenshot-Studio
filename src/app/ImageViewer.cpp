@@ -648,6 +648,10 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
     if (_resetPending.exchange(false) ||
         _crop.imageWidth != imageWidth ||
         _crop.imageHeight != imageHeight) {
+        // A new image starts unedited: back to the original aspect ratio.
+        _ratioPreset = 0;
+        _ratioPortrait = false;
+
         resetCrop(imageWidth, imageHeight);
         _cropMode = false;
         _dragMode = DragMode::None;
