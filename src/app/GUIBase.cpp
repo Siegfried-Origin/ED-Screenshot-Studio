@@ -245,14 +245,18 @@ void GUIBase::minimizeWindow()
 
 void GUIBase::maximizeRestoreWindow()
 {
-    if (_isMaximized) {
+    // Query the actual state: the OS may have changed it behind our back
+    // (double-click on the caption, snapping, dragging a maximized window...)
+    const bool isMaximized = (SDL_GetWindowFlags(_window) & SDL_WINDOW_MAXIMIZED) != 0;
+
+    if (isMaximized) {
         SDL_RestoreWindow(_window);
     }
     else {
         SDL_MaximizeWindow(_window);
     }
 
-    _isMaximized = !_isMaximized;
+    _isMaximized = !isMaximized;
 }
 
 
@@ -921,6 +925,16 @@ SDL_HitTestResult SDLCALL GUIBase::sdlHitTest(SDL_Window* win, const SDL_Point* 
 
     int x = area->x;
     int y = area->y;
+
+    // Title bar buttons must always receive clicks, never resize/drag
+    if (y < obj->_titlebarHeight && x >= (width - obj->_totalButtonWidth)) {
+        return SDL_HITTEST_NORMAL;
+    }
+
+    // No resize borders when maximized
+    if (SDL_GetWindowFlags(obj->_window) & SDL_WINDOW_MAXIMIZED) {
+        return (y < obj->_titlebarHeight) ? SDL_HITTEST_DRAGGABLE : SDL_HITTEST_NORMAL;
+    }
 
     enum RegionMask {
         client = 0b0000,
