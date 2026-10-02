@@ -56,13 +56,8 @@ void GUIBase::run()
                     break;
                 case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
                     {
-                        const float currentScale = SDL_GetWindowDisplayScale(_window);
-
-                        ImGuiStyle& style = ImGui::GetStyle();
-                        style.FontScaleDpi = currentScale;
-                        style.ScaleAllSizes(currentScale / _displayScale);
-
-                        _displayScale = currentScale;
+                        _displayScale = SDL_GetWindowDisplayScale(_window);
+                        applyDisplayScale();
                     }
                     break;
                 case SDL_EVENT_WINDOW_RESIZED:
@@ -611,8 +606,6 @@ void GUIBase::createImGui()
     ImGui_ImplSDL3_InitForVulkan(_window);
 
     ImGuiStyle& style = ImGui::GetStyle();
-    style.ScaleAllSizes(_displayScale);
-    style.FontScaleDpi = _displayScale;
     style.FontSizeBase = 16.f;
 
     style.WindowRounding = 0.0f;
@@ -694,6 +687,19 @@ void GUIBase::createImGui()
         style->Colors[ImGuiCol_NavHighlight] = accentHovered;
         style->Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.05f, 0.05f, 0.05f, 0.60f);
     }
+
+    _baseStyle = ImGui::GetStyle();
+    applyDisplayScale();
+}
+
+
+void GUIBase::applyDisplayScale()
+{
+    ImGuiStyle& style = ImGui::GetStyle();
+
+    style = _baseStyle;
+    style.ScaleAllSizes(_displayScale);
+    style.FontScaleDpi = _displayScale;
 }
 
 
@@ -925,20 +931,20 @@ SDL_HitTestResult SDLCALL GUIBase::sdlHitTest(SDL_Window* win, const SDL_Point* 
     int width, height;
     SDL_GetWindowSize(obj->_window, &width, &height);
 
-    const int borderX = 8; // Horizontal resize border thickness in pixels
-    const int borderY = 8; // Vertical resize border thickness in pixels
+    const int borderX = (int)(8.f * obj->_displayScale); // Horizontal resize border thickness in pixels
+    const int borderY = (int)(8.f * obj->_displayScale); // Vertical resize border thickness in pixels
 
     int x = area->x;
     int y = area->y;
 
     // Title bar buttons must always receive clicks, never resize/drag
-    if (y < obj->_titlebarHeight && x >= (width - obj->_totalButtonWidth)) {
+    if (y < obj->titlebarHeight() && x >= (width - obj->totalButtonWidth())) {
         return SDL_HITTEST_NORMAL;
     }
 
     // No resize borders when maximized
     if (SDL_GetWindowFlags(obj->_window) & SDL_WINDOW_MAXIMIZED) {
-        return (y < obj->_titlebarHeight) ? SDL_HITTEST_DRAGGABLE : SDL_HITTEST_NORMAL;
+        return (y < obj->titlebarHeight()) ? SDL_HITTEST_DRAGGABLE : SDL_HITTEST_NORMAL;
     }
 
     enum RegionMask {
@@ -966,7 +972,7 @@ SDL_HitTestResult SDLCALL GUIBase::sdlHitTest(SDL_Window* win, const SDL_Point* 
         case bottom | right:    return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
         case client: {
             // Title bar area � allow dragging the window
-            if (y < obj->_titlebarHeight && x < (width - obj->_totalButtonWidth)) {
+            if (y < obj->titlebarHeight() && x < (width - obj->totalButtonWidth())) {
                 return SDL_HITTEST_DRAGGABLE;
             }
             else {

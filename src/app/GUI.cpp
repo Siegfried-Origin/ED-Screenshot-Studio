@@ -368,7 +368,7 @@ void GUI::beginMainWindow()
         // square OS window edges, while other windows keep their rounding.
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 
-        ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, _titlebarHeight));
+        ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, titlebarHeight()));
         ImGui::SetNextWindowPos(ImVec2(0, 0));
         ImGui::Begin("Title", nullptr,
             ImGuiWindowFlags_NoMove |
@@ -379,13 +379,14 @@ void GUI::beginMainWindow()
         ImGui::SetScrollX(0.0f);
 
         const ImGuiStyle& style = ImGui::GetStyle();
-        const float titleMarginLeft = 8.f;
-        const float buttonWidth = _buttonWidth;
-        const ImVec2 buttonSize(buttonWidth, _titlebarHeight);
+        const float barHeight = titlebarHeight();
+        const float titleMarginLeft = 8.f * style.FontScaleDpi;
+        const float barButtonWidth = buttonWidth();
+        const ImVec2 buttonSize(barButtonWidth, barHeight);
 
         // Center title vertically
         ImGui::PushFont(NULL, style.FontSizeBase * 1.2f);
-        ImGui::SetCursorPos(ImVec2(titleMarginLeft, .5f * (_titlebarHeight - ImGui::GetFontSize())));
+        ImGui::SetCursorPos(ImVec2(titleMarginLeft, .5f * (barHeight - ImGui::GetFontSize())));
         ImGui::Text("%s", APP_NAME_STR);
         ImGui::PopFont();
 
@@ -394,10 +395,10 @@ void GUI::beginMainWindow()
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 255, 255, 20));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 255, 255, 50));
         {
-            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - 3 * buttonWidth, 0.));
+            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - 3 * barButtonWidth, 0.));
             if (ImGui::Button(ICON_MD_MINIMIZE, buttonSize)) { minimizeWindow(); }
 
-            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - 2 * buttonWidth, 0.));
+            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - 2 * barButtonWidth, 0.));
             if (ImGui::Button(ICON_MD_CHECK_BOX_OUTLINE_BLANK, buttonSize)) { maximizeRestoreWindow(); }
         }
         ImGui::PopStyleColor(3);
@@ -407,7 +408,7 @@ void GUI::beginMainWindow()
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 50, 50, 200));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 0, 0, 255));
         {
-            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - buttonWidth, 0.));
+            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - barButtonWidth, 0.));
             if (ImGui::Button(ICON_MD_CLOSE, buttonSize)) { quit(); }
         }
         ImGui::PopStyleColor(3);
@@ -416,16 +417,16 @@ void GUI::beginMainWindow()
         ImU32 col = ImGui::GetColorU32(ImGuiCol_Separator);
 
         ImGui::GetWindowDrawList()->AddLine(
-            ImVec2(0, _titlebarHeight),
-            ImVec2(pViewport->Size.x, _titlebarHeight),
+            ImVec2(0, barHeight),
+            ImVec2(pViewport->Size.x, barHeight),
             col, 1.0f
         );
 
         ImGui::End();
         ImGui::PopStyleVar(4);
 
-        ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, pViewport->Size.y - _titlebarHeight));
-        ImGui::SetNextWindowPos(ImVec2(0, _titlebarHeight));
+        ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, pViewport->Size.y - barHeight));
+        ImGui::SetNextWindowPos(ImVec2(0, barHeight));
     }
     else {
         ImGui::SetNextWindowSize(pViewport->Size);

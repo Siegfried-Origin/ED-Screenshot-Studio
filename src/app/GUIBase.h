@@ -80,6 +80,11 @@ private:
 
     void createImGui();
     void resizeImGui();
+
+    // Applies the current display scale to the ImGui style, from the
+    // unscaled _baseStyle (never rescales an already scaled style, which
+    // would accumulate rounding errors).
+    void applyDisplayScale();
     void cmdRenderImGui(VkCommandBuffer commandBuffer, uint32_t imageIndex);
     void destroyImGui();
 
@@ -102,6 +107,9 @@ private:
     // createSDL
     SDL_Window* _window = nullptr;
     float _displayScale = 1.f;
+
+    // ImGui style at scale 1, see applyDisplayScale().
+    ImGuiStyle _baseStyle;
 
     // createVulkan
 
@@ -142,7 +150,8 @@ private:
     bool _requestSaveAsFile = false;
 
 protected:
-    const float _titlebarHeight = 32.f;
-    const float _buttonWidth = 55.f;
-    const float _totalButtonWidth = 3 * 55.f;
+    // Title bar metrics, in pixels, for the current display scale.
+    float titlebarHeight() const   { return 32.f * _displayScale; }
+    float buttonWidth() const      { return 55.f * _displayScale; }
+    float totalButtonWidth() const { return 3.f * buttonWidth(); }
 };
