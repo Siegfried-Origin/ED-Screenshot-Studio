@@ -19,6 +19,73 @@
 #include <cmath>
 #include <sstream>
 #include <thread>
+#include <type_traits>
+
+
+namespace {
+
+// Resamples (bilinear) an interleaved image through the crop / rotate
+// geometry. width and height are updated to the output size.
+template<typename T>
+std::vector<T> applyCrop(
+    const std::vector<T>& src,
+    unsigned int& width,
+    unsigned int& height,
+    unsigned int channels,
+    const ImageViewer::CropGeometry& crop)
+{
+    if (crop.isIdentity() ||
+        crop.imageWidth != (float)width ||
+        crop.imageHeight != (float)height) {
+        return src;
+    }
+
+    const unsigned int outWidth  = crop.outputWidth();
+    const unsigned int outHeight = crop.outputHeight();
+
+    std::vector<T> dst((size_t)outWidth * outHeight * channels);
+
+    auto fetch = [&](int x, int y, unsigned int c) {
+        x = std::clamp(x, 0, (int)width - 1);
+        y = std::clamp(y, 0, (int)height - 1);
+        return (float)src[((size_t)y * width + x) * channels + c];
+    };
+
+    for (unsigned int y = 0; y < outHeight; ++y) {
+        for (unsigned int x = 0; x < outWidth; ++x) {
+            const ImVec2 p = crop.outputToImage(x, y);
+
+            const float fx = p.x - 0.5f;
+            const float fy = p.y - 0.5f;
+            const int x0 = (int)std::floor(fx);
+            const int y0 = (int)std::floor(fy);
+            const float tx = fx - (float)x0;
+            const float ty = fy - (float)y0;
+
+            for (unsigned int c = 0; c < channels; ++c) {
+                const float top    = fetch(x0, y0,     c) * (1.0f - tx) + fetch(x0 + 1, y0,     c) * tx;
+                const float bottom = fetch(x0, y0 + 1, c) * (1.0f - tx) + fetch(x0 + 1, y0 + 1, c) * tx;
+                const float v = top * (1.0f - ty) + bottom * ty;
+
+                T& out = dst[((size_t)y * outWidth + x) * channels + c];
+
+                if constexpr (std::is_integral_v<T>) {
+                    out = (T)std::clamp(std::round(v), 0.0f, 255.0f);
+                }
+                else {
+                    out = (T)v;
+                }
+            }
+        }
+    }
+
+    width  = outWidth;
+    height = outHeight;
+
+    return dst;
+}
+
+} // namespace
 
 
 
@@ -352,6 +419,11 @@ void GUI::menuBar()
 void GUI::controlsPanel()
 {
     if (ImGui::Begin("Controls")) {
+        ImGui::SeparatorText("Crop");
+
+        _imageViewer.cropControls();
+
+        ImGui::SeparatorText("Exposure");
         //ImGui::SeparatorText("Tonemap");
 
         if (ImGui::SliderFloat("Exposure",      &_exposure,     -8.0f, 8.0f))   { _imageProcessingRenderer->setExposure(_exposure); }
@@ -390,174 +462,14 @@ void GUI::imageViewer()
     ImGui::PopStyleVar();
 
     if (open) {
-        const ImVec2 canvasPos  = ImGui::GetCursorScreenPos();
-        const ImVec2 canvasSize = ImGui::GetContentRegionAvail();
-
-        const float imageWidth  = (float)_pDocument->imageRGB().width();
-        const float imageHeight = (float)_pDocument->imageRGB().height();
-
-        const bool canvasValid = canvasSize.x > 0.0f && canvasSize.y > 0.0f;
-
-        auto fitToCanvas = [&]() {
-            const float fitZoom = std::min(
-                canvasSize.x / imageWidth,
-                canvasSize.y / imageHeight
-            );
-
-            _viewZoom = fitZoom;
-            _viewOffset = ImVec2(
-                0.5f * (canvasSize.x - imageWidth * fitZoom),
-                0.5f * (canvasSize.y - imageHeight * fitZoom)
-            );
-        };
-
-        if (canvasValid) {
-            if (!_viewInitialized) {
-                // First display: fit the image to the available area while
-                // keeping aspect ratio and center it.
-                fitToCanvas();
-                _viewInitialized = true;
-            }
-            else if (canvasSize.x != _prevCanvasSize.x ||
-                     canvasSize.y != _prevCanvasSize.y) {
-                // The window (canvas) was resized.
-                if (_viewFitting) {
-                    // Keep fitting the viewport upon resize.
-                    fitToCanvas();
-                }
-                else {
-                    // Preserve the same viewport: keep the image-space point
-                    // that was at the canvas center anchored to the new
-                    // canvas center.
-                    _viewOffset.x += 0.5f * (canvasSize.x - _prevCanvasSize.x);
-                    _viewOffset.y += 0.5f * (canvasSize.y - _prevCanvasSize.y);
-                }
-            }
-
-            _prevCanvasSize = canvasSize;
-        }
-
-        // Invisible button captures interaction over the whole canvas and
-        // clips drawing to its bounds.
-        ImGui::InvisibleButton(
-            "ViewerCanvas",
-            canvasSize,
-            ImGuiButtonFlags_MouseButtonLeft
-        );
-
-        const bool hovered = ImGui::IsItemHovered();
-        const ImGuiIO& io = ImGui::GetIO();
-
-        // Pan: translate the offset by the raw mouse delta so the pixel under
-        // the cursor stays exactly under the cursor while dragging.
-        if (ImGui::IsItemActive() &&
-            ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
-            _viewOffset.x += io.MouseDelta.x;
-            _viewOffset.y += io.MouseDelta.y;
-            _viewFitting = false;
-        }
-
-        // Zoom: scale about the cursor so the pointed pixel remains fixed.
-        if (hovered && io.MouseWheel != 0.0f) {
-            // Lower bound so the image's largest dimension never shrinks
-            // below _viewMinImageSize on screen.
-            const float minZoom =
-                _viewMinImageSize / std::max(imageWidth, imageHeight);
-
-            const float requestedZoom = _viewZoom * powf(1.1f, io.MouseWheel);
-            const float newZoom = std::clamp(
-                requestedZoom,
-                std::min(minZoom, _viewMaxZoom),
-                _viewMaxZoom
-            );
-
-            // Effective factor after clamping, so the pointed pixel stays
-            // fixed even when the zoom hits a bound.
-            const float zoomFactor = newZoom / _viewZoom;
-
-            // Cursor position within the canvas.
-            const ImVec2 cursor(
-                io.MousePos.x - canvasPos.x,
-                io.MousePos.y - canvasPos.y
-            );
-
-            // Keep the image-space point under the cursor invariant:
-            // offset' = cursor - (cursor - offset) * (newZoom / oldZoom)
-            _viewOffset.x = cursor.x - (cursor.x - _viewOffset.x) * zoomFactor;
-            _viewOffset.y = cursor.y - (cursor.y - _viewOffset.y) * zoomFactor;
-
-            _viewZoom = newZoom;
-            _viewFitting = false;
-        }
-
-        // Keep the image within the canvas and the zoom within bounds. This
-        // also corrects the view after a window resize.
-        clampView(canvasSize, imageWidth, imageHeight);
-
-        // Draw the image at the current pan/zoom, clipped to the canvas.
-        const ImVec2 imageMin(
-            canvasPos.x + _viewOffset.x,
-            canvasPos.y + _viewOffset.y
-        );
-        const ImVec2 imageMax(
-            imageMin.x + imageWidth * _viewZoom,
-            imageMin.y + imageHeight * _viewZoom
-        );
-
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        drawList->PushClipRect(
-            canvasPos,
-            ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y),
-            true
-        );
-        drawList->AddImage(
+        _imageViewer.draw(
             (ImTextureID)_imageDescriptorSet,
-            imageMin,
-            imageMax
+            (float)_pDocument->imageRGB().width(),
+            (float)_pDocument->imageRGB().height()
         );
-        drawList->PopClipRect();
     }
 
     ImGui::End();
-}
-
-
-void GUI::clampView(
-    const ImVec2& canvasSize,
-    float imageWidth,
-    float imageHeight)
-{
-    if (canvasSize.x <= 0.0f || canvasSize.y <= 0.0f) {
-        return;
-    }
-
-    // Clamp the zoom so a single image pixel is at most _viewMaxZoom screen
-    // pixels, and the largest image dimension is at least _viewMinImageSize
-    // screen pixels.
-    const float minZoom =
-        _viewMinImageSize / std::max(imageWidth, imageHeight);
-
-    _viewZoom = std::clamp(
-        _viewZoom,
-        std::min(minZoom, _viewMaxZoom),
-        _viewMaxZoom
-    );
-
-    // Constrain the offset so no image border leaves its corresponding
-    // canvas side. Per axis:
-    // - If the image is larger than the canvas, the offset must stay within
-    //   [canvas - imageSize, 0] (borders pinned outside the visible area).
-    // - If the image is smaller, it is kept fully inside [0, canvas - size].
-    auto clampAxis = [](float offset, float imageSize, float canvasSize) {
-        const float minOffset = std::min(0.0f, canvasSize - imageSize);
-        const float maxOffset = std::max(0.0f, canvasSize - imageSize);
-        return std::clamp(offset, minOffset, maxOffset);
-    };
-
-    _viewOffset.x = clampAxis(
-        _viewOffset.x, imageWidth * _viewZoom, canvasSize.x);
-    _viewOffset.y = clampAxis(
-        _viewOffset.y, imageHeight * _viewZoom, canvasSize.y);
 }
 
 
@@ -790,7 +702,7 @@ void GUI::openDocument(const std::filesystem::path& filepath)
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
             );
 
-            _viewInitialized = false;
+            _imageViewer.requestReset();
             _documentLoaded = true;
             }
             catch (const std::exception& e) {
@@ -847,7 +759,9 @@ void GUI::exportAs(const std::filesystem::path& filepath)
 
 void GUI::exportLDR(const std::filesystem::path& filepath)
 {
-    std::thread([this, filepath]() {
+    const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
+
+    std::thread([this, filepath, crop]() {
         std::scoped_lock lock(_documentMutex);
 
         if (!_documentLoaded || !_processedImageLDR) {
@@ -935,11 +849,16 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
 
         // Save image to disk
         try {
+            unsigned int outWidth  = _processedImageLDR->width();
+            unsigned int outHeight = _processedImageLDR->height();
+
+            imageData = applyCrop(imageData, outWidth, outHeight, 4, crop);
+
             io::Image::save_image_ldr(
                 filepath,
                 imageData,
-                _processedImageLDR->width(),
-                _processedImageLDR->height()
+                outWidth,
+                outHeight
             );
         }
         catch (const std::exception& e) {
@@ -952,7 +871,9 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
 
 void GUI::exportHDR(const std::filesystem::path& filepath)
 {
-    std::thread([this, filepath]() {
+    const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
+
+    std::thread([this, filepath, crop]() {
         std::scoped_lock lock(_documentMutex);
 
         if (!_documentLoaded || !_processedImageLDR) {
@@ -1041,13 +962,19 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
 
         // Save image to disk
         try {
+            unsigned int outWidth  = _processedImageHDR->width();
+            unsigned int outHeight = _processedImageHDR->height();
+
+            imageDataRGB = applyCrop(imageDataRGB, outWidth, outHeight, 4, crop);
+            imageDataZ.assign((size_t)outWidth * outHeight, 0.0f);
+
             if (filepath.extension() == ".exr") {
                 io::Image::save_exr(
                     filepath,
                     imageDataRGB,
                     imageDataZ,
-                    _processedImageHDR->width(),
-                    _processedImageHDR->height()
+                    outWidth,
+                    outHeight
                 );
             }
             else if (filepath.extension() == ".tiff") {
@@ -1055,8 +982,8 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
                     filepath,
                     imageDataRGB,
                     imageDataZ,
-                    _processedImageHDR->width(),
-                    _processedImageHDR->height()
+                    outWidth,
+                    outHeight
                 );
             }
             else {

@@ -53,6 +53,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     main.cpp
     app/GUIBase.cpp
     app/GUI.cpp
+    app/ImageViewer.cpp
 
     descriptor/IDescriptorSet.cpp
     descriptor/DescriptorSetCombinedImageSampler.cpp

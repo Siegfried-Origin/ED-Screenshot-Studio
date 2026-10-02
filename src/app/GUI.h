@@ -1,6 +1,7 @@
 #pragma once
 
 #include <app/GUIBase.h>
+#include <app/ImageViewer.h>
 #include <io/Document.h>
 #include <renderer/ImageProcessingRenderer.h>
 
@@ -34,14 +35,8 @@ private:
     // dockable window docked to the left of the viewer by default.
     void controlsPanel();
 
-    // Renders the loaded image inside a dockable window with interactive
-    // pan (left-drag) and cursor-centered zoom (scroll wheel).
+    // Renders the loaded image inside a dockable window (see ImageViewer).
     void imageViewer();
-
-    // Constrains the current zoom and offset so that the image always
-    // overlaps the canvas (no border can be dragged past its canvas side)
-    // and the zoom stays within the configured bounds.
-    void clampView(const ImVec2& canvasSize, float imageWidth, float imageHeight);
 
     virtual void eventFileDropped(const std::filesystem::path& filepath) override;
     virtual void eventOpenFile(SDL_Window* parent) override;
@@ -79,21 +74,8 @@ private:
     std::atomic<bool> _hasErrorMessage = false;
     std::string _errorMessage;
 
-    // Image viewer view state.
-    // _viewZoom is the scale in screen-pixels per image-pixel.
-    // _viewOffset is the screen position of the image's top-left corner,
-    // expressed relative to the viewer canvas' top-left corner.
-    float _viewZoom = 1.0f;
-    ImVec2 _viewOffset = ImVec2(0.0f, 0.0f);
-    bool _viewInitialized = false;
-
-    // Zoom constraints (screen-pixels per image-pixel):
-    // - _viewMaxZoom limits how large a single image pixel may appear.
-    // - _viewMinImageSize is the minimum on-screen size, in screen pixels,
-    //   of the image's largest dimension, bounding how far the user can
-    //   zoom out.
-    float _viewMaxZoom = 4.0f;
-    float _viewMinImageSize = 300.0f;
+    // Pan / zoom viewer with crop & rotate tool.
+    ImageViewer _imageViewer;
 
     // Image adjustment parameters edited through the controls panel.
     float _exposure         = 0.0f;
@@ -111,14 +93,6 @@ private:
 
     bool _hasSavedFilePath = false;
     std::filesystem::path _savedFilePath;
-
-    // When true the image is fitted to the canvas and stays fitted across
-    // window resizes. Set to false as soon as the user pans or zooms.
-    bool _viewFitting = true;
-
-    // Canvas size of the previous frame, used to preserve the viewport when
-    // the window (and therefore the canvas) is resized.
-    ImVec2 _prevCanvasSize = ImVec2(0.0f, 0.0f);
 
     // Ensures the default docking layout is only built on first launch.
     bool _dockLayoutInitialized = false;
