@@ -1,4 +1,5 @@
 #include <app/GUIBase.h>
+#include <app/BorderlessWindow.h>
 
 #include <fonts/icons.h>
 #include <fonts/inter.h>
@@ -285,6 +286,10 @@ void GUIBase::createSDL()
     }
 
     SDL_SetWindowHitTest(_window, sdlHitTest, this);
+
+    // Do not cover the taskbar when maximized.
+    fixBorderlessMaximize(_window);
+
     SDL_SetWindowPosition(_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 
     // Get the actual window size (may be different from requested size due to DPI scaling)

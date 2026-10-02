@@ -51,6 +51,7 @@ endforeach()
 
 set(ED_SCREENSHOT_STUDIO_SRC
     main.cpp
+    app/BorderlessWindow.cpp
     app/GUIBase.cpp
     app/GUI.cpp
     app/ImageViewer.cpp
@@ -107,6 +108,12 @@ target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_CURRENT_BINARY_DIR
 target_compile_definitions(EDScreenshotStudio PRIVATE UNICODE _UNICODE)
 
 target_link_libraries(EDScreenshotStudio PRIVATE SDL3::SDL3 Vulkan::Vulkan imgui zlib tiff tinyexr)
+
+if (WIN32)
+    # SetWindowSubclass (app/BorderlessWindow.cpp)
+    target_link_libraries(EDScreenshotStudio PRIVATE comctl32)
+endif()
+
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr)
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/stb)
 
