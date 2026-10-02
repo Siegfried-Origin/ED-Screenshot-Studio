@@ -4,6 +4,7 @@
 #include <vkutils/Image.h>
 
 #include <filesystem>
+#include <mutex>
 
 class Document
 {
@@ -13,6 +14,7 @@ public:
         VkCommandBuffer commandBuffer,
         VkFence fenceStaging,
         VkQueue queue,
+        std::mutex& queueMutex,
         const std::filesystem::path& filepath
     );
 

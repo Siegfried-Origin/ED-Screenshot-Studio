@@ -58,6 +58,10 @@ protected:
     std::string& gpuName() { return _gpuName; }
     bool borderlessWindow() const { return _borderlessWindow; }
 
+    // Mutex guarding the submissions to the given queue. Both roles share the
+    // same mutex when the device gave them the same VkQueue.
+    std::mutex& queueMutex(Queue queue);
+
 private:
     void createSDL();
     void destroySDL();

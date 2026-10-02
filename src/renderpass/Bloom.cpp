@@ -159,15 +159,18 @@ void Bloom::cmdRender(
     barrierDownscaledImageAllMips.dstAccessMask = _upscalePipelines[0]->targetAccessMask();
     barrierDownscaledImageAllMips.newLayout     = _upscalePipelines[0]->targetLayout();
 
-    vkCmdPipelineBarrier(
-        commandBuffer,                                  // commandBuffer
-        _downscalePipelines[0]->inputStageMask(),       // srcStageMask
-        _upscalePipelines[0]->targetStageMask(),        // dstStageMask
-        0,                                              // dependencyFlags
-        0, nullptr,                                     // pMemoryBarriers
-        0, nullptr,                                     // pBufferMemoryBarriers
-        1, &barrierDownscaledImageAllMips               // pImageMemoryBarriers
-    );
+    // With a single step, the only MIP is the lower one: nothing to transition
+    if (_nSteps > 1) {
+        vkCmdPipelineBarrier(
+            commandBuffer,                                  // commandBuffer
+            _downscalePipelines[0]->inputStageMask(),       // srcStageMask
+            _upscalePipelines[0]->targetStageMask(),        // dstStageMask
+            0,                                              // dependencyFlags
+            0, nullptr,                                     // pMemoryBarriers
+            0, nullptr,                                     // pBufferMemoryBarriers
+            1, &barrierDownscaledImageAllMips               // pImageMemoryBarriers
+        );
+    }
 
     for (int iStep = _nSteps - 1; iStep >= 0; iStep--) {
         const VkImageView dst =

@@ -9,6 +9,7 @@ Document::Document(
     VkCommandBuffer commandBuffer,
     VkFence fenceStaging,
     VkQueue queue,
+    std::mutex& queueMutex,
     const std::filesystem::path& filepath)
     : _device(device)
 {
@@ -28,6 +29,11 @@ Document::Document(
     }
     else {
         throw std::runtime_error("Unsupported image format: " + filepath.u8string());
+    }
+
+    // The bloom effect needs at least one downscale step.
+    if (width < 2 || height < 2) {
+        throw std::runtime_error("Image too small: " + filepath.u8string());
     }
 
     // Prepare data for GPU transfer
@@ -91,7 +97,10 @@ Document::Document(
         width, height
     );
 
-    // Tranfer data from staging buffers to GPU images
+    // Tranfer data from staging buffers to GPU images. The queue is only
+    // locked from here: reading the file above can take a while.
+    std::scoped_lock lock(queueMutex);
+
     VK_THROW_IF_FAILED(vkWaitForFences(_device.device(), 1, &fenceStaging, VK_TRUE, UINT64_MAX));
     VK_THROW_IF_FAILED(vkResetFences(_device.device(), 1, &fenceStaging));
 

@@ -130,7 +130,7 @@ void GUIBase::renderFrame()
     _inFrame = true;
 
     {
-        std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+        std::scoped_lock lock(queueMutex(Queue::Graphics));
         VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
     }
 
@@ -156,7 +156,7 @@ void GUIBase::renderFrame()
     }
 
     {
-        std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+        std::scoped_lock lock(queueMutex(Queue::Graphics));
         VK_THROW_IF_FAILED(vkResetFences(_pDevice->device(), 1, &_fences[Queue::Graphics]));
     }
 
@@ -221,7 +221,7 @@ void GUIBase::renderFrame()
     };
 
     {
-        std::scoped_lock lock(_queueMutexes[Queue::Graphics]);
+        std::scoped_lock lock(queueMutex(Queue::Graphics));
         VK_THROW_IF_FAILED(vkQueueSubmit(_pDevice->queue(Queue::Graphics), 1, &submitInfo, _fences[Queue::Graphics]));
     }
 
@@ -436,8 +436,12 @@ void GUIBase::createVulkanDevice()
     };
 
     std::vector<VkQueueFlags> queueFlags(Queue::Count);
+    // The transfer queue is taken from the graphics family too: images are
+    // shared between both queues without queue family ownership transfers.
+    // It may be the very same VkQueue on GPUs exposing a single queue, see
+    // queueMutex().
     queueFlags[Queue::Graphics] = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
-    queueFlags[Queue::Transfer] = VK_QUEUE_TRANSFER_BIT;
+    queueFlags[Queue::Transfer] = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
 
     VkPhysicalDevice physicalDevice = _pInstance->findDevice(queueFlags, deviceExtensions, _surface);
 
@@ -458,6 +462,16 @@ void GUIBase::createVulkanDevice()
     freeRequiredFeatures(features);
 
     _pPipelineCache = new GPU::PipelineCache(*_pDevice, "pipeline_cache.bin");
+}
+
+
+std::mutex& GUIBase::queueMutex(Queue queue)
+{
+    if (_pDevice->queue(queue) == _pDevice->queue(Queue::Graphics)) {
+        return _queueMutexes[Queue::Graphics];
+    }
+
+    return _queueMutexes[queue];
 }
 
 

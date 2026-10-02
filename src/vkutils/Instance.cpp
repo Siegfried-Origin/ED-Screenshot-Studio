@@ -165,7 +165,7 @@ bool Instance::findQueueFamilies(
             }
 
             const VkQueueFlags& requiredFlags = requestedQueues[iRequestedQueue];
-            bool suitableQueue = queueProperties[iQueueFamily].queueFlags & requiredFlags;
+            bool suitableQueue = (queueProperties[iQueueFamily].queueFlags & requiredFlags) == requiredFlags;
 
             // If we require to present to a surface, check if the graphics queue supports it
             if (suitableQueue &&

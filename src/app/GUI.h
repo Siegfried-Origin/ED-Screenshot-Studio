@@ -70,7 +70,9 @@ private:
         int filter
     );
 
-    void openDocument(const std::filesystem::path& filepath);
+    // Starts loading a document in the background. Returns false, doing
+    // nothing, when another document is still loading or exporting.
+    bool openDocument(const std::filesystem::path& filepath);
     void exportAs(const std::filesystem::path& filepath);
     void exportLDR(const std::filesystem::path& filepath);
     void exportHDR(const std::filesystem::path& filepath);
@@ -86,6 +88,7 @@ private:
 
     std::mutex _documentMutex;
     std::atomic<bool> _documentLoaded = false;
+    std::atomic<bool> _documentLoading = false;
 
     // Number of background load / export threads still running.
     std::atomic<int> _backgroundTasks = 0;
@@ -100,6 +103,10 @@ private:
     std::mutex _dialogMutex;
     std::filesystem::path _dialogOpenPath;
     std::filesystem::path _dialogSavePath;
+
+    // Document to open as soon as the previous load or export is done.
+    // Main thread only.
+    std::filesystem::path _pendingOpenPath;
 
     // Pan / zoom viewer with crop & rotate tool.
     ImageViewer _imageViewer;
