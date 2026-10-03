@@ -82,6 +82,95 @@ void drawRotateCursor(ImDrawList* drawList, const ImVec2& mouse, const ImVec2& p
     }
 }
 
+
+// Draws a hand centered on the mouse position (panning cursor): open when
+// the view can be panned, closed, its fingers retracted, while it is panned.
+//
+// Its proportions and its thin outline follow the hand of the system link
+// cursor.
+void drawPanCursor(ImDrawList* drawList, const ImVec2& mouse, bool grabbing)
+{
+    // Sizes are in pixels at 100% display scale, positions are relative to
+    // the mouse position.
+    const float scale = ImGui::GetStyle().FontScaleDpi;
+
+    const float outline = 1.0f;
+
+    // Fingers, from the index to the little finger. They are narrower than
+    // their pitch: the outline showing in between separates them evenly,
+    // from their tip down to the palm.
+    const float fingerWidth = 2.0f;
+    const float fingerPitch = 3.0f;
+    const float fingersLeft = -5.0f;
+
+    // Top of each finger.
+    const float fingerTopOpen[4]   = { -9.0f, -10.0f, -9.0f, -7.0f };
+    const float fingerTopClosed[4] = { -4.0f,  -5.0f, -5.0f, -4.0f };
+    const float* fingerTop = grabbing ? fingerTopClosed : fingerTopOpen;
+
+    // Palm, as wide as the fingers so its sides continue theirs, narrowing
+    // down to its flat bottom. Clockwise from its top left corner.
+    const float palmTop = -1.0f;
+    const ImVec2 palm[] = {
+        ImVec2(-5.0f, palmTop), ImVec2( 6.0f, palmTop),
+        ImVec2( 6.0f, 4.0f),    ImVec2( 4.5f, 7.0f),
+        ImVec2(-1.5f, 7.0f),    ImVec2(-5.0f, 3.0f)
+    };
+    constexpr int palmCount = (int)(sizeof(palm) / sizeof(palm[0]));
+
+    // Thumb, from inside the palm to its left: tucked in when grabbing.
+    const float thumbRadius = 1.0f;
+    const ImVec2 thumbBase(-3.5f, 3.0f);
+    const ImVec2 thumbTip = grabbing ? ImVec2(-6.5f, 0.5f) : ImVec2(-8.0f, -1.0f);
+
+    auto toScreen = [&](const ImVec2& p) {
+        return mouse + p * scale;
+    };
+
+    // Filled segment with round ends, as a single shape.
+    auto addCapsule = [&](const ImVec2& from, const ImVec2& to, float radius, ImU32 color) {
+        const ImVec2 a = toScreen(from);
+        const ImVec2 b = toScreen(to);
+        const float angle = std::atan2(b.y - a.y, b.x - a.x);
+
+        drawList->PathArcTo(b, radius * scale, angle - 0.5f * Pi, angle + 0.5f * Pi);
+        drawList->PathArcTo(a, radius * scale, angle + 0.5f * Pi, angle + 1.5f * Pi);
+        drawList->PathFillConvex(color);
+    };
+
+    ImVec2 palmScreen[palmCount];
+
+    for (int i = 0; i < palmCount; ++i) {
+        palmScreen[i] = toScreen(palm[i]);
+    }
+
+    // Black outline pass (same shapes, grown), then white pass.
+    for (int pass = 0; pass < 2; ++pass) {
+        const ImU32 color = (pass == 0) ? IM_COL32(0, 0, 0, 255) : IM_COL32(255, 255, 255, 255);
+        const float grow  = (pass == 0) ? outline : 0.0f;
+
+        // The fingers end inside the palm, which hides their round bottom.
+        for (int i = 0; i < 4; ++i) {
+            const float left = fingersLeft + (float)i * fingerPitch;
+
+            drawList->AddRectFilled(
+                toScreen(ImVec2(left - grow, fingerTop[i] - grow)),
+                toScreen(ImVec2(left + fingerWidth + grow, palmTop + fingerWidth)),
+                color, (0.5f * fingerWidth + grow) * scale
+            );
+        }
+
+        // The palm is grown by stroking its border.
+        drawList->AddConcavePolyFilled(palmScreen, palmCount, color);
+
+        if (grow > 0.0f) {
+            drawList->AddPolyline(palmScreen, palmCount, color, ImDrawFlags_Closed, 2.0f * grow * scale);
+        }
+
+        addCapsule(thumbBase, thumbTip, thumbRadius + grow, color);
+    }
+}
+
 } // namespace
 
 
@@ -893,11 +982,24 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
     // ------------------------------------------------------------------------
 
     bool showRotateCursor = false;
+    bool showPanCursor = false;
 
-    // Moving something around (the view or the crop rectangle) always shows
-    // the same four arrows cursor.
-    if (_dragMode == DragMode::Pan) {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    // The view can be panned when the image does not fit in the canvas.
+    const ImVec2 viewMin = canvasPos + _viewOffset;
+    const ImVec2 viewMax = viewMin + contentSize * _viewZoom;
+    const bool canPan =
+        (viewMax.x - viewMin.x) > canvasSize.x ||
+        (viewMax.y - viewMin.y) > canvasSize.y;
+
+    // Outside of the crop mode, a left click on the image pans the view.
+    const bool overImage = hovered && ImGui::IsMouseHoveringRect(viewMin, viewMax);
+    const bool hoverPan = !_cropMode && _dragMode == DragMode::None && overImage;
+
+    if (canPan && (_dragMode == DragMode::Pan || hoverPan)) {
+        // No system cursor for panning: hide it and draw our own, an open
+        // hand which closes while panning.
+        ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+        showPanCursor = true;
     }
     else if (_cropMode && (hovered || active)) {
         int handles = -1;
@@ -907,6 +1009,7 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         else if (_dragMode == DragMode::None)   handles = hitTestCrop(io.MousePos, toScreen(_crop.min), toScreen(_crop.max));
 
         if (handles == 0) {
+            // Moving the crop rectangle: four arrows, unlike the panning.
             ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
         }
         else if (handles > 0) {
@@ -963,6 +1066,10 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
     }
 
     drawList->PopClipRect();
+
+    if (showPanCursor) {
+        drawPanCursor(ImGui::GetForegroundDrawList(), io.MousePos, _dragMode == DragMode::Pan);
+    }
 
     if (showRotateCursor) {
         ImDrawList* foreground = ImGui::GetForegroundDrawList();
