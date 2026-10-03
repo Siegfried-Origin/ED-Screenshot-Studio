@@ -146,6 +146,22 @@ void toolbarSeparator()
     ImGui::SameLine();
 }
 
+
+// Begins a menu of the menu bar whose highlight fills the bar from top to
+// bottom, so it joins the menu opened below without any gap.
+bool beginBarMenu(const char* label)
+{
+    // The highlight is as tall as the label plus the vertical item spacing,
+    // while the bar is as tall as the label plus twice the frame padding.
+    const float spacingY = 2.0f * ImGui::GetStyle().FramePadding.y;
+
+    ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, spacingY);
+    const bool open = ImGui::BeginMenu(label);
+    ImGui::PopStyleVar();
+
+    return open;
+}
+
 } // namespace
 
 
@@ -480,7 +496,7 @@ void GUI::menuBar()
         const float menusMinX = ImGui::GetCursorScreenPos().x;
         bool menuOpen = false;
 
-        if (ImGui::BeginMenu("File")) {
+        if (beginBarMenu("File")) {
             menuOpen = true;
 
             if (ImGui::MenuItem(ICON_MD_FOLDER_OPEN " Open...",   "Ctrl+O"))                              { requestOpenFile(); }
@@ -491,7 +507,7 @@ void GUI::menuBar()
             ImGui::EndMenu();
         }
 
-        if (ImGui::BeginMenu("Image")) {
+        if (beginBarMenu("Image")) {
             menuOpen = true;
 
             if (ImGui::MenuItem(ICON_MD_ROTATE_LEFT  " Rotate 90\xc2\xb0 Left",  "Ctrl+[", nullptr, hasImage))   { _imageViewer.rotate90(false); }
@@ -504,7 +520,7 @@ void GUI::menuBar()
             ImGui::EndMenu();
         }
 
-        if (ImGui::BeginMenu("View")) {
+        if (beginBarMenu("View")) {
             menuOpen = true;
 
             if (ImGui::MenuItem(ICON_MD_ZOOM_IN    " Zoom In",       "Ctrl++", nullptr, hasImage))                 { _imageViewer.zoomIn(); }
