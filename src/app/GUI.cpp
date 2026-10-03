@@ -563,16 +563,20 @@ void GUI::titlebarIcon()
     const ImGuiStyle& style = ImGui::GetStyle();
     const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
 
-    // 20 pixels in the 32 pixels title bar at 100% scale, with the same
-    // margin on its left as above and below.
+    // 20 pixels in the 32 pixels title bar at 100% scale, centered
+    // vertically.
     const float size = std::round(0.625f * bar.GetHeight());
-    const float margin = std::floor(0.5f * (bar.GetHeight() - size));
-    const ImVec2 pos(bar.Min.x + margin, bar.Min.y + margin);
+    const float marginY = std::floor(0.5f * (bar.GetHeight() - size));
+
+    // The theme item spacing separates the icon from the window border and
+    // from the menus.
+    const float spacingX = style.ItemSpacing.x;
+    const ImVec2 pos(bar.Min.x + spacingX, bar.Min.y + marginY);
 
     drawAppIcon(ImGui::GetWindowDrawList(), pos, size);
 
-    // The menus start right after the icon.
-    ImGui::SetCursorScreenPos(ImVec2(pos.x + size + 0.5f * style.ItemSpacing.x, bar.Min.y));
+    // The menus start after the icon.
+    ImGui::SetCursorScreenPos(ImVec2(pos.x + size + spacingX, bar.Min.y));
 }
 
 
