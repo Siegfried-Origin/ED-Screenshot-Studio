@@ -442,13 +442,17 @@ void GUI::beginMainWindow()
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, titlebarFramePadding());
     }
 
+    // The Main window is the background of the application: it never comes
+    // in front of the floating (undocked) windows, which it would hide for
+    // good since it fills the viewport.
     ImGui::Begin("Main", nullptr,
         ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoSavedSettings |
         ImGuiWindowFlags_NoCollapse |
         ImGuiWindowFlags_NoTitleBar |
         ImGuiWindowFlags_MenuBar |
-        ImGuiWindowFlags_NoResize);
+        ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoBringToFrontOnFocus);
 
     if (borderlessWindow()) {
         ImGui::PopStyleVar();
