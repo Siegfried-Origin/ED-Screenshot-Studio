@@ -894,18 +894,20 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
 
     bool showRotateCursor = false;
 
-    if (_cropMode && (hovered || active)) {
+    // Moving something around (the view or the crop rectangle) always shows
+    // the same four arrows cursor.
+    if (_dragMode == DragMode::Pan) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    }
+    else if (_cropMode && (hovered || active)) {
         int handles = -1;
 
         if (_dragMode == DragMode::Resize)      handles = _dragHandles;
         else if (_dragMode == DragMode::Move)   handles = 0;
         else if (_dragMode == DragMode::None)   handles = hitTestCrop(io.MousePos, toScreen(_crop.min), toScreen(_crop.max));
 
-        if (_dragMode == DragMode::Pan) {
+        if (handles == 0) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-        }
-        else if (handles == 0) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         }
         else if (handles > 0) {
             const bool h = handles & (HandleLeft | HandleRight);
