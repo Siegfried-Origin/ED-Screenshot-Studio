@@ -58,6 +58,15 @@ protected:
     std::string& gpuName() { return _gpuName; }
     bool borderlessWindow() const { return _borderlessWindow; }
 
+    // Sets the horizontal range of the title bar, in pixels, which holds the
+    // widgets of the application (the menus): as the title bar buttons, it
+    // receives the clicks instead of dragging or resizing the window.
+    void setTitlebarClientRange(float minX, float maxX)
+    {
+        _titlebarClientMinX = minX;
+        _titlebarClientMaxX = maxX;
+    }
+
     // Mutex guarding the submissions to the given queue. Both roles share the
     // same mutex when the device gave them the same VkQueue.
     std::mutex& queueMutex(Queue queue);
@@ -179,6 +188,10 @@ private:
     bool _requestOpenFile = false;
     bool _requestSaveFile = false;
     bool _requestSaveAsFile = false;
+
+    // See setTitlebarClientRange().
+    float _titlebarClientMinX = 0.f;
+    float _titlebarClientMaxX = 0.f;
 
 protected:
     // Title bar metrics, in pixels, for the current display scale.

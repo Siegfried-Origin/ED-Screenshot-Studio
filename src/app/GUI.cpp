@@ -1,4 +1,5 @@
 #include <app/GUI.h>
+#include <app/AppIcon.h>
 #include <config.h>
 
 #include <fonts/icons.h>
@@ -410,84 +411,21 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
 
 void GUI::beginMainWindow()
 {
-    ImGuiViewport* pViewport = ImGui::GetMainViewport();
+    const ImGuiViewport* pViewport = ImGui::GetMainViewport();
 
-    if (borderlessWindow()) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
-        // Keep the fullscreen title bar square so its corners align with the
-        // square OS window edges, while other windows keep their rounding.
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-
-        ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, titlebarHeight()));
-        ImGui::SetNextWindowPos(ImVec2(0, 0));
-        ImGui::Begin("Title", nullptr,
-            ImGuiWindowFlags_NoMove |
-            ImGuiWindowFlags_NoSavedSettings |
-            ImGuiWindowFlags_NoDecoration);
-
-        ImGui::SetScrollY(0.0f);
-        ImGui::SetScrollX(0.0f);
-
-        const ImGuiStyle& style = ImGui::GetStyle();
-        const float barHeight = titlebarHeight();
-        const float titleMarginLeft = 8.f * style.FontScaleDpi;
-        const float barButtonWidth = buttonWidth();
-        const ImVec2 buttonSize(barButtonWidth, barHeight);
-
-        // Center title vertically
-        ImGui::PushFont(NULL, style.FontSizeBase * 1.2f);
-        ImGui::SetCursorPos(ImVec2(titleMarginLeft, .5f * (barHeight - ImGui::GetFontSize())));
-        ImGui::Text("%s", APP_NAME_STR);
-        ImGui::PopFont();
-
-        // Minimize & Resize buttons
-        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 255, 255, 20));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 255, 255, 50));
-        {
-            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - 3 * barButtonWidth, 0.));
-            if (ImGui::Button(ICON_MD_MINIMIZE, buttonSize)) { minimizeWindow(); }
-
-            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - 2 * barButtonWidth, 0.));
-            if (ImGui::Button(ICON_MD_CHECK_BOX_OUTLINE_BLANK, buttonSize)) { maximizeRestoreWindow(); }
-        }
-        ImGui::PopStyleColor(3);
-
-        // Close button
-        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 0, 0, 125));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 50, 50, 200));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 0, 0, 255));
-        {
-            ImGui::SetCursorPos(ImVec2(pViewport->Size.x - barButtonWidth, 0.));
-            if (ImGui::Button(ICON_MD_CLOSE, buttonSize)) { quit(); }
-        }
-        ImGui::PopStyleColor(3);
-
-        // Title separator
-        ImU32 col = ImGui::GetColorU32(ImGuiCol_Separator);
-
-        ImGui::GetWindowDrawList()->AddLine(
-            ImVec2(0, barHeight),
-            ImVec2(pViewport->Size.x, barHeight),
-            col, 1.0f
-        );
-
-        ImGui::End();
-        ImGui::PopStyleVar(4);
-
-        ImGui::SetNextWindowSize(ImVec2(pViewport->Size.x, pViewport->Size.y - barHeight));
-        ImGui::SetNextWindowPos(ImVec2(0, barHeight));
-    }
-    else {
-        ImGui::SetNextWindowSize(pViewport->Size);
-        ImGui::SetNextWindowPos(ImVec2(0, 0));
-    }
+    ImGui::SetNextWindowSize(pViewport->Size);
+    ImGui::SetNextWindowPos(pViewport->Pos);
 
     // The Main window fills the whole viewport, so keep it square.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+
+    // In a borderless window, the menu bar is the title bar: ImGui sizes it
+    // from the frame padding when the window begins.
+    if (borderlessWindow()) {
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, titlebarFramePadding());
+    }
+
     ImGui::Begin("Main", nullptr,
         ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoSavedSettings |
@@ -495,6 +433,11 @@ void GUI::beginMainWindow()
         ImGuiWindowFlags_NoTitleBar |
         ImGuiWindowFlags_MenuBar |
         ImGuiWindowFlags_NoResize);
+
+    if (borderlessWindow()) {
+        ImGui::PopStyleVar();
+    }
+
     ImGui::PopStyleVar(2);
 }
 
@@ -505,12 +448,41 @@ void GUI::endMainWindow()
 }
 
 
+ImVec2 GUI::titlebarFramePadding() const
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+
+    // The menu bar is as tall as the font plus twice the vertical padding.
+    // Whole pixels keep the text sharp. Both terms follow the display scale.
+    const float paddingY = std::floor(0.5f * (titlebarHeight() - ImGui::GetFontSize()));
+
+    return ImVec2(style.FramePadding.x, std::max(paddingY, style.FramePadding.y));
+}
+
+
 void GUI::menuBar()
 {
     const bool hasImage = _documentLoaded;
+    const bool inTitlebar = borderlessWindow();
+
+    // The menus rely on the frame padding to center their label in the bar
+    // and to open right below it: keep the one the window began with. It has
+    // no effect on the menu items themselves.
+    if (inTitlebar) {
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, titlebarFramePadding());
+    }
 
     if (ImGui::BeginMenuBar()) {
+        if (inTitlebar) {
+            titlebarIcon();
+        }
+
+        const float menusMinX = ImGui::GetCursorScreenPos().x;
+        bool menuOpen = false;
+
         if (ImGui::BeginMenu("File")) {
+            menuOpen = true;
+
             if (ImGui::MenuItem(ICON_MD_FOLDER_OPEN " Open...",   "Ctrl+O"))                              { requestOpenFile(); }
             if (ImGui::MenuItem(ICON_MD_SAVE        " Save",      "Ctrl+S",       nullptr, hasImage))     { requestSaveFile(); }
             if (ImGui::MenuItem(ICON_MD_SAVE_AS     " Save As...", "Ctrl+Shift+S", nullptr, hasImage))    { requestSaveAsFile(); }
@@ -520,6 +492,8 @@ void GUI::menuBar()
         }
 
         if (ImGui::BeginMenu("Image")) {
+            menuOpen = true;
+
             if (ImGui::MenuItem(ICON_MD_ROTATE_LEFT  " Rotate 90\xc2\xb0 Left",  "Ctrl+[", nullptr, hasImage))   { _imageViewer.rotate90(false); }
             if (ImGui::MenuItem(ICON_MD_ROTATE_RIGHT " Rotate 90\xc2\xb0 Right", "Ctrl+]", nullptr, hasImage))   { _imageViewer.rotate90(true); }
             ImGui::Separator();
@@ -531,6 +505,8 @@ void GUI::menuBar()
         }
 
         if (ImGui::BeginMenu("View")) {
+            menuOpen = true;
+
             if (ImGui::MenuItem(ICON_MD_ZOOM_IN    " Zoom In",       "Ctrl++", nullptr, hasImage))                 { _imageViewer.zoomIn(); }
             if (ImGui::MenuItem(ICON_MD_ZOOM_OUT   " Zoom Out",      "Ctrl+-", nullptr, hasImage))                 { _imageViewer.zoomOut(); }
             ImGui::Separator();
@@ -539,8 +515,91 @@ void GUI::menuBar()
             ImGui::EndMenu();
         }
 
+        if (inTitlebar) {
+            const ImGuiViewport* pViewport = ImGui::GetMainViewport();
+            const float menusMaxX = ImGui::GetCursorScreenPos().x;
+
+            // The rest of the title bar drags the window, which the OS
+            // handles without ImGui seeing any click. While a menu is open,
+            // the whole title bar is left to ImGui instead so that a click
+            // there closes the menu.
+            if (menuOpen) {
+                setTitlebarClientRange(0.f, pViewport->Size.x);
+            }
+            else {
+                setTitlebarClientRange(menusMinX - pViewport->Pos.x, menusMaxX - pViewport->Pos.x);
+            }
+
+            titlebarButtons();
+        }
+
         ImGui::EndMenuBar();
     }
+
+    if (inTitlebar) {
+        ImGui::PopStyleVar();
+    }
+}
+
+
+void GUI::titlebarIcon()
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
+
+    // 20 pixels in the 32 pixels title bar at 100% scale, with the same
+    // margin on its left as above and below.
+    const float size = std::round(0.625f * bar.GetHeight());
+    const float margin = std::floor(0.5f * (bar.GetHeight() - size));
+    const ImVec2 pos(bar.Min.x + margin, bar.Min.y + margin);
+
+    drawAppIcon(ImGui::GetWindowDrawList(), pos, size);
+
+    // The menus start right after the icon.
+    ImGui::SetCursorScreenPos(ImVec2(pos.x + size + 0.5f * style.ItemSpacing.x, bar.Min.y));
+}
+
+
+void GUI::titlebarButtons()
+{
+    const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
+    const float barButtonWidth = buttonWidth();
+    const ImVec2 buttonSize(barButtonWidth, bar.GetHeight());
+
+    // The buttons fill the bar, square, up to the edge of the window.
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
+
+    // Minimize & Resize buttons
+    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 255, 255, 20));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 255, 255, 50));
+    {
+        ImGui::SetCursorScreenPos(ImVec2(bar.Max.x - 3 * barButtonWidth, bar.Min.y));
+        if (ImGui::Button(ICON_MD_MINIMIZE, buttonSize)) { minimizeWindow(); }
+
+        ImGui::SetCursorScreenPos(ImVec2(bar.Max.x - 2 * barButtonWidth, bar.Min.y));
+        if (ImGui::Button(ICON_MD_CHECK_BOX_OUTLINE_BLANK, buttonSize)) { maximizeRestoreWindow(); }
+    }
+    ImGui::PopStyleColor(3);
+
+    // Close button
+    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 0, 0, 125));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 50, 50, 200));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 0, 0, 255));
+    {
+        ImGui::SetCursorScreenPos(ImVec2(bar.Max.x - barButtonWidth, bar.Min.y));
+        if (ImGui::Button(ICON_MD_CLOSE, buttonSize)) { quit(); }
+    }
+    ImGui::PopStyleColor(3);
+
+    ImGui::PopStyleVar();
+
+    // Title separator
+    ImGui::GetWindowDrawList()->AddLine(
+        ImVec2(bar.Min.x, bar.Max.y - 1.f),
+        ImVec2(bar.Max.x, bar.Max.y - 1.f),
+        ImGui::GetColorU32(ImGuiCol_Separator), 1.0f
+    );
 }
 
 

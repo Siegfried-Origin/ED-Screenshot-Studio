@@ -51,6 +51,7 @@ endforeach()
 
 set(ED_SCREENSHOT_STUDIO_SRC
     main.cpp
+    app/AppIcon.cpp
     app/BorderlessWindow.cpp
     app/GUIBase.cpp
     app/GUI.cpp
@@ -98,6 +99,9 @@ set(ED_SCREENSHOT_STUDIO_SRC
 )
 
 if (WIN32)
+    # Icon of the executable (also used by SDL as the window icon)
+    list(APPEND ED_SCREENSHOT_STUDIO_SRC resources/app.rc)
+
     add_executable(EDScreenshotStudio WIN32 ${ED_SCREENSHOT_STUDIO_SRC})
 else()
     add_executable(EDScreenshotStudio ${ED_SCREENSHOT_STUDIO_SRC})

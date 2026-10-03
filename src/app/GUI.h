@@ -29,7 +29,19 @@ private:
     void beginMainWindow();
     void endMainWindow();
 
+    // Renders the menus. In a borderless window the menu bar is also the
+    // title bar: it starts with the application icon and ends with the
+    // window buttons.
     void menuBar();
+
+    // Title bar parts, drawn inside the menu bar (borderless window only).
+    void titlebarIcon();
+    void titlebarButtons();
+
+    // Frame padding giving the menu bar the height of the title bar, for the
+    // current display scale. It must be the one in use when the Main window
+    // begins and while its menu bar is built.
+    ImVec2 titlebarFramePadding() const;
 
     // Renders the toolbar (file, rotation and view commands) below the menu
     // bar.

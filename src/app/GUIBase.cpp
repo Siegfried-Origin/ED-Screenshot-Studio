@@ -1005,9 +1005,14 @@ SDL_HitTestResult SDLCALL GUIBase::sdlHitTest(SDL_Window* win, const SDL_Point* 
     int x = area->x;
     int y = area->y;
 
-    // Title bar buttons must always receive clicks, never resize/drag
-    if (y < obj->titlebarHeight() && x >= (width - obj->totalButtonWidth())) {
-        return SDL_HITTEST_NORMAL;
+    // Title bar buttons and menus must always receive clicks, never resize/drag
+    if (y < obj->titlebarHeight()) {
+        const bool inButtons = x >= (width - obj->totalButtonWidth());
+        const bool inClient  = x >= obj->_titlebarClientMinX && x < obj->_titlebarClientMaxX;
+
+        if (inButtons || inClient) {
+            return SDL_HITTEST_NORMAL;
+        }
     }
 
     // No resize borders when maximized
