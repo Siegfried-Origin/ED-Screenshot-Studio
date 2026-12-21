@@ -1,8 +1,11 @@
 #pragma once
 
+#include <app/EditHistory.h>
 #include <app/GUIBase.h>
 #include <app/HistogramView.h>
+#include <app/ImageSettings.h>
 #include <app/ImageViewer.h>
+#include <app/PresetLibrary.h>
 #include <io/Document.h>
 #include <io/ImageExport.h>
 #include <renderer/ImageProcessingRenderer.h>
@@ -10,6 +13,8 @@
 
 #include <atomic>
 #include <mutex>
+#include <optional>
+#include <string>
 
 
 class GUI : public GUIBase
@@ -26,8 +31,18 @@ public:
         VkImageLayout targetLayout
     ) override;
 
+    // Asks for a confirmation first when the image has unsaved changes.
+    virtual void quit() override { _quitRequested = true; }
+
 private:
     bool cmdProcessImage(VkCommandBuffer commandBuffer);
+
+    // Finishes the setup of a new document on the main thread, with the
+    // settings found in its file, if any.
+    void initDocument();
+
+    // True once the document is loaded and set up. Main thread only.
+    bool documentReady() const { return _documentLoaded && _imageDescriptorSet != VK_NULL_HANDLE; }
 
     // Computes the histogram of the processed image when the image or the
     // crop changed. Collects the histogram of the previous frame first.
@@ -80,6 +95,51 @@ private:
     // Shows the last error reported by setErrorMessage() in a modal popup.
     void errorPopup();
 
+    // Edit menu: history, copy and paste of the settings.
+    void editMenu();
+
+    // Presets menu: apply, save and delete the presets.
+    void presetsMenu();
+    void savePresetPopup();
+
+    // Renders the list of the edits, click on one to go back to it.
+    void historyPanel();
+
+    // Asks what to do with the unsaved changes before closing the document.
+    void unsavedChangesPopup();
+
+    // Sends the settings to the renderer: all of them, or none of the
+    // adjustments while the original image is shown.
+    void applySettings();
+
+    // Replaces the settings, crop included.
+    void setSettings(const ImageSettings& settings);
+
+    // Replaces the adjustments, as an edit with the given name. The focus
+    // point and the crop are kept.
+    void setAdjustments(const ImageSettings& adjustments, const std::string& editName);
+
+    // Adds the edits of the frame to the history. A drag is a single edit,
+    // added when the mouse button is released.
+    void trackEdits();
+
+    void undo();
+    void redo();
+
+    // The settings are copied as text, through the system clipboard.
+    void copySettings();
+    void pasteSettings();
+
+    void setShowOriginal(bool showOriginal);
+
+    bool hasUnsavedChanges() const { return documentReady() && _settings != _savedSettings; }
+
+    // True when the document can be closed, otherwise asks the user first.
+    bool confirmClose();
+
+    // Gives up closing the document.
+    void cancelClose();
+
     // Focuses the depth of field on an image position (pixels).
     void setFocusPoint(const ImVec2& imagePoint);
 
@@ -115,7 +175,16 @@ private:
     // Starts loading a document in the background. Returns false, doing
     // nothing, when another document is still loading or exporting.
     bool openDocument(const std::filesystem::path& filepath);
-    void exportAs(const std::filesystem::path& filepath);
+
+    // Saves the document in a TIFF or EXR file: the original image, with the
+    // settings in the metadata. Opening it gives the same edits back.
+    void saveDocument(const std::filesystem::path& filepath);
+
+    // Copies a RGBA 32 bit float image to the CPU.
+    std::vector<float> downloadImage(GPU::Image& image);
+
+    // Exports the image with its edits, with the options of the export popup.
+    void exportDocument(std::filesystem::path filepath);
     void exportLDR(const std::filesystem::path& filepath, const io::ExportOptions& options);
     void exportHDR(const std::filesystem::path& filepath);
 
@@ -156,6 +225,7 @@ private:
     std::filesystem::path _dialogOpenPath;
     std::filesystem::path _dialogSavePath;
     std::filesystem::path _dialogExportPath;
+    bool _dialogSaveCancelled = false;
 
     // Document to open as soon as the previous load or export is done.
     // Main thread only.
@@ -164,42 +234,76 @@ private:
     // Pan / zoom viewer with crop & rotate tool.
     ImageViewer _imageViewer;
 
-    // Image adjustment parameters edited through the controls panel.
-    float _temperature      = 0.0f;
-    float _tint             = 0.0f;
-    float _exposure         = 0.0f;
-    float _contrast         = 0.0f;
-    float _highlights       = 0.0f;
-    float _shadows          = 0.0f;
-    float _whites           = 0.0f;
-    float _blacks           = 0.0f;
-    float _texture          = 0.0f;
-    float _clarity          = 0.0f;
-    float _vibrance         = 0.0f;
-    float _saturation       = 0.0f;
-    float _gamma            = 1.0f;
+    // Settings of the image, edited through the controls panel and the viewer
+    // (the crop is updated from it every frame, see trackEdits()).
+    ImageSettings _settings;
 
-    // Value of ToneMapping, as an int for the combo box.
-    int _toneMapping        = 0;
+    // Settings of the image without any edit.
+    ImageSettings _defaultSettings;
 
-    float _bloomMix         = 0.0f;
+    // Settings when the image was opened or last saved: the image has unsaved
+    // changes when the current ones differ.
+    ImageSettings _savedSettings;
+
+    EditHistory _history;
+    double _lastEditTime = 0.0;
+    bool _showHistory = false;
+
+    // Name in the history of the edit in progress, when it is not the change
+    // of a single setting.
+    std::string _editName;
+
+    // Shows the image without its adjustments, to compare.
+    bool _showOriginal = false;
+
+    PresetLibrary _presets;
+    bool _openSavePresetPopup = false;
+    char _presetName[64] = "";
 
     // Depth of field, needs the ZBuffer of the document.
     bool _hasZBuffer        = false;
-    float _depthOfFieldBlur = 0.0f;
-    float _depthOfFieldRange = 0.0f;
 
-    // Depth of field rendering: 0 hybrid, 1 layered.
-    int _depthOfFieldMode   = 0;
+    // Opened file, and settings found in its metadata. Written by the loader
+    // before the document is marked as loaded.
+    std::filesystem::path _documentPath;
+    std::string _documentSettings;
 
-    // Aperture shape: polygonal (blades) or circular.
-    bool _apertureBlades        = true;
-    int _apertureBladeCount     = 7;
-    float _apertureRotation     = 0.0f;
-    float _apertureCurvature    = 0.0f;
+    // Incremented for each opened document.
+    unsigned int _documentIndex = 0;
 
-    bool _hasSavedFilePath = false;
+    // File written by Save, once the document was saved to or opened from a
+    // file holding its settings.
     std::filesystem::path _savedFilePath;
+
+    // Save running in the background. Its result is published by the worker
+    // thread, and processed on the main thread (see eventBeforeFrame()).
+    struct SaveResult
+    {
+        bool success = false;
+        unsigned int documentIndex = 0;
+        std::filesystem::path filepath;
+        ImageSettings settings;
+    };
+
+    bool _saving = false;
+    std::mutex _saveMutex;
+    std::optional<SaveResult> _saveResult;
+
+    // Export waiting for the image to be rendered with the current settings.
+    std::filesystem::path _pendingExportPath;
+
+    // Confirmation asked before the document is closed, by opening another
+    // one (_pendingOpenPath) or by quitting, with unsaved changes.
+    enum class CloseConfirmation
+    {
+        None,
+        Asking,
+        Saving,     // Closed once saved
+        Discard     // Closed without saving
+    };
+
+    CloseConfirmation _closeConfirmation = CloseConfirmation::None;
+    bool _quitRequested = false;
 
     // Export options, kept from one export to the next.
     enum ExportFormat : int
@@ -230,11 +334,8 @@ private:
     // Ensures the default docking layout is only built on first launch.
     bool _dockLayoutInitialized = false;
 
+    // Formats which can hold the original image with its settings.
     static constexpr SDL_DialogFileFilter saveFilters[] = {
-        { "JPEG", "jpg" },
-        { "PNG", "png" },
-        { "BMP", "bmp" },
-        { "Truevision TGA", "tga" },
         { "TIFF", "tiff" },
         { "OpenEXR", "exr" }
     };

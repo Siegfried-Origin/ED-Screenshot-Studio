@@ -63,7 +63,7 @@ void GUIBase::run()
 
             switch (event.type) {
                 case SDL_EVENT_QUIT:
-                    _quit = true;
+                    quit();
                     break;
                 case SDL_EVENT_DROP_FILE:
                     // SDL strings are UTF-8
@@ -301,6 +301,16 @@ void GUIBase::onLiveResize()
 void GUIBase::minimizeWindow()
 {
     SDL_MinimizeWindow(_window);
+}
+
+
+void GUIBase::showWindow()
+{
+    if (SDL_GetWindowFlags(_window) & SDL_WINDOW_MINIMIZED) {
+        SDL_RestoreWindow(_window);
+    }
+
+    SDL_RaiseWindow(_window);
 }
 
 

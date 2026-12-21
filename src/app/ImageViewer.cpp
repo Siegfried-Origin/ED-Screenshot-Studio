@@ -1,4 +1,5 @@
 #include <app/ImageViewer.h>
+#include <app/Widgets.h>
 
 #include <algorithm>
 #include <cmath>
@@ -317,6 +318,51 @@ ImVec2 ImageViewer::CropGeometry::outputToImage(unsigned int x, unsigned int y) 
 // ----------------------------------------------------------------------------
 // Crop logic
 // ----------------------------------------------------------------------------
+
+int ImageViewer::ratioPresetCount()
+{
+    return RatioPresetCount;
+}
+
+
+ImageViewer::CropState ImageViewer::cropState() const
+{
+    return { _crop, _requestedMin, _requestedMax, _ratioPreset, _ratioPortrait, _customRatioX, _customRatioY };
+}
+
+
+void ImageViewer::setCropState(const CropState& state)
+{
+    const CropGeometry& crop = state.geometry;
+
+    // The crop never exceeds the diagonal of the image, whatever its angle.
+    const float width  = crop.max.x - crop.min.x;
+    const float height = crop.max.y - crop.min.y;
+    const float maxSize = std::hypot(_crop.imageWidth, _crop.imageHeight) + 1.0f;
+
+    if (crop.imageWidth != _crop.imageWidth || crop.imageHeight != _crop.imageHeight ||
+        width <= 0.0f || height <= 0.0f || width > maxSize || height > maxSize) {
+        return;
+    }
+
+    // Fit the view again when the displayed content changes.
+    if (crop.min.x != _crop.min.x || crop.min.y != _crop.min.y ||
+        crop.max.x != _crop.max.x || crop.max.y != _crop.max.y ||
+        crop.angle != _crop.angle || crop.quarterTurns != _crop.quarterTurns) {
+        _viewFitting = true;
+    }
+
+    _crop = crop;
+    _requestedMin = state.requestedMin;
+    _requestedMax = state.requestedMax;
+    _ratioPreset = state.ratioPreset;
+    _ratioPortrait = state.ratioPortrait;
+    _customRatioX = state.customRatioX;
+    _customRatioY = state.customRatioY;
+
+    _dragMode = DragMode::None;
+}
+
 
 void ImageViewer::resetCrop(float imageWidth, float imageHeight)
 {
@@ -825,25 +871,29 @@ void ImageViewer::drawCropOverlay(
 }
 
 
+void ImageViewer::reset(float imageWidth, float imageHeight)
+{
+    // A new image starts unedited: back to the original aspect ratio.
+    _ratioPreset = 0;
+    _ratioPortrait = false;
+
+    resetCrop(imageWidth, imageHeight);
+    _cropMode = false;
+    _focusPickMode = false;
+    _hasFocusPick = false;
+    _dragMode = DragMode::None;
+    _viewFitting = true;
+}
+
+
 void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
 {
     if (imageWidth <= 0.0f || imageHeight <= 0.0f) {
         return;
     }
 
-    if (_resetPending.exchange(false) ||
-        _crop.imageWidth != imageWidth ||
-        _crop.imageHeight != imageHeight) {
-        // A new image starts unedited: back to the original aspect ratio.
-        _ratioPreset = 0;
-        _ratioPortrait = false;
-
-        resetCrop(imageWidth, imageHeight);
-        _cropMode = false;
-        _focusPickMode = false;
-        _hasFocusPick = false;
-        _dragMode = DragMode::None;
-        _viewFitting = true;
+    if (_crop.imageWidth != imageWidth || _crop.imageHeight != imageHeight) {
+        reset(imageWidth, imageHeight);
     }
 
     const ImVec2 canvasPos  = ImGui::GetCursorScreenPos();
@@ -1251,6 +1301,10 @@ void ImageViewer::cropControls()
 
     if (ImGui::SliderFloat("Angle", &angle, -MaxAngle, MaxAngle, "%.2f deg")) {
         setAngle(angle);
+    }
+
+    if (sliderDoubleClicked()) {
+        setAngle(0.0f);
     }
 
     ImGui::SameLine();

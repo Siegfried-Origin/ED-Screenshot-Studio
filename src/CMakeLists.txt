@@ -62,10 +62,13 @@ set(ED_SCREENSHOT_STUDIO_SRC
     main.cpp
     app/AppIcon.cpp
     app/BorderlessWindow.cpp
+    app/EditHistory.cpp
     app/GUIBase.cpp
     app/GUI.cpp
     app/HistogramView.cpp
+    app/ImageSettings.cpp
     app/ImageViewer.cpp
+    app/PresetLibrary.cpp
 
     descriptor/IDescriptorSet.cpp
     descriptor/DescriptorSetCombinedImageSampler.cpp
@@ -77,6 +80,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     io/Document.cpp
     io/Image.cpp
     io/ImageExport.cpp
+    io/TextFile.cpp
 
     pipeline/IPipeline.cpp
     pipeline/IPipelineCompute.cpp

@@ -31,6 +31,10 @@ public:
     virtual void quit() { _quit = true; }
 
     void minimizeWindow();
+
+    // Brings the window in front, restoring it when it is minimized.
+    void showWindow();
+
     void maximizeRestoreWindow();
     void requestOpenFile() { _requestOpenFile = true; }
     void requestSaveFile() { _requestSaveFile = true; }

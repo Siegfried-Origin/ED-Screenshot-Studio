@@ -2,8 +2,6 @@
 
 #include <imgui.h>
 
-#include <atomic>
-
 
 // Interactive image viewer with pan / zoom and a Lightroom-like crop & rotate
 // tool.
@@ -59,9 +57,31 @@ public:
         ImVec2 outputToImage(unsigned int x, unsigned int y) const;
     };
 
-    // Requests a view and crop reset on the next draw (e.g. new image). Safe
-    // to call from any thread.
-    void requestReset() { _resetPending = true; }
+    // Everything the crop tool edits: the crop geometry with the state needed
+    // to go on editing it.
+    struct CropState
+    {
+        CropGeometry geometry;
+
+        // Crop rectangle as last requested by the user. Rotation is always
+        // constrained from it so the crop grows back when the angle
+        // decreases.
+        ImVec2 requestedMin = ImVec2(0.0f, 0.0f);
+        ImVec2 requestedMax = ImVec2(0.0f, 0.0f);
+
+        // Aspect ratio selection (index into the presets, see
+        // ImageViewer.cpp).
+        int ratioPreset = 0;
+        bool ratioPortrait = false;
+        float customRatioX = 1.0f;
+        float customRatioY = 1.0f;
+    };
+
+    // Number of aspect ratio presets.
+    static int ratioPresetCount();
+
+    // Resets the view and the crop for a new image.
+    void reset(float imageWidth, float imageHeight);
 
     // Renders the viewer inside the current window, filling the remaining
     // content region.
@@ -71,6 +91,11 @@ public:
     void cropControls();
 
     CropGeometry cropGeometry() const { return _crop; }
+
+    // Saves and restores the crop, e.g. to undo its changes. The states of an
+    // image of another size, or invalid, are ignored.
+    CropState cropState() const;
+    void setCropState(const CropState& state);
 
     bool cropMode() const { return _cropMode; }
     void setCropMode(bool enabled);
@@ -172,8 +197,6 @@ private:
         const ImVec2& cropMin,
         const ImVec2& cropMax
     ) const;
-
-    std::atomic<bool> _resetPending = true;
 
     CropGeometry _crop;
 

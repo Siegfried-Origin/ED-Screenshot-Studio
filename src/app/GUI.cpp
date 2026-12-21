@@ -1,5 +1,6 @@
 #include <app/GUI.h>
 #include <app/AppIcon.h>
+#include <app/Widgets.h>
 #include <config.h>
 
 #include <fonts/icons.h>
@@ -21,6 +22,7 @@
 #include <cmath>
 #include <sstream>
 #include <thread>
+#include <utility>
 
 
 namespace {
@@ -202,8 +204,40 @@ bool adjustmentSlider(const char* label, float* value, const SliderGradient* gra
         ImGui::PopStyleColor(3);
     }
 
+    if (sliderDoubleClicked()) {
+        *value = 0.0f;
+        return true;
+    }
+
     if (changed) {
         *value = percent / 100.0f;
+    }
+
+    return changed;
+}
+
+
+// Slider whose double click restores the default value.
+bool sliderWithDefault(const char* label, float* value, float defaultValue, float minValue, float maxValue, const char* format = "%.3f")
+{
+    const bool changed = ImGui::SliderFloat(label, value, minValue, maxValue, format);
+
+    if (sliderDoubleClicked()) {
+        *value = defaultValue;
+        return true;
+    }
+
+    return changed;
+}
+
+
+bool sliderWithDefault(const char* label, int* value, int defaultValue, int minValue, int maxValue)
+{
+    const bool changed = ImGui::SliderInt(label, value, minValue, maxValue);
+
+    if (sliderDoubleClicked()) {
+        *value = defaultValue;
+        return true;
     }
 
     return changed;
@@ -363,12 +397,16 @@ void GUI::render(
 
     histogramPanel();
     controlsPanel();
+    historyPanel();
 
     if (hasImage) {
         imageViewer();
+        trackEdits();
     }
 
     exportPopup();
+    savePresetPopup();
+    unsavedChangesPopup();
     errorPopup();
 
     endMainWindow();
@@ -445,39 +483,7 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
         _histogram->setInput(*_processedImageLDR);
         _histogramOutdated = true;
 
-        // Initialize the control values from the renderer's current parameters.
-        _temperature = _imageProcessingRenderer->temperature();
-        _tint        = _imageProcessingRenderer->tint();
-        _exposure    = _imageProcessingRenderer->exposure();
-        _contrast    = _imageProcessingRenderer->contrast();
-        _highlights  = _imageProcessingRenderer->highlights();
-        _shadows     = _imageProcessingRenderer->shadows();
-        _whites      = _imageProcessingRenderer->whites();
-        _blacks      = _imageProcessingRenderer->blacks();
-        _texture     = _imageProcessingRenderer->texture();
-        _clarity     = _imageProcessingRenderer->clarity();
-        _vibrance    = _imageProcessingRenderer->vibrance();
-        _saturation  = _imageProcessingRenderer->saturation();
-        _gamma       = _imageProcessingRenderer->gamma();
-
-        _toneMapping = (int)_imageProcessingRenderer->toneMapping();
-
-        _bloomMix    = _imageProcessingRenderer->bloomMix();
-
-        _hasZBuffer         = _pDocument->hasZBuffer();
-        _depthOfFieldBlur   = _imageProcessingRenderer->depthOfFieldBlur();
-        _depthOfFieldRange  = _imageProcessingRenderer->depthOfFieldRange();
-        _apertureBlades     = _imageProcessingRenderer->apertureBladeCount() >= 3;
-        _apertureRotation   = _imageProcessingRenderer->apertureRotation();
-        _apertureCurvature  = _imageProcessingRenderer->apertureBladeCurvature();
-        _depthOfFieldMode   = _imageProcessingRenderer->depthOfFieldLayered() ? 1 : 0;
-
-        if (_apertureBlades) {
-            _apertureBladeCount = _imageProcessingRenderer->apertureBladeCount();
-        }
-
-        // Focus on the center of the image until the user picks a point.
-        setFocusPoint(ImVec2(0.5f * (float)_pDocument->width(), 0.5f * (float)_pDocument->height()));
+        initDocument();
     }
 
     // The processed image is still valid: nothing changed since last frame.
@@ -509,6 +515,34 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
     _histogramOutdated = true;
 
     return true;
+}
+
+
+void GUI::initDocument()
+{
+    const float width  = (float)_pDocument->width();
+    const float height = (float)_pDocument->height();
+
+    _imageViewer.reset(width, height);
+
+    // Focus on the center of the image until the user picks a point.
+    _defaultSettings = ImageSettings();
+    _defaultSettings.focusPoint = ImVec2(0.5f * width, 0.5f * height);
+    _defaultSettings.crop = _imageViewer.cropState();
+
+    _hasZBuffer = _pDocument->hasZBuffer();
+    _showOriginal = false;
+
+    ImageSettings settings = _defaultSettings;
+    const bool hasSettings = parseSettings(_documentSettings, settings);
+
+    setSettings(settings);
+
+    _savedSettings = _settings;
+    _savedFilePath = hasSettings ? _documentPath : std::filesystem::path();
+
+    _history.reset(_settings);
+    _editName.clear();
 }
 
 
@@ -642,6 +676,12 @@ void GUI::menuBar()
             ImGui::EndMenu();
         }
 
+        if (beginBarMenu("Edit")) {
+            menuOpen = true;
+            editMenu();
+            ImGui::EndMenu();
+        }
+
         if (beginBarMenu("Image")) {
             menuOpen = true;
 
@@ -655,6 +695,12 @@ void GUI::menuBar()
             ImGui::EndMenu();
         }
 
+        if (beginBarMenu("Presets")) {
+            menuOpen = true;
+            presetsMenu();
+            ImGui::EndMenu();
+        }
+
         if (beginBarMenu("View")) {
             menuOpen = true;
 
@@ -663,6 +709,9 @@ void GUI::menuBar()
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_MD_FIT_SCREEN " Fit on Screen", "Ctrl+0", nullptr, hasImage))                 { _imageViewer.fitView(); }
             if (ImGui::MenuItem(ICON_MD_PHOTO_SIZE_SELECT_ACTUAL " Actual Pixels (100%)", "Ctrl+1", nullptr, hasImage)) { _imageViewer.actualPixels(); }
+            ImGui::Separator();
+            if (ImGui::MenuItem(ICON_MD_COMPARE    " Show Original", "B", _showOriginal, documentReady()))         { setShowOriginal(!_showOriginal); }
+            if (ImGui::MenuItem(ICON_MD_HISTORY    " History",       nullptr, _showHistory))                       { _showHistory = !_showHistory; }
             ImGui::EndMenu();
         }
 
@@ -787,6 +836,12 @@ void GUI::toolbar()
 
     toolbarSeparator();
 
+    if (toolbarButton(ICON_MD_UNDO,    "Undo",          "Ctrl+Z", buttonSize, documentReady() && _history.canUndo())) { undo(); }
+    if (toolbarButton(ICON_MD_REDO,    "Redo",          "Ctrl+Y", buttonSize, documentReady() && _history.canRedo())) { redo(); }
+    if (toolbarButton(ICON_MD_COMPARE, "Show Original", "B",      buttonSize, documentReady(), _showOriginal))        { setShowOriginal(!_showOriginal); }
+
+    toolbarSeparator();
+
     if (toolbarButton(ICON_MD_ROTATE_LEFT,  "Rotate 90\xc2\xb0 Left",  "Ctrl+[", buttonSize, hasImage))  { _imageViewer.rotate90(false); }
     if (toolbarButton(ICON_MD_ROTATE_RIGHT, "Rotate 90\xc2\xb0 Right", "Ctrl+]", buttonSize, hasImage))  { _imageViewer.rotate90(true); }
     if (toolbarButton(ICON_MD_CROP_ROTATE,  "Crop & Rotate",        "R",      buttonSize, hasImage, _imageViewer.cropMode())) {
@@ -810,6 +865,12 @@ void GUI::toolbar()
         ImGui::TextDisabled("%.0f%%", _imageViewer.viewZoom() * 100.0f);
     }
 
+    // Name of the image, marked when it has unsaved changes.
+    if (documentReady()) {
+        ImGui::SameLine(0.0f, ImGui::GetFontSize());
+        ImGui::TextDisabled("%s%s", _documentPath.filename().u8string().c_str(), hasUnsavedChanges() ? " *" : "");
+    }
+
     ImGui::EndChild();
 
     ImGui::PopStyleColor();
@@ -819,7 +880,8 @@ void GUI::toolbar()
 
 void GUI::shortcuts()
 {
-    if (!_documentLoaded) {
+    // Not behind a dialog, which must be answered first.
+    if (!documentReady() || ImGui::GetTopMostPopupModal()) {
         return;
     }
 
@@ -852,8 +914,27 @@ void GUI::shortcuts()
         _imageViewer.actualPixels();
     }
 
-    // Single key shortcuts must not fire while typing in a text field.
+    // Text fields have their own undo, and single key shortcuts must not fire
+    // while typing.
     if (!ImGui::GetIO().WantTextInput) {
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, repeat)) {
+            undo();
+        }
+
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, repeat) ||
+            ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, repeat)) {
+            redo();
+        }
+
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_C, global)) { copySettings(); }
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_V, global)) { pasteSettings(); }
+
+        // The backslash is the key of Lightroom, out of reach on some
+        // keyboard layouts.
+        if (ImGui::Shortcut(ImGuiKey_B, global) || ImGui::Shortcut(ImGuiKey_Backslash, global)) {
+            setShowOriginal(!_showOriginal);
+        }
+
         if (ImGui::Shortcut(ImGuiKey_R, global)) {
             _imageViewer.setCropMode(!_imageViewer.cropMode());
         }
@@ -883,8 +964,9 @@ void GUI::controlsPanel()
 {
     if (ImGui::Begin("Controls")) {
         // Nothing to adjust without an image. This also keeps the renderer
-        // parameters untouched while a document is being loaded.
-        ImGui::BeginDisabled(!_documentLoaded);
+        // parameters untouched while a document is being loaded, or while the
+        // original image is shown.
+        ImGui::BeginDisabled(!documentReady() || _showOriginal);
 
         ImGui::SeparatorText("Crop");
 
@@ -893,31 +975,31 @@ void GUI::controlsPanel()
         // Same sections and order as the Basic panel of Lightroom.
         ImGui::SeparatorText("White Balance");
 
-        if (adjustmentSlider("Temperature",     &_temperature,  &TEMPERATURE_GRADIENT)) { _imageProcessingRenderer->setTemperature(_temperature); }
-        if (adjustmentSlider("Tint",            &_tint,         &TINT_GRADIENT))        { _imageProcessingRenderer->setTint(_tint); }
+        if (adjustmentSlider("Temperature",     &_settings.temperature,  &TEMPERATURE_GRADIENT)) { _imageProcessingRenderer->setTemperature(_settings.temperature); }
+        if (adjustmentSlider("Tint",            &_settings.tint,         &TINT_GRADIENT))        { _imageProcessingRenderer->setTint(_settings.tint); }
 
         ImGui::SeparatorText("Tone");
 
-        if (ImGui::SliderFloat("Exposure",      &_exposure,     -8.0f, 8.0f, "%+.2f")) { _imageProcessingRenderer->setExposure(_exposure); }
-        if (adjustmentSlider("Contrast",        &_contrast))    { _imageProcessingRenderer->setContrast(_contrast); }
-        if (adjustmentSlider("Highlights",      &_highlights))  { _imageProcessingRenderer->setHighlights(_highlights); }
-        if (adjustmentSlider("Shadows",         &_shadows))     { _imageProcessingRenderer->setShadows(_shadows); }
-        if (adjustmentSlider("Whites",          &_whites))      { _imageProcessingRenderer->setWhites(_whites); }
-        if (adjustmentSlider("Blacks",          &_blacks))      { _imageProcessingRenderer->setBlacks(_blacks); }
+        if (sliderWithDefault("Exposure",      &_settings.exposure,     0.0f, -8.0f, 8.0f, "%+.2f")) { _imageProcessingRenderer->setExposure(_settings.exposure); }
+        if (adjustmentSlider("Contrast",        &_settings.contrast))    { _imageProcessingRenderer->setContrast(_settings.contrast); }
+        if (adjustmentSlider("Highlights",      &_settings.highlights))  { _imageProcessingRenderer->setHighlights(_settings.highlights); }
+        if (adjustmentSlider("Shadows",         &_settings.shadows))     { _imageProcessingRenderer->setShadows(_settings.shadows); }
+        if (adjustmentSlider("Whites",          &_settings.whites))      { _imageProcessingRenderer->setWhites(_settings.whites); }
+        if (adjustmentSlider("Blacks",          &_settings.blacks))      { _imageProcessingRenderer->setBlacks(_settings.blacks); }
 
         ImGui::SeparatorText("Presence");
 
-        if (adjustmentSlider("Texture",         &_texture))     { _imageProcessingRenderer->setTexture(_texture); }
-        if (adjustmentSlider("Clarity",         &_clarity))     { _imageProcessingRenderer->setClarity(_clarity); }
-        if (adjustmentSlider("Vibrance",        &_vibrance))    { _imageProcessingRenderer->setVibrance(_vibrance); }
-        if (adjustmentSlider("Saturation",      &_saturation))  { _imageProcessingRenderer->setSaturation(_saturation); }
+        if (adjustmentSlider("Texture",         &_settings.texture))     { _imageProcessingRenderer->setTexture(_settings.texture); }
+        if (adjustmentSlider("Clarity",         &_settings.clarity))     { _imageProcessingRenderer->setClarity(_settings.clarity); }
+        if (adjustmentSlider("Vibrance",        &_settings.vibrance))    { _imageProcessingRenderer->setVibrance(_settings.vibrance); }
+        if (adjustmentSlider("Saturation",      &_settings.saturation))  { _imageProcessingRenderer->setSaturation(_settings.saturation); }
 
         ImGui::Separator();
 
-        if (ImGui::SliderFloat("Gamma",         &_gamma,         0.1f, 4.0f))   { _imageProcessingRenderer->setGamma(_gamma); }
+        if (sliderWithDefault("Gamma",         &_settings.gamma,        1.0f, 0.1f, 4.0f))   { _imageProcessingRenderer->setGamma(_settings.gamma); }
 
-        if (ImGui::Combo("Tone Mapping", &_toneMapping, "None\0AgX\0AgX Punchy\0ACES Filmic\0")) {
-            _imageProcessingRenderer->setToneMapping((ToneMapping)_toneMapping);
+        if (ImGui::Combo("Tone Mapping", &_settings.toneMapping, "None\0AgX\0AgX Punchy\0ACES Filmic\0")) {
+            _imageProcessingRenderer->setToneMapping((ToneMapping)_settings.toneMapping);
         }
 
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
@@ -933,7 +1015,7 @@ void GUI::controlsPanel()
 
         ImGui::SeparatorText("Effects");
 
-        if (ImGui::SliderFloat("Bloom Factor", &_bloomMix,      0.0f, 0.2f))    { _imageProcessingRenderer->setBloomMix(_bloomMix); }
+        if (sliderWithDefault("Bloom Factor",  &_settings.bloomMix,     0.0f, 0.0f, 0.2f))    { _imageProcessingRenderer->setBloomMix(_settings.bloomMix); }
 
         ImGui::SeparatorText("Depth of Field");
 
@@ -963,20 +1045,20 @@ void GUI::controlsPanel()
             ImGui::SetTooltip("Click or drag on the image to choose what is in focus (F)");
         }
 
-        if (ImGui::SliderFloat("Blur",          &_depthOfFieldBlur,  0.0f, 1.0f))   { _imageProcessingRenderer->setDepthOfFieldBlur(_depthOfFieldBlur); }
-        if (ImGui::SliderFloat("Focus Range",   &_depthOfFieldRange, 0.0f, 0.95f))  { _imageProcessingRenderer->setDepthOfFieldRange(_depthOfFieldRange); }
+        if (sliderWithDefault("Blur",          &_settings.depthOfFieldBlur,  0.0f, 0.0f, 1.0f))   { _imageProcessingRenderer->setDepthOfFieldBlur(_settings.depthOfFieldBlur); }
+        if (sliderWithDefault("Focus Range",   &_settings.depthOfFieldRange, 0.0f, 0.0f, 0.95f))  { _imageProcessingRenderer->setDepthOfFieldRange(_settings.depthOfFieldRange); }
 
         // Aperture shape: a polygon with one side per diaphragm blade, as
         // with a real lens, or a disc.
-        if (ImGui::Checkbox("Aperture Blades", &_apertureBlades)) {
-            _imageProcessingRenderer->setApertureBladeCount(_apertureBlades ? _apertureBladeCount : 0);
+        if (ImGui::Checkbox("Aperture Blades", &_settings.apertureBlades)) {
+            _imageProcessingRenderer->setApertureBladeCount(_settings.apertureBlades ? _settings.apertureBladeCount : 0);
         }
 
-        ImGui::BeginDisabled(!_apertureBlades);
+        ImGui::BeginDisabled(!_settings.apertureBlades);
 
-        if (ImGui::SliderInt("Blades",          &_apertureBladeCount, 3, 16))       { _imageProcessingRenderer->setApertureBladeCount(_apertureBladeCount); }
-        if (ImGui::SliderFloat("Blade Rotation", &_apertureRotation, 0.0f, 180.0f, "%.0f deg")) { _imageProcessingRenderer->setApertureRotation(_apertureRotation); }
-        if (ImGui::SliderFloat("Blade Curvature", &_apertureCurvature, 0.0f, 1.0f))  { _imageProcessingRenderer->setApertureBladeCurvature(_apertureCurvature); }
+        if (sliderWithDefault("Blades",        &_settings.apertureBladeCount, 7, 3, 16))       { _imageProcessingRenderer->setApertureBladeCount(_settings.apertureBladeCount); }
+        if (sliderWithDefault("Blade Rotation", &_settings.apertureRotation, 0.0f, 0.0f, 180.0f, "%.0f deg")) { _imageProcessingRenderer->setApertureRotation(_settings.apertureRotation); }
+        if (sliderWithDefault("Blade Curvature", &_settings.apertureCurvature, 0.0f, 0.0f, 1.0f))  { _imageProcessingRenderer->setApertureBladeCurvature(_settings.apertureCurvature); }
 
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
             ImGui::SetTooltip("Rounds the blades: 0 for straight edges, 1 for a circular aperture");
@@ -984,8 +1066,8 @@ void GUI::controlsPanel()
 
         ImGui::EndDisabled();
 
-        if (ImGui::Combo("Rendering", &_depthOfFieldMode, "Hybrid\0Layered\0")) {
-            _imageProcessingRenderer->setDepthOfFieldLayered(_depthOfFieldMode == 1);
+        if (ImGui::Combo("Rendering", &_settings.depthOfFieldMode, "Hybrid\0Layered\0")) {
+            _imageProcessingRenderer->setDepthOfFieldLayered(_settings.depthOfFieldMode == 1);
         }
 
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
@@ -1007,28 +1089,31 @@ void GUI::controlsPanel()
 void GUI::histogramPanel()
 {
     if (ImGui::Begin("Histogram")) {
-        if (!_documentLoaded) {
+        if (!documentReady()) {
             _histogramView.draw(HistogramData());
+        }
+        else if (_showOriginal) {
+            _histogramView.draw(_histogram->data());
         }
         else {
             // The zones of the histogram drive the tone adjustments, as in
             // Lightroom. The values are the ones of the controls panel.
             HistogramView::ToneControls tones;
 
-            tones[HistogramView::Blacks]     = { &_blacks };
-            tones[HistogramView::Shadows]    = { &_shadows };
-            tones[HistogramView::Highlights] = { &_highlights };
-            tones[HistogramView::Whites]     = { &_whites };
+            tones[HistogramView::Blacks]     = { &_settings.blacks };
+            tones[HistogramView::Shadows]    = { &_settings.shadows };
+            tones[HistogramView::Highlights] = { &_settings.highlights };
+            tones[HistogramView::Whites]     = { &_settings.whites };
 
             // Exposure in stops, 4 stops over the whole width.
-            tones[HistogramView::Exposure]   = { &_exposure, -8.0f, 8.0f, 0.0f, 4.0f, 1.0f, "%+.2f" };
+            tones[HistogramView::Exposure]   = { &_settings.exposure, -8.0f, 8.0f, 0.0f, 4.0f, 1.0f, "%+.2f" };
 
             switch (_histogramView.draw(_histogram->data(), &tones)) {
-                case HistogramView::Blacks:     _imageProcessingRenderer->setBlacks(_blacks);         break;
-                case HistogramView::Shadows:    _imageProcessingRenderer->setShadows(_shadows);       break;
-                case HistogramView::Exposure:   _imageProcessingRenderer->setExposure(_exposure);     break;
-                case HistogramView::Highlights: _imageProcessingRenderer->setHighlights(_highlights); break;
-                case HistogramView::Whites:     _imageProcessingRenderer->setWhites(_whites);         break;
+                case HistogramView::Blacks:     _imageProcessingRenderer->setBlacks(_settings.blacks);         break;
+                case HistogramView::Shadows:    _imageProcessingRenderer->setShadows(_settings.shadows);       break;
+                case HistogramView::Exposure:   _imageProcessingRenderer->setExposure(_settings.exposure);     break;
+                case HistogramView::Highlights: _imageProcessingRenderer->setHighlights(_settings.highlights); break;
+                case HistogramView::Whites:     _imageProcessingRenderer->setWhites(_settings.whites);         break;
                 default:                        break;
             }
         }
@@ -1078,14 +1163,343 @@ void GUI::imageViewer()
         if (_imageViewer.takeFocusPick(focusPoint)) {
             setFocusPoint(focusPoint);
         }
+
+        if (_showOriginal) {
+            const ImGuiStyle& style = ImGui::GetStyle();
+            const ImVec2 windowPos = ImGui::GetWindowPos();
+            const ImVec2 contentMin = ImGui::GetWindowContentRegionMin();
+
+            const ImVec2 min(windowPos.x + contentMin.x + style.WindowPadding.x, windowPos.y + contentMin.y + style.WindowPadding.y);
+            const ImVec2 textSize = ImGui::CalcTextSize("Original");
+            const ImVec2 max(min.x + textSize.x + 2.0f * style.FramePadding.x, min.y + textSize.y + 2.0f * style.FramePadding.y);
+
+            ImDrawList* drawList = ImGui::GetWindowDrawList();
+            drawList->AddRectFilled(min, max, IM_COL32(0, 0, 0, 180), style.FrameRounding);
+            drawList->AddText(ImVec2(min.x + style.FramePadding.x, min.y + style.FramePadding.y), IM_COL32_WHITE, "Original");
+        }
     }
 
     ImGui::End();
 }
 
 
+void GUI::editMenu()
+{
+    const bool ready = documentReady();
+
+    if (ImGui::MenuItem(ICON_MD_UNDO " Undo", "Ctrl+Z", nullptr, ready && _history.canUndo())) { undo(); }
+    if (ImGui::MenuItem(ICON_MD_REDO " Redo", "Ctrl+Y", nullptr, ready && _history.canRedo())) { redo(); }
+    ImGui::Separator();
+    if (ImGui::MenuItem(ICON_MD_CONTENT_COPY  " Copy Settings",  "Ctrl+Shift+C", nullptr, ready)) { copySettings(); }
+    if (ImGui::MenuItem(ICON_MD_CONTENT_PASTE " Paste Settings", "Ctrl+Shift+V", nullptr, ready)) { pasteSettings(); }
+    ImGui::Separator();
+    if (ImGui::MenuItem(ICON_MD_RESTART_ALT   " Reset Adjustments", nullptr, nullptr, ready)) {
+        setAdjustments(_defaultSettings, "Reset Adjustments");
+    }
+}
+
+
+void GUI::presetsMenu()
+{
+    const bool ready = documentReady();
+
+    // Applied or deleted after the loop, which goes through the names.
+    std::string applied;
+    std::string deleted;
+
+    for (const std::string& name : _presets.names()) {
+        // The names are free text: "##" must not be cut from the label.
+        ImGui::PushID(name.c_str());
+
+        if (ImGui::Selectable("##Preset", false, ready ? 0 : ImGuiSelectableFlags_Disabled)) {
+            applied = name;
+        }
+
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::TextUnformatted(name.c_str());
+        ImGui::PopID();
+    }
+
+    if (_presets.names().empty()) {
+        ImGui::TextDisabled("No preset yet");
+    }
+
+    ImGui::Separator();
+
+    if (ImGui::MenuItem(ICON_MD_SAVE " Save Preset...", nullptr, nullptr, ready)) {
+        _openSavePresetPopup = true;
+    }
+
+    if (ImGui::BeginMenu(ICON_MD_DELETE " Delete Preset", !_presets.names().empty())) {
+        for (const std::string& name : _presets.names()) {
+            ImGui::PushID(name.c_str());
+
+            if (ImGui::Selectable("##Preset")) {
+                deleted = name;
+            }
+
+            ImGui::SameLine(0.0f, 0.0f);
+            ImGui::TextUnformatted(name.c_str());
+            ImGui::PopID();
+        }
+
+        ImGui::EndMenu();
+    }
+
+    try {
+        if (!applied.empty()) {
+            setAdjustments(_presets.load(applied), "Preset: " + applied);
+        }
+
+        if (!deleted.empty()) {
+            _presets.remove(deleted);
+        }
+    }
+    catch (const std::exception& e) {
+        setErrorMessage(e.what());
+    }
+}
+
+
+void GUI::savePresetPopup()
+{
+    if (_openSavePresetPopup) {
+        _openSavePresetPopup = false;
+        _presetName[0] = '\0';
+        ImGui::OpenPopup("Save Preset");
+    }
+
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    if (ImGui::BeginPopupModal("Save Preset", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("The crop and the focus point are not part of the preset.");
+
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+
+        const bool entered = ImGui::InputText("Name", _presetName, sizeof(_presetName), ImGuiInputTextFlags_EnterReturnsTrue);
+
+        const std::string name = _presetName;
+        const bool valid = PresetLibrary::isValidName(name);
+
+        // The line is always there so that the layout does not move.
+        if (!name.empty() && !valid) {
+            ImGui::TextDisabled("This name cannot be used for a file");
+        }
+        else if (_presets.contains(name)) {
+            ImGui::TextDisabled("The existing preset will be replaced");
+        }
+        else {
+            ImGui::NewLine();
+        }
+
+        ImGui::BeginDisabled(!valid);
+        const bool save = ImGui::Button("Save");
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+
+        const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+
+        if (cancel) {
+            ImGui::CloseCurrentPopup();
+        }
+        else if (valid && (save || entered)) {
+            try {
+                _presets.save(name, _settings);
+            }
+            catch (const std::exception& e) {
+                setErrorMessage("Failed to save preset: " + std::string(e.what()));
+            }
+
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+}
+
+
+void GUI::historyPanel()
+{
+    if (!_showHistory) {
+        return;
+    }
+
+    // Next to the controls the first time, then where the user left it.
+    if (const ImGuiWindow* controls = ImGui::FindWindowByName("Controls")) {
+        ImGui::SetNextWindowDockID(controls->DockId, ImGuiCond_FirstUseEver);
+    }
+
+    if (ImGui::Begin("History", &_showHistory)) {
+        if (!documentReady()) {
+            ImGui::TextDisabled("No image");
+        }
+        else {
+            const std::vector<EditHistory::Step>& steps = _history.steps();
+            size_t selected = _history.currentStep();
+
+            // Last edit first
+            for (size_t i = steps.size(); i-- > 0;) {
+                const bool undone = i > _history.currentStep();
+
+                ImGui::PushID((int)i);
+
+                if (undone) {
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                }
+
+                if (ImGui::Selectable(steps[i].name.c_str(), i == _history.currentStep())) {
+                    selected = i;
+                }
+
+                if (undone) {
+                    ImGui::PopStyleColor();
+                }
+
+                ImGui::PopID();
+            }
+
+            if (selected != _history.currentStep()) {
+                setSettings(_history.goTo(selected));
+            }
+        }
+    }
+
+    ImGui::End();
+}
+
+
+void GUI::applySettings()
+{
+    const ImageSettings& settings = _showOriginal ? _defaultSettings : _settings;
+    ImageProcessingRenderer& renderer = *_imageProcessingRenderer;
+
+    renderer.setTemperature(settings.temperature);
+    renderer.setTint(settings.tint);
+    renderer.setExposure(settings.exposure);
+    renderer.setContrast(settings.contrast);
+    renderer.setHighlights(settings.highlights);
+    renderer.setShadows(settings.shadows);
+    renderer.setWhites(settings.whites);
+    renderer.setBlacks(settings.blacks);
+    renderer.setTexture(settings.texture);
+    renderer.setClarity(settings.clarity);
+    renderer.setVibrance(settings.vibrance);
+    renderer.setSaturation(settings.saturation);
+    renderer.setGamma(settings.gamma);
+    renderer.setToneMapping((ToneMapping)settings.toneMapping);
+
+    renderer.setBloomMix(settings.bloomMix);
+
+    renderer.setDepthOfFieldBlur(settings.depthOfFieldBlur);
+    renderer.setDepthOfFieldRange(settings.depthOfFieldRange);
+    renderer.setDepthOfFieldLayered(settings.depthOfFieldMode == 1);
+    renderer.setApertureBladeCount(settings.apertureBlades ? settings.apertureBladeCount : 0);
+    renderer.setApertureRotation(settings.apertureRotation);
+    renderer.setApertureBladeCurvature(settings.apertureCurvature);
+
+    setFocusPoint(_settings.focusPoint);
+}
+
+
+void GUI::setSettings(const ImageSettings& settings)
+{
+    _settings = settings;
+    _showOriginal = false;
+
+    // The viewer has the last word on the crop: it ignores invalid ones.
+    _imageViewer.setCropState(_settings.crop);
+    _settings.crop = _imageViewer.cropState();
+
+    applySettings();
+}
+
+
+void GUI::setAdjustments(const ImageSettings& adjustments, const std::string& editName)
+{
+    _editName = editName;
+    setSettings(_settings.withAdjustmentsOf(adjustments));
+}
+
+
+void GUI::trackEdits()
+{
+    _settings.crop = _imageViewer.cropState();
+
+    // Wait for the end of the drag, or of the text input.
+    if (ImGui::IsAnyItemActive()) {
+        return;
+    }
+
+    if (_settings != _history.current()) {
+        const std::string name = _editName.empty() ? changedSettingName(_history.current(), _settings) : _editName;
+
+        // The first click of the double click which resets a slider also moved
+        // it: both make a single edit.
+        const double time = ImGui::GetTime();
+        const bool doubleClick =
+            ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+            time - _lastEditTime < (double)ImGui::GetIO().MouseDoubleClickTime;
+
+        _history.commit(name, _settings, doubleClick);
+        _lastEditTime = time;
+    }
+
+    _editName.clear();
+}
+
+
+void GUI::undo()
+{
+    // Not in the middle of a drag, whose edit is not in the history yet.
+    if (_history.canUndo() && !ImGui::IsAnyItemActive()) {
+        setSettings(_history.undo());
+    }
+}
+
+
+void GUI::redo()
+{
+    if (_history.canRedo() && !ImGui::IsAnyItemActive()) {
+        setSettings(_history.redo());
+    }
+}
+
+
+void GUI::copySettings()
+{
+    ImGui::SetClipboardText(serializeSettings(_settings, SettingsScope::Adjustments).c_str());
+}
+
+
+void GUI::pasteSettings()
+{
+    const char* text = ImGui::GetClipboardText();
+    ImageSettings settings;
+
+    if (text && parseSettings(text, settings)) {
+        setAdjustments(settings, "Paste Settings");
+    }
+    else {
+        setErrorMessage("There are no settings to paste: copy them from another image first.");
+    }
+}
+
+
+void GUI::setShowOriginal(bool showOriginal)
+{
+    if (_showOriginal != showOriginal) {
+        _showOriginal = showOriginal;
+        applySettings();
+    }
+}
+
+
 void GUI::setFocusPoint(const ImVec2& imagePoint)
 {
+    _settings.focusPoint = imagePoint;
     _imageViewer.setFocusPoint(imagePoint);
     _imageProcessingRenderer->setFocusDepth(_pDocument->focusDepthAt(imagePoint.x, imagePoint.y));
 }
@@ -1124,24 +1538,27 @@ void GUI::eventOpenFile(SDL_Window* parent)
 
 void GUI::eventSaveFile(SDL_Window* parent)
 {
-    if (!_documentLoaded) {
+    if (!documentReady()) {
         return;
     }
 
-    if (!_hasSavedFilePath) {
+    if (_savedFilePath.empty()) {
         eventSaveAsFile(parent);
     }
     else {
-        exportAs(_savedFilePath);
+        saveDocument(_savedFilePath);
     }
 }
 
 
 void GUI::eventSaveAsFile(SDL_Window* parent)
 {
-    if (!_documentLoaded) {
+    if (!documentReady()) {
         return;
     }
+
+    // Starts from the opened file: writing over it keeps its image as is.
+    const std::string defaultPath = _documentPath.u8string();
 
     // Save As file dialog
     SDL_ShowSaveFileDialog(
@@ -1150,14 +1567,14 @@ void GUI::eventSaveAsFile(SDL_Window* parent)
         parent,                     // parent window
         saveFilters,
         SDL_arraysize(saveFilters),
-        nullptr                      // default location
+        defaultPath.c_str()         // default location
     );
 }
 
 
 void GUI::eventExportFile(SDL_Window* parent)
 {
-    if (!_documentLoaded) {
+    if (!documentReady()) {
         return;
     }
 
@@ -1196,11 +1613,14 @@ void SDLCALL GUI::onFileSave(
     const char* const* filelist,
     int filter)
 {
-    if (!userdata || !filelist || !filelist[0]) {
+    GUI* pGUI = static_cast<GUI*>(userdata);
+
+    if (!filelist || !filelist[0]) {
+        std::scoped_lock lock(pGUI->_dialogMutex);
+        pGUI->_dialogSaveCancelled = true;
+        pGUI->wakeUp();
         return;
     }
-
-    GUI* pGUI = static_cast<GUI*>(userdata);
 
     // SDL strings are UTF-8
     std::filesystem::path filepath = std::filesystem::u8path(filelist[0]);
@@ -1240,6 +1660,7 @@ void GUI::eventBeforeFrame()
 {
     std::filesystem::path savePath;
     std::filesystem::path exportPath;
+    bool saveCancelled = false;
 
     {
         std::scoped_lock lock(_dialogMutex);
@@ -1251,35 +1672,129 @@ void GUI::eventBeforeFrame()
 
         savePath.swap(_dialogSavePath);
         exportPath.swap(_dialogExportPath);
+        saveCancelled = std::exchange(_dialogSaveCancelled, false);
     }
 
-    if (!_pendingOpenPath.empty() && openDocument(_pendingOpenPath)) {
-        _pendingOpenPath.clear();
+    std::optional<SaveResult> saveResult;
+
+    {
+        std::scoped_lock lock(_saveMutex);
+        saveResult.swap(_saveResult);
+    }
+
+    if (saveResult) {
+        _saving = false;
+
+        if (saveResult->success && saveResult->documentIndex == _documentIndex) {
+            _savedSettings = saveResult->settings;
+            _savedFilePath = saveResult->filepath;
+            _documentPath  = saveResult->filepath;
+        }
+
+        saveCancelled |= !saveResult->success;
+    }
+
+    // Never close the document on a failed or cancelled save.
+    if (saveCancelled && _closeConfirmation == CloseConfirmation::Saving) {
+        cancelClose();
     }
 
     if (!savePath.empty()) {
-        exportAs(savePath);
+        saveDocument(savePath);
     }
 
     if (!exportPath.empty()) {
-        // The extension decides of the format of the file: append the one of
-        // the chosen format unless the file already has it.
-        const std::string ext = io::lowercaseExtension(exportPath);
-        const std::string pattern = exportFilters[_exportFormat].pattern;
+        setShowOriginal(false);
+        _pendingExportPath = exportPath;
+    }
 
-        if (ext.size() < 2 || (";" + pattern + ";").find(";" + ext.substr(1) + ";") == std::string::npos) {
-            exportPath += "." + pattern.substr(0, pattern.find(';'));
+    // Exports the last changes too: wait for them to be rendered.
+    if (!_pendingExportPath.empty() && documentReady() && !_imageProcessingRenderer->needsRender()) {
+        exportDocument(_pendingExportPath);
+        _pendingExportPath.clear();
+    }
+
+    if ((_quitRequested || !_pendingOpenPath.empty()) && confirmClose()) {
+        if (_quitRequested) {
+            GUIBase::quit();
+        }
+        else if (openDocument(_pendingOpenPath)) {
+            _pendingOpenPath.clear();
+            _closeConfirmation = CloseConfirmation::None;
+        }
+    }
+}
+
+
+bool GUI::confirmClose()
+{
+    // Wait for a running save or export: it needs the document.
+    if (_saving || !_pendingExportPath.empty()) {
+        return false;
+    }
+
+    if (!hasUnsavedChanges() || _closeConfirmation == CloseConfirmation::Discard) {
+        return true;
+    }
+
+    if (_closeConfirmation == CloseConfirmation::None) {
+        _closeConfirmation = CloseConfirmation::Asking;
+
+        // The request may come from the taskbar, or from a file dropped from
+        // another window.
+        showWindow();
+    }
+
+    return false;
+}
+
+
+void GUI::cancelClose()
+{
+    _closeConfirmation = CloseConfirmation::None;
+    _quitRequested = false;
+    _pendingOpenPath.clear();
+}
+
+
+void GUI::unsavedChangesPopup()
+{
+    const char* title = "Unsaved Changes";
+
+    if (_closeConfirmation == CloseConfirmation::Asking && !ImGui::IsPopupOpen(title)) {
+        ImGui::OpenPopup(title);
+    }
+
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("Save the changes made to %s?", _documentPath.filename().u8string().c_str());
+        ImGui::TextUnformatted("Its settings will be lost otherwise.");
+        ImGui::Spacing();
+
+        if (ImGui::Button("Save")) {
+            _closeConfirmation = CloseConfirmation::Saving;
+            requestSaveFile();
         }
 
-        if (exportsHDR()) {
-            exportHDR(exportPath);
-        }
-        else {
-            io::ExportOptions options = _exportOptions;
-            options.longEdge = _exportResize ? (uint32_t)_exportLongEdge : 0;
+        ImGui::SetItemDefaultFocus();
+        ImGui::SameLine();
 
-            exportLDR(exportPath, options);
+        if (ImGui::Button("Don't Save")) {
+            _closeConfirmation = CloseConfirmation::Discard;
         }
+
+        ImGui::SameLine();
+
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            cancelClose();
+        }
+
+        if (_closeConfirmation != CloseConfirmation::Asking) {
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
     }
 }
 
@@ -1459,9 +1974,10 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
         ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
         _imageDescriptorSet = VK_NULL_HANDLE;
 
-        _hasSavedFilePath = false;
-        _savedFilePath = "";
+        _savedFilePath.clear();
     }
+
+    ++_documentIndex;
 
     // The loader takes the document lock itself: until it does, this flag
     // keeps any other open request away.
@@ -1493,6 +2009,9 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
             }
 
             try {
+            _documentPath = filepath;
+            _documentSettings = io::Image::load_settings(filepath);
+
             _pDocument = new Document(
                 device(),
                 _commandBuffers[Queue::Transfer],
@@ -1523,7 +2042,6 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
 
             // The ImGui texture is created on the main thread, see
             // cmdProcessImage().
-            _imageViewer.requestReset();
             _documentLoaded = true;
             }
             catch (const std::exception& e) {
@@ -1554,22 +2072,167 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
 }
 
 
-void GUI::exportAs(const std::filesystem::path& filepath)
+void GUI::saveDocument(const std::filesystem::path& filepath)
 {
+    // One save at a time: they could write the same file.
+    if (_saving || !documentReady()) {
+        return;
+    }
+
     const std::string ext = io::lowercaseExtension(filepath);
 
-    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga") {
-        _hasSavedFilePath = true;
-        _savedFilePath = filepath;
-        exportLDR(filepath, io::ExportOptions());
+    if (ext != ".exr" && ext != ".tiff" && ext != ".tif") {
+        setErrorMessage("The image is saved with its settings in TIFF or EXR format.\nUse Export for the other formats.");
+
+        if (_closeConfirmation == CloseConfirmation::Saving) {
+            cancelClose();
+        }
+
+        return;
     }
-    else if (ext == ".exr" || ext == ".tiff" || ext == ".tif") {
-        _hasSavedFilePath = true;
-        _savedFilePath = filepath;
+
+    _saving = true;
+
+    SaveResult save;
+    save.documentIndex = _documentIndex;
+    save.filepath = filepath;
+    save.settings = _settings;
+
+    ++_backgroundTasks;
+
+    std::thread([this, save]() mutable {
+        BackgroundTaskGuard guard{ _backgroundTasks };
+
+        // The file is written aside then moved in place: a failure never
+        // damages an existing file, which may be the original capture.
+        std::filesystem::path temporaryPath = save.filepath;
+        temporaryPath += ".tmp";
+
+        try {
+            std::vector<float> rgb;
+            std::vector<float> z;
+            uint32_t width = 0;
+            uint32_t height = 0;
+
+            {
+                std::scoped_lock lock(_documentMutex);
+
+                rgb = downloadImage(_pDocument->imageRGB());
+                z = _pDocument->zbuffer();
+                width  = _pDocument->width();
+                height = _pDocument->height();
+            }
+
+            const std::string settings = serializeSettings(save.settings, SettingsScope::All);
+
+            if (io::lowercaseExtension(save.filepath) == ".exr") {
+                io::Image::save_exr(temporaryPath, rgb, z, width, height, settings);
+            }
+            else {
+                io::Image::save_tiff(temporaryPath, rgb, z, width, height, settings);
+            }
+
+            std::filesystem::rename(temporaryPath, save.filepath);
+            save.success = true;
+        }
+        catch (const std::exception& e) {
+            std::error_code error;
+            std::filesystem::remove(temporaryPath, error);
+
+            setErrorMessage("Failed to save image: " + std::string(e.what()));
+        }
+
+        std::scoped_lock lock(_saveMutex);
+        _saveResult = std::move(save);
+    }).detach();
+}
+
+
+std::vector<float> GUI::downloadImage(GPU::Image& image)
+{
+    std::vector<float> pixels((size_t)image.width() * image.height() * 4);
+
+    std::scoped_lock lock(queueMutex(Queue::Transfer));
+
+    GPU::Buffer transferBuffer(
+        device(),
+        pixels.size() * sizeof(float),
+        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    );
+
+    VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX));
+
+    const VkCommandBufferBeginInfo beginInfo = {
+        VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
+        VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr
+    };
+
+    VK_THROW_IF_FAILED(vkBeginCommandBuffer(_commandBuffers[Queue::Transfer], &beginInfo));
+
+    image.cmdBarrierTransition(
+        _commandBuffers[Queue::Transfer],
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_ACCESS_TRANSFER_READ_BIT,
+        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+    );
+
+    const VkBufferImageCopy copyRegion = {
+        0, 0, 0,                                    // bufferOffset, bufferRowLength, bufferImageHeight
+        { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },     // imageSubresource
+        { 0, 0, 0 },                                // imageOffset
+        { image.width(), image.height(), 1 }        // imageExtent
+    };
+
+    vkCmdCopyImageToBuffer(
+        _commandBuffers[Queue::Transfer],
+        image.image(),
+        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        transferBuffer.buffer(),
+        1, &copyRegion
+    );
+
+    VK_THROW_IF_FAILED(vkEndCommandBuffer(_commandBuffers[Queue::Transfer]));
+
+    const VkSubmitInfo submitInfo = {
+        VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,
+        0, nullptr, nullptr,                        // waitSemaphoreCount, pWaitSemaphores, pWaitDstStageMask
+        1, &_commandBuffers[Queue::Transfer],       // commandBufferCount, pCommandBuffers
+        0, nullptr                                  // signalSemaphoreCount, pSignalSemaphores
+    };
+
+    // Reset last: the fence must stay signaled when something fails above,
+    // everything waits for it.
+    VK_THROW_IF_FAILED(vkResetFences(device().device(), 1, &_fences[Queue::Transfer]));
+    VK_THROW_IF_FAILED(vkQueueSubmit(device().queue(Queue::Transfer), 1, &submitInfo, _fences[Queue::Transfer]));
+    VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX));
+
+    transferBuffer.bind();
+    std::memcpy(pixels.data(), transferBuffer.mappedMemory(), pixels.size() * sizeof(float));
+
+    return pixels;
+}
+
+
+void GUI::exportDocument(std::filesystem::path filepath)
+{
+    // The extension decides of the format of the file: append the one of the
+    // chosen format unless the file already has it.
+    const std::string ext = io::lowercaseExtension(filepath);
+    const std::string pattern = exportFilters[_exportFormat].pattern;
+
+    if (ext.size() < 2 || (";" + pattern + ";").find(";" + ext.substr(1) + ";") == std::string::npos) {
+        filepath += "." + pattern.substr(0, pattern.find(';'));
+    }
+
+    if (exportsHDR()) {
         exportHDR(filepath);
     }
     else {
-        setErrorMessage("Unsupported file format: " + filepath.u8string());
+        io::ExportOptions options = _exportOptions;
+        options.longEdge = _exportResize ? (uint32_t)_exportLongEdge : 0;
+
+        exportLDR(filepath, options);
     }
 }
 
