@@ -35,6 +35,7 @@ public:
     void requestOpenFile() { _requestOpenFile = true; }
     void requestSaveFile() { _requestSaveFile = true; }
     void requestSaveAsFile() { _requestSaveAsFile = true; }
+    void requestExportFile() { _requestExportFile = true; }
 
     virtual void render(
         VkCommandBuffer commandBuffer,
@@ -47,6 +48,7 @@ public:
     virtual void eventOpenFile(SDL_Window* parent) = 0;
     virtual void eventSaveFile(SDL_Window* parent) = 0;
     virtual void eventSaveAsFile(SDL_Window* parent) = 0;
+    virtual void eventExportFile(SDL_Window* parent) = 0;
 
     // Called on the main thread before each frame, while no command buffer is
     // being recorded.
@@ -188,6 +190,7 @@ private:
     bool _requestOpenFile = false;
     bool _requestSaveFile = false;
     bool _requestSaveAsFile = false;
+    bool _requestExportFile = false;
 
     // See setTitlebarClientRange().
     float _titlebarClientMinX = 0.f;

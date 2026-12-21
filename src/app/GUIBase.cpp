@@ -117,6 +117,11 @@ void GUIBase::run()
             eventSaveAsFile(_window);
         }
 
+        if (_requestExportFile) {
+            _requestExportFile = false;
+            eventExportFile(_window);
+        }
+
         eventBeforeFrame();
         renderFrame();
     }

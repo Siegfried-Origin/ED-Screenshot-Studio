@@ -4,6 +4,7 @@
 #include <app/HistogramView.h>
 #include <app/ImageViewer.h>
 #include <io/Document.h>
+#include <io/ImageExport.h>
 #include <renderer/ImageProcessingRenderer.h>
 #include <renderpass/Histogram.h>
 
@@ -73,6 +74,9 @@ private:
     // Renders the loaded image inside a dockable window (see ImageViewer).
     void imageViewer();
 
+    // Asks for the export options in a modal popup, then for the file.
+    void exportPopup();
+
     // Shows the last error reported by setErrorMessage() in a modal popup.
     void errorPopup();
 
@@ -86,6 +90,7 @@ private:
     virtual void eventOpenFile(SDL_Window* parent) override;
     virtual void eventSaveFile(SDL_Window* parent) override;
     virtual void eventSaveAsFile(SDL_Window* parent) override;
+    virtual void eventExportFile(SDL_Window* parent) override;
     virtual void eventBeforeFrame() override;
 
     static void SDLCALL onFileOpen(
@@ -100,11 +105,17 @@ private:
         int filter
     );
 
+    static void SDLCALL onFileExport(
+        void* userdata,
+        const char* const* filelist,
+        int filter
+    );
+
     // Starts loading a document in the background. Returns false, doing
     // nothing, when another document is still loading or exporting.
     bool openDocument(const std::filesystem::path& filepath);
     void exportAs(const std::filesystem::path& filepath);
-    void exportLDR(const std::filesystem::path& filepath);
+    void exportLDR(const std::filesystem::path& filepath, const io::ExportOptions& options);
     void exportHDR(const std::filesystem::path& filepath);
 
     ImFont* _fontMainWindowEurocaps = nullptr;
@@ -143,6 +154,7 @@ private:
     std::mutex _dialogMutex;
     std::filesystem::path _dialogOpenPath;
     std::filesystem::path _dialogSavePath;
+    std::filesystem::path _dialogExportPath;
 
     // Document to open as soon as the previous load or export is done.
     // Main thread only.
@@ -188,6 +200,32 @@ private:
     bool _hasSavedFilePath = false;
     std::filesystem::path _savedFilePath;
 
+    // Export options, kept from one export to the next.
+    enum ExportFormat : int
+    {
+        ExportJPEG = 0,
+        ExportPNG,
+        ExportTIFF,
+        ExportOpenEXR,
+        ExportBMP,
+        ExportTGA,
+        ExportFormatCount
+    };
+
+    // True when the export is a linear HDR image, with the ZBuffer if any,
+    // instead of an image as displayed.
+    bool exportsHDR() const
+    {
+        return _exportFormat == ExportOpenEXR || (_exportFormat == ExportTIFF && _exportTiffFloat);
+    }
+
+    bool _openExportPopup = false;
+    int _exportFormat = ExportJPEG;
+    bool _exportTiffFloat = false;
+    bool _exportResize = false;
+    int _exportLongEdge = 1920;
+    io::ExportOptions _exportOptions;
+
     // Ensures the default docking layout is only built on first launch.
     bool _dockLayoutInitialized = false;
 
@@ -198,5 +236,15 @@ private:
         { "Truevision TGA", "tga" },
         { "TIFF", "tiff" },
         { "OpenEXR", "exr" }
+    };
+
+    // Indexed by ExportFormat.
+    static constexpr SDL_DialogFileFilter exportFilters[ExportFormatCount] = {
+        { "JPEG", "jpg;jpeg" },
+        { "PNG", "png" },
+        { "TIFF", "tiff;tif" },
+        { "OpenEXR", "exr" },
+        { "BMP", "bmp" },
+        { "Truevision TGA", "tga" }
     };
 };

@@ -76,6 +76,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
 
     io/Document.cpp
     io/Image.cpp
+    io/ImageExport.cpp
 
     pipeline/IPipeline.cpp
     pipeline/IPipelineCompute.cpp

@@ -4,11 +4,13 @@
 #include <cctype>
 #include <cstring>
 #include <cstdlib>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 
 #include <tiffio.h>
 #include <tinyexr.h>
+#include <zlib.h>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STBIW_WINDOWS_UTF8
@@ -46,6 +48,169 @@ bool isFloatTiffDirectory(TIFF* tif)
     return bitsPerSample == 32
         && sampleFormat == SAMPLEFORMAT_IEEEFP
         && planarConfig == PLANARCONFIG_CONTIG;
+}
+
+
+// Writes a sRGB encoded, 8 or 16 bit RGB image in TIFF format.
+void saveTiffLDR(
+    const std::filesystem::path& filepath,
+    const void* rgb,
+    uint32_t width, uint32_t height,
+    uint16_t bitsPerSample)
+{
+    TIFF* tif = openTiff(filepath, "w");
+
+    if (!tif) {
+        throw std::runtime_error("Failed to open TIFF file for writing: " + filepath.u8string());
+    }
+
+    TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
+    TIFFSetField(tif, TIFFTAG_IMAGELENGTH, height);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bitsPerSample);
+    TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT);
+    TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+    TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+    TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_ADOBE_DEFLATE);
+    TIFFSetField(tif, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL);
+    TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tif, 0));
+
+    const size_t rowSize = (size_t)width * 3 * (bitsPerSample / 8);
+
+    // TIFFWriteScanline() may modify the row it is given (predictor).
+    std::vector<uint8_t> row(rowSize);
+
+    bool success = true;
+
+    for (uint32_t y = 0; y < height && success; y++) {
+        std::memcpy(row.data(), static_cast<const uint8_t*>(rgb) + y * rowSize, rowSize);
+        success = TIFFWriteScanline(tif, row.data(), y, 0) >= 0;
+    }
+
+    success = success && TIFFFlush(tif);
+
+    TIFFClose(tif);
+
+    if (!success) {
+        throw std::runtime_error("Failed to write TIFF file: " + filepath.u8string());
+    }
+}
+
+
+void appendBigEndian(std::vector<uint8_t>& data, uint32_t value)
+{
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        data.push_back((uint8_t)(value >> shift));
+    }
+}
+
+
+void writePngChunk(std::ofstream& file, const char* type, const std::vector<uint8_t>& data)
+{
+    std::vector<uint8_t> chunk;
+    chunk.reserve(data.size() + 12);
+
+    appendBigEndian(chunk, (uint32_t)data.size());
+    chunk.insert(chunk.end(), type, type + 4);
+    chunk.insert(chunk.end(), data.begin(), data.end());
+
+    // The checksum covers the type and the data.
+    appendBigEndian(chunk, (uint32_t)crc32(0, chunk.data() + 4, (uInt)(data.size() + 4)));
+
+    file.write(reinterpret_cast<const char*>(chunk.data()), chunk.size());
+}
+
+
+// Paeth predictor of the PNG format, from the bytes on the left, above and
+// above left.
+uint8_t paethPredictor(int left, int above, int aboveLeft)
+{
+    const int p = left + above - aboveLeft;
+    const int distLeft      = std::abs(p - left);
+    const int distAbove     = std::abs(p - above);
+    const int distAboveLeft = std::abs(p - aboveLeft);
+
+    if (distLeft <= distAbove && distLeft <= distAboveLeft) {
+        return (uint8_t)left;
+    }
+
+    return (uint8_t)((distAbove <= distAboveLeft) ? above : aboveLeft);
+}
+
+
+// Writes a sRGB encoded, 16 bit RGB image in PNG format: stb only writes 8 bit
+// ones.
+void savePng16(
+    const std::filesystem::path& filepath,
+    const std::vector<uint16_t>& rgb,
+    uint32_t width, uint32_t height)
+{
+    constexpr size_t PIXEL_SIZE = 3 * sizeof(uint16_t);
+    constexpr uint8_t FILTER_PAETH = 4;
+
+    const size_t valuesPerRow = (size_t)width * 3;
+    const size_t rowSize = (size_t)width * PIXEL_SIZE;
+
+    // Rows of big endian values, each one after its filter type.
+    std::vector<uint8_t> filtered;
+    filtered.reserve((rowSize + 1) * height);
+
+    std::vector<uint8_t> previous(rowSize, 0);
+    std::vector<uint8_t> current(rowSize);
+
+    for (uint32_t y = 0; y < height; y++) {
+        const uint16_t* row = &rgb[y * valuesPerRow];
+
+        for (size_t i = 0; i < valuesPerRow; i++) {
+            current[2 * i + 0] = (uint8_t)(row[i] >> 8);
+            current[2 * i + 1] = (uint8_t)(row[i] & 0xff);
+        }
+
+        filtered.push_back(FILTER_PAETH);
+
+        for (size_t i = 0; i < rowSize; i++) {
+            const uint8_t left      = (i >= PIXEL_SIZE) ? current[i - PIXEL_SIZE] : 0;
+            const uint8_t aboveLeft = (i >= PIXEL_SIZE) ? previous[i - PIXEL_SIZE] : 0;
+
+            filtered.push_back((uint8_t)(current[i] - paethPredictor(left, previous[i], aboveLeft)));
+        }
+
+        previous.swap(current);
+    }
+
+    uLongf compressedSize = compressBound((uLong)filtered.size());
+    std::vector<uint8_t> compressed(compressedSize);
+
+    if (compress2(compressed.data(), &compressedSize, filtered.data(), (uLong)filtered.size(), Z_DEFAULT_COMPRESSION) != Z_OK) {
+        throw std::runtime_error("Failed to compress PNG file: " + filepath.u8string());
+    }
+
+    compressed.resize(compressedSize);
+
+    std::vector<uint8_t> header;
+    appendBigEndian(header, width);
+    appendBigEndian(header, height);
+    header.push_back(16);   // Bits per channel
+    header.push_back(2);    // Color type: RGB
+    header.push_back(0);    // Compression method: deflate
+    header.push_back(0);    // Filter method: adaptive
+    header.push_back(0);    // Not interlaced
+
+    std::ofstream file(filepath, std::ios::binary);
+
+    const uint8_t signature[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
+    file.write(reinterpret_cast<const char*>(signature), sizeof(signature));
+
+    writePngChunk(file, "IHDR", header);
+    writePngChunk(file, "sRGB", { 0 });     // Perceptual rendering intent
+    writePngChunk(file, "IDAT", compressed);
+    writePngChunk(file, "IEND", {});
+
+    file.close();
+
+    if (!file) {
+        throw std::runtime_error("Failed to write PNG file: " + filepath.u8string());
+    }
 }
 
 } // namespace
@@ -478,28 +643,53 @@ void Image::save_exr(
 void Image::save_image_ldr(
     const std::filesystem::path& filepath,
     const std::vector<uint8_t>& rgb,
-    uint32_t width, uint32_t height)
+    uint32_t width, uint32_t height,
+    int jpegQuality)
 {
     // stb expects UTF-8 file names (STBIW_WINDOWS_UTF8)
     const std::string filename = filepath.u8string();
     const std::string ext = lowercaseExtension(filepath);
 
+    if (ext == ".tiff" || ext == ".tif") {
+        saveTiffLDR(filepath, rgb.data(), width, height, 8);
+        return;
+    }
+
     int ret = 0;
 
     if (ext == ".png") {
-        ret = stbi_write_png(filename.c_str(), width, height, 4, rgb.data(), 4 * sizeof(uint8_t) * width);
+        ret = stbi_write_png(filename.c_str(), width, height, 3, rgb.data(), 3 * sizeof(uint8_t) * width);
     }
     else if (ext == ".jpg" || ext == ".jpeg") {
-        ret = stbi_write_jpg(filename.c_str(), width, height, 4, rgb.data(), 90);
+        ret = stbi_write_jpg(filename.c_str(), width, height, 3, rgb.data(), jpegQuality);
     }
     else if (ext == ".bmp") {
-        ret = stbi_write_bmp(filename.c_str(), width, height, 4, rgb.data());
+        ret = stbi_write_bmp(filename.c_str(), width, height, 3, rgb.data());
     }
     else if (ext == ".tga") {
-        ret = stbi_write_tga(filename.c_str(), width, height, 4, rgb.data());
+        ret = stbi_write_tga(filename.c_str(), width, height, 3, rgb.data());
     }
 
     if (ret == 0) {
         throw std::runtime_error("Failed to save image: " + filename);
+    }
+}
+
+
+void Image::save_image_ldr(
+    const std::filesystem::path& filepath,
+    const std::vector<uint16_t>& rgb,
+    uint32_t width, uint32_t height)
+{
+    const std::string ext = lowercaseExtension(filepath);
+
+    if (ext == ".png") {
+        savePng16(filepath, rgb, width, height);
+    }
+    else if (ext == ".tiff" || ext == ".tif") {
+        saveTiffLDR(filepath, rgb.data(), width, height, 16);
+    }
+    else {
+        throw std::runtime_error("Unsupported 16 bit image format: " + filepath.u8string());
     }
 }

@@ -21,7 +21,6 @@
 #include <cmath>
 #include <sstream>
 #include <thread>
-#include <type_traits>
 
 
 namespace {
@@ -37,9 +36,8 @@ struct BackgroundTaskGuard
 
 // Resamples (bilinear) an interleaved image through the crop / rotate
 // geometry. width and height are updated to the output size.
-template<typename T>
-std::vector<T> applyCrop(
-    const std::vector<T>& src,
+std::vector<float> applyCrop(
+    const std::vector<float>& src,
     unsigned int& width,
     unsigned int& height,
     unsigned int channels,
@@ -54,12 +52,12 @@ std::vector<T> applyCrop(
     const unsigned int outWidth  = crop.outputWidth();
     const unsigned int outHeight = crop.outputHeight();
 
-    std::vector<T> dst((size_t)outWidth * outHeight * channels);
+    std::vector<float> dst((size_t)outWidth * outHeight * channels);
 
     auto fetch = [&](int x, int y, unsigned int c) {
         x = std::clamp(x, 0, (int)width - 1);
         y = std::clamp(y, 0, (int)height - 1);
-        return (float)src[((size_t)y * width + x) * channels + c];
+        return src[((size_t)y * width + x) * channels + c];
     };
 
     for (unsigned int y = 0; y < outHeight; ++y) {
@@ -76,16 +74,8 @@ std::vector<T> applyCrop(
             for (unsigned int c = 0; c < channels; ++c) {
                 const float top    = fetch(x0, y0,     c) * (1.0f - tx) + fetch(x0 + 1, y0,     c) * tx;
                 const float bottom = fetch(x0, y0 + 1, c) * (1.0f - tx) + fetch(x0 + 1, y0 + 1, c) * tx;
-                const float v = top * (1.0f - ty) + bottom * ty;
 
-                T& out = dst[((size_t)y * outWidth + x) * channels + c];
-
-                if constexpr (std::is_integral_v<T>) {
-                    out = (T)std::clamp(std::round(v), 0.0f, 255.0f);
-                }
-                else {
-                    out = (T)v;
-                }
+                dst[((size_t)y * outWidth + x) * channels + c] = top * (1.0f - ty) + bottom * ty;
             }
         }
     }
@@ -378,6 +368,7 @@ void GUI::render(
         imageViewer();
     }
 
+    exportPopup();
     errorPopup();
 
     endMainWindow();
@@ -641,6 +632,7 @@ void GUI::menuBar()
             if (ImGui::MenuItem(ICON_MD_FOLDER_OPEN " Open...",   "Ctrl+O"))                              { requestOpenFile(); }
             if (ImGui::MenuItem(ICON_MD_SAVE        " Save",      "Ctrl+S",       nullptr, hasImage))     { requestSaveFile(); }
             if (ImGui::MenuItem(ICON_MD_SAVE_AS     " Save As...", "Ctrl+Shift+S", nullptr, hasImage))    { requestSaveAsFile(); }
+            if (ImGui::MenuItem(ICON_MD_IOS_SHARE   " Export...", "Ctrl+E",       nullptr, hasImage))     { _openExportPopup = true; }
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_MD_EXIT_TO_APP " Exit",      "Alt+F4"))                              { quit(); }
             ImGui::EndMenu();
@@ -787,6 +779,7 @@ void GUI::toolbar()
     if (toolbarButton(ICON_MD_FOLDER_OPEN, "Open...",    "Ctrl+O",       buttonSize))           { requestOpenFile(); }
     if (toolbarButton(ICON_MD_SAVE,        "Save",       "Ctrl+S",       buttonSize, hasImage)) { requestSaveFile(); }
     if (toolbarButton(ICON_MD_SAVE_AS,     "Save As...", "Ctrl+Shift+S", buttonSize, hasImage)) { requestSaveAsFile(); }
+    if (toolbarButton(ICON_MD_IOS_SHARE,   "Export...",  "Ctrl+E",       buttonSize, hasImage)) { _openExportPopup = true; }
 
     toolbarSeparator();
 
@@ -828,6 +821,8 @@ void GUI::shortcuts()
 
     const ImGuiInputFlags global = ImGuiInputFlags_RouteGlobal;
     const ImGuiInputFlags repeat = ImGuiInputFlags_RouteGlobal | ImGuiInputFlags_Repeat;
+
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_E,            global)) { _openExportPopup = true; }
 
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_LeftBracket,  global)) { _imageViewer.rotate90(false); }
     if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_RightBracket, global)) { _imageViewer.rotate90(true); }
@@ -928,7 +923,7 @@ void GUI::controlsPanel()
                 "AgX: soft contrast, bright colors fade smoothly to white\n"
                 "AgX Punchy: AgX with more contrast and saturation\n"
                 "ACES Filmic: strong contrast, deep blacks\n"
-                "Not applied to the TIFF and OpenEXR files written by Save As, which stay HDR"
+                "Not applied to the OpenEXR and 32 bits TIFF files, which stay HDR"
             );
         }
 
@@ -1156,6 +1151,24 @@ void GUI::eventSaveAsFile(SDL_Window* parent)
 }
 
 
+void GUI::eventExportFile(SDL_Window* parent)
+{
+    if (!_documentLoaded) {
+        return;
+    }
+
+    // Export file dialog, for the format chosen in the export popup
+    SDL_ShowSaveFileDialog(
+        GUI::onFileExport,          // callback
+        this,                       // userdata
+        parent,                     // parent window
+        &exportFilters[_exportFormat],
+        1,
+        nullptr                      // default location
+    );
+}
+
+
 void SDLCALL GUI::onFileOpen(
     void* userdata,
     const char* const* filelist,
@@ -1199,9 +1212,27 @@ void SDLCALL GUI::onFileSave(
 }
 
 
+void SDLCALL GUI::onFileExport(
+    void* userdata,
+    const char* const* filelist,
+    int filter)
+{
+    if (!userdata || !filelist || !filelist[0]) {
+        return;
+    }
+
+    GUI* pGUI = static_cast<GUI*>(userdata);
+
+    // SDL strings are UTF-8
+    std::scoped_lock lock(pGUI->_dialogMutex);
+    pGUI->_dialogExportPath = std::filesystem::u8path(filelist[0]);
+}
+
+
 void GUI::eventBeforeFrame()
 {
     std::filesystem::path savePath;
+    std::filesystem::path exportPath;
 
     {
         std::scoped_lock lock(_dialogMutex);
@@ -1212,6 +1243,7 @@ void GUI::eventBeforeFrame()
         }
 
         savePath.swap(_dialogSavePath);
+        exportPath.swap(_dialogExportPath);
     }
 
     if (!_pendingOpenPath.empty() && openDocument(_pendingOpenPath)) {
@@ -1220,6 +1252,114 @@ void GUI::eventBeforeFrame()
 
     if (!savePath.empty()) {
         exportAs(savePath);
+    }
+
+    if (!exportPath.empty()) {
+        // The extension decides of the format of the file: append the one of
+        // the chosen format unless the file already has it.
+        const std::string ext = io::lowercaseExtension(exportPath);
+        const std::string pattern = exportFilters[_exportFormat].pattern;
+
+        if (ext.size() < 2 || (";" + pattern + ";").find(";" + ext.substr(1) + ";") == std::string::npos) {
+            exportPath += "." + pattern.substr(0, pattern.find(';'));
+        }
+
+        if (exportsHDR()) {
+            exportHDR(exportPath);
+        }
+        else {
+            io::ExportOptions options = _exportOptions;
+            options.longEdge = _exportResize ? (uint32_t)_exportLongEdge : 0;
+
+            exportLDR(exportPath, options);
+        }
+    }
+}
+
+
+void GUI::exportPopup()
+{
+    if (_openExportPopup) {
+        _openExportPopup = false;
+        ImGui::OpenPopup("Export");
+    }
+
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    if (ImGui::BeginPopupModal("Export", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::PushItemWidth(ImGui::GetFontSize() * 12.0f);
+
+        ImGui::Combo("Format", &_exportFormat, "JPEG\0PNG\0TIFF\0OpenEXR\0BMP\0TGA\0");
+
+        if (_exportFormat == ExportJPEG) {
+            ImGui::SliderInt("Quality", &_exportOptions.jpegQuality, 1, 100, "%d", ImGuiSliderFlags_AlwaysClamp);
+        }
+        else if (_exportFormat == ExportPNG || _exportFormat == ExportTIFF) {
+            const bool isTiff = _exportFormat == ExportTIFF;
+            int depthIndex = exportsHDR() ? 2 : (_exportOptions.bitDepth == 16) ? 1 : 0;
+
+            if (ImGui::Combo("Bit Depth", &depthIndex, isTiff ? "8 bits\00016 bits\00032 bits float (HDR)\0" : "8 bits\00016 bits\0")) {
+                if (isTiff) {
+                    _exportTiffFloat = (depthIndex == 2);
+                }
+
+                if (depthIndex < 2) {
+                    _exportOptions.bitDepth = (depthIndex == 1) ? 16 : 8;
+                }
+            }
+        }
+
+        const bool hdr = exportsHDR();
+
+        if (hdr) {
+            ImGui::TextDisabled("Linear HDR image, without tone mapping");
+        }
+
+        // The HDR files are meant to be edited further: always full size.
+        ImGui::BeginDisabled(hdr);
+
+        ImGui::Checkbox("Resize", &_exportResize);
+
+        ImGui::BeginDisabled(!_exportResize);
+
+        if (ImGui::InputInt("Long Edge", &_exportLongEdge, 10, 100)) {
+            _exportLongEdge = std::clamp(_exportLongEdge, 16, 32768);
+        }
+
+        ImGui::EndDisabled();
+
+        int sharpening = (int)_exportOptions.sharpening;
+
+        if (ImGui::Combo("Sharpening", &sharpening, "None\0Low\0Standard\0High\0")) {
+            _exportOptions.sharpening = (io::OutputSharpening)sharpening;
+        }
+
+        ImGui::EndDisabled();
+
+        ImGui::PopItemWidth();
+
+        const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
+
+        uint32_t width  = crop.outputWidth();
+        uint32_t height = crop.outputHeight();
+        io::fitLongEdge(width, height, (_exportResize && !hdr) ? (uint32_t)_exportLongEdge : 0);
+
+        ImGui::TextDisabled("%u x %u pixels", width, height);
+
+        ImGui::Separator();
+
+        if (ImGui::Button("Export...")) {
+            requestExportFile();
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::SameLine();
+
+        if (ImGui::Button("Cancel") || ImGui::Shortcut(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
     }
 }
 
@@ -1413,7 +1553,7 @@ void GUI::exportAs(const std::filesystem::path& filepath)
     if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga") {
         _hasSavedFilePath = true;
         _savedFilePath = filepath;
-        exportLDR(filepath);
+        exportLDR(filepath, io::ExportOptions());
     }
     else if (ext == ".exr" || ext == ".tiff" || ext == ".tif") {
         _hasSavedFilePath = true;
@@ -1426,13 +1566,13 @@ void GUI::exportAs(const std::filesystem::path& filepath)
 }
 
 
-void GUI::exportLDR(const std::filesystem::path& filepath)
+void GUI::exportLDR(const std::filesystem::path& filepath, const io::ExportOptions& options)
 {
     const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
 
     ++_backgroundTasks;
 
-    std::thread([this, filepath, crop]() {
+    std::thread([this, filepath, options, crop]() {
         BackgroundTaskGuard guard{ _backgroundTasks };
 
         std::unique_lock lockDocument(_documentMutex);
@@ -1456,7 +1596,7 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
         }
         
         // Transfer image to CPU
-        std::vector<uint8_t> imageData(_processedImageLDR->width() * _processedImageLDR->height() * 4);
+        std::vector<uint16_t> imageData((size_t)_processedImageLDR->width() * _processedImageLDR->height() * 4);
 
         {
             std::scoped_lock lock(queueMutex(Queue::Transfer));
@@ -1468,7 +1608,7 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
 
             GPU::Buffer transferBuffer(
                 device(),
-                _processedImageLDR->width() * _processedImageLDR->height() * 4,
+                imageData.size() * sizeof(uint16_t),
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
             );
@@ -1516,8 +1656,7 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
             vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
 
             transferBuffer.bind();
-            const uint8_t* mappedData = static_cast<const uint8_t*>(transferBuffer.mappedMemory());
-            std::memcpy(imageData.data(), mappedData, imageData.size());
+            std::memcpy(imageData.data(), transferBuffer.mappedMemory(), imageData.size() * sizeof(uint16_t));
         }
 
         unsigned int outWidth  = _processedImageLDR->width();
@@ -1532,13 +1671,14 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
 
         // Save image to disk
         try {
-            imageData = applyCrop(imageData, outWidth, outHeight, 4, crop);
+            const std::vector<float> rgb = applyCrop(io::decodeSRGB(imageData), outWidth, outHeight, 3, crop);
 
-            io::Image::save_image_ldr(
+            io::exportImage(
                 filepath,
-                imageData,
+                rgb,
                 outWidth,
-                outHeight
+                outHeight,
+                options
             );
         }
         catch (const std::exception& e) {

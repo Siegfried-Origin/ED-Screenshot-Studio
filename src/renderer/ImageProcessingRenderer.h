@@ -26,8 +26,8 @@
 
 #define COMPOSITING_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
 
-// Format of the sRGB encoded target.
-#define LDR_FORMAT VK_FORMAT_R8G8B8A8_UNORM
+// Format of the sRGB encoded target: 16 bits per channel, for the exports.
+#define LDR_FORMAT VK_FORMAT_R16G16B16A16_UNORM
 
 #define BLOOM_MAX_STEPS 6
 

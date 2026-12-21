@@ -50,9 +50,20 @@ namespace io
             uint32_t width, uint32_t height
         );
 
+        // Write a sRGB encoded RGB image with 8 bits per channel, in PNG,
+        // JPEG, BMP, TGA or TIFF format depending on the file extension.
         static void save_image_ldr(
             const std::filesystem::path& filepath,
             const std::vector<uint8_t>& rgb,
+            uint32_t width, uint32_t height,
+            int jpegQuality = 90
+        );
+
+        // Write a sRGB encoded RGB image with 16 bits per channel, in PNG or
+        // TIFF format depending on the file extension.
+        static void save_image_ldr(
+            const std::filesystem::path& filepath,
+            const std::vector<uint16_t>& rgb,
             uint32_t width, uint32_t height
         );
     };
