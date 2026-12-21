@@ -234,6 +234,8 @@ private:
     float  _rotateZoom = 1.0f;
 
     static constexpr float MaxAngle = 45.0f;
+
+    // Screen distances, in pixels at 100% display scale.
     static constexpr float EdgeGrabDistance = 8.0f;
     static constexpr float CornerGrabDistance = 16.0f;
     static constexpr float CropModePadding = 48.0f;

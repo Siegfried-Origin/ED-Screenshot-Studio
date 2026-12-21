@@ -50,15 +50,18 @@ void drawRotateCursor(ImDrawList* drawList, const ImVec2& mouse, const ImVec2& p
     const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
     dir = (len > 1e-3f) ? dir * (1.0f / len) : ImVec2(1.0f, 0.0f);
 
+    // Sizes are in pixels at 100% display scale.
+    const float scale = ImGui::GetStyle().FontScaleDpi;
+
     // Arc whose middle point is the mouse position, concave toward the pivot.
-    const float radius = 11.0f;
+    const float radius = 11.0f * scale;
     const float span   = 0.9f;
     const float mid    = std::atan2(dir.y, dir.x);
     const ImVec2 center = mouse - dir * radius;
 
     const ImU32 colors[2]    = { IM_COL32(0, 0, 0, 255), IM_COL32(255, 255, 255, 255) };
-    const float thickness[2] = { 4.0f, 1.75f };
-    const float headSize[2]  = { 6.5f, 4.5f };
+    const float thickness[2] = { 4.0f * scale, 1.75f * scale };
+    const float headSize[2]  = { 6.5f * scale, 4.5f * scale };
 
     // Black outline pass, then white pass.
     for (int pass = 0; pass < 2; ++pass) {
@@ -646,7 +649,7 @@ void ImageViewer::contentBounds(ImVec2& min, ImVec2& max) const
 
 void ImageViewer::fitToCanvas(const ImVec2& canvasSize, const ImVec2& contentSize)
 {
-    const float padding = _cropMode ? CropModePadding : 0.0f;
+    const float padding = _cropMode ? CropModePadding * ImGui::GetStyle().FontScaleDpi : 0.0f;
 
     _viewZoom = std::min(
         std::max(canvasSize.x - 2.0f * padding, 1.0f) / contentSize.x,
@@ -731,15 +734,18 @@ int ImageViewer::hitTestCrop(const ImVec2& mouse, const ImVec2& cropMin, const I
         return (dMin <= dMax) ? handleMin : handleMax;
     };
 
+    // Grab distances follow the display scale, as the handles.
+    const float scale = ImGui::GetStyle().FontScaleDpi;
+
     // Corners have a larger grab area than edges.
-    const int cornerX = nearest(dl, dr, CornerGrabDistance, HandleLeft, HandleRight);
-    const int cornerY = nearest(dt, db, CornerGrabDistance, HandleTop, HandleBottom);
+    const int cornerX = nearest(dl, dr, CornerGrabDistance * scale, HandleLeft, HandleRight);
+    const int cornerY = nearest(dt, db, CornerGrabDistance * scale, HandleTop, HandleBottom);
 
     if (cornerX != 0 && cornerY != 0) {
         return cornerX | cornerY;
     }
 
-    const float e = EdgeGrabDistance;
+    const float e = EdgeGrabDistance * scale;
     const bool inX = mouse.x > cropMin.x - e && mouse.x < cropMax.x + e;
     const bool inY = mouse.y > cropMin.y - e && mouse.y < cropMax.y + e;
 
@@ -788,11 +794,14 @@ void ImageViewer::drawCropOverlay(
         drawList->AddLine(ImVec2(cropMin.x, y), ImVec2(cropMax.x, y), grid);
     }
 
-    drawList->AddRect(cropMin, cropMax, border, 0.0f, 0, 1.5f);
+    // Sizes are in pixels at 100% display scale.
+    const float scale = ImGui::GetStyle().FontScaleDpi;
+
+    drawList->AddRect(cropMin, cropMax, border, 0.0f, 0, 1.5f * scale);
 
     // Corner handles (L-shaped) and edge handles.
-    const float len = 18.0f;
-    const float thick = 4.0f;
+    const float len = 18.0f * scale;
+    const float thick = 4.0f * scale;
     const ImVec2 corners[4] = {
         cropMin, ImVec2(cropMax.x, cropMin.y), cropMax, ImVec2(cropMin.x, cropMax.y)
     };
@@ -1203,13 +1212,14 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
             char label[32];
             snprintf(label, sizeof(label), "%.1f deg", _crop.angle);
 
-            const ImVec2 textPos = io.MousePos + ImVec2(18.0f, 14.0f);
+            const float scale = ImGui::GetStyle().FontScaleDpi;
+            const ImVec2 textPos = io.MousePos + ImVec2(18.0f, 14.0f) * scale;
             const ImVec2 textSize = ImGui::CalcTextSize(label);
 
             foreground->AddRectFilled(
-                textPos - ImVec2(4.0f, 2.0f),
-                textPos + textSize + ImVec2(4.0f, 2.0f),
-                IM_COL32(0, 0, 0, 180), 3.0f
+                textPos - ImVec2(4.0f, 2.0f) * scale,
+                textPos + textSize + ImVec2(4.0f, 2.0f) * scale,
+                IM_COL32(0, 0, 0, 180), 3.0f * scale
             );
             foreground->AddText(textPos, IM_COL32(255, 255, 255, 255), label);
         }
