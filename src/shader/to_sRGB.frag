@@ -4,6 +4,7 @@ layout(location = 0) in vec2 i_uv;
 layout(location = 0) out vec4 o_color;
 
 #include "bindings/to_sRGB.h"
+#include "common/tone_mapping.glsl"
 
 
 float gamma_channel(float channel)
@@ -20,7 +21,7 @@ void main()
 {
     vec4 color = texture(i_image, i_uv);
 
-    color.rgb = clamp(color.rgb, 0.0, 1.0);
+    color.rgb = clamp(toneMap(color.rgb, _toneMapping.params.toneMapping), 0.0, 1.0);
 
     o_color.rgb = vec3(
         gamma_channel(color.r),

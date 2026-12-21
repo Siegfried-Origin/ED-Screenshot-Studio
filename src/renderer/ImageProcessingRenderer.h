@@ -25,6 +25,10 @@
 #include <atomic>
 
 #define COMPOSITING_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
+
+// Format of the sRGB encoded target.
+#define LDR_FORMAT VK_FORMAT_R8G8B8A8_UNORM
+
 #define BLOOM_MAX_STEPS 6
 
 class ImageProcessingRenderer
@@ -61,6 +65,10 @@ public:
     void setVibrance(float vibrance);
     void setSaturation(float saturation);
     void setGamma(float gamma);
+
+    // Operator mapping the highlights to the range of the LDR target. The HDR
+    // target is left as is.
+    void setToneMapping(ToneMapping toneMapping);
 
     void setBloomMix(float mix);
 
@@ -99,6 +107,8 @@ public:
     float saturation()  const { return _standardAdjustmentsParams.saturation; }
     float gamma()       const { return _standardAdjustmentsParams.gamma; }
 
+    ToneMapping toneMapping() const { return (ToneMapping)_toneMappingParams.toneMapping; }
+
     float bloomMix()    const { return _mixParams.mixFactor; }
 
     float focusDepth()          const { return _depthOfFieldParams.focusDepth; }
@@ -127,6 +137,7 @@ private:
     // Copy the parameters to the GPU buffers.
     void uploadExposureParams();
     void uploadStandardAdjustmentsParams();
+    void uploadToneMappingParams();
     void uploadMixParams();
     void uploadDepthOfFieldParams();
 
@@ -156,6 +167,7 @@ private:
 
     DescriptorSetUniformBuffer* _exposureParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _standardAdjustmentsParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _toneMappingParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _mixParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _depthOfFieldParamsDescriptor = nullptr;
 
@@ -184,6 +196,11 @@ private:
     StandardAdjustmentsParams _standardAdjustmentsParams;
     GPU::Buffer* _standardAdjustmentsParamsBuffer = nullptr;
     StandardAdjustmentsParams* _mappedStandardAdjustmentsParams = nullptr;
+
+    // Tone mapping parameters
+    ToneMappingParams _toneMappingParams;
+    GPU::Buffer* _toneMappingParamsBuffer = nullptr;
+    ToneMappingParams* _mappedToneMappingParams = nullptr;
 
     // Bloom resources
     BloomResources* _bloomResources = nullptr;
@@ -224,6 +241,9 @@ private:
 
     const VkShaderStageFlags STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS =
         PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::STANDARD_ADJUSTMENTS_PARAMS);
+
+    const VkShaderStageFlags TONE_MAPPING_PARAMS_STAGE_FLAGS =
+        PipelineToSRGB::stageFlagsForParam(PipelineToSRGB::TONE_MAPPING_PARAMS);
 
     const VkShaderStageFlags MIX_PARAMS_STAGE_FLAGS =
         PipelineMix::stageFlagsForParam(PipelineMix::MIX_PARAMS);

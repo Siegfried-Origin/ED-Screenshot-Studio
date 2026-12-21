@@ -469,6 +469,8 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
         _saturation  = _imageProcessingRenderer->saturation();
         _gamma       = _imageProcessingRenderer->gamma();
 
+        _toneMapping = (int)_imageProcessingRenderer->toneMapping();
+
         _bloomMix    = _imageProcessingRenderer->bloomMix();
 
         _hasZBuffer         = _pDocument->hasZBuffer();
@@ -915,6 +917,21 @@ void GUI::controlsPanel()
 
         if (ImGui::SliderFloat("Gamma",         &_gamma,         0.1f, 4.0f))   { _imageProcessingRenderer->setGamma(_gamma); }
 
+        if (ImGui::Combo("Tone Mapping", &_toneMapping, "None\0AgX\0AgX Punchy\0ACES Filmic\0")) {
+            _imageProcessingRenderer->setToneMapping((ToneMapping)_toneMapping);
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            ImGui::SetTooltip(
+                "Brings the highlights back into the range of the display\n"
+                "None: bright colors are clipped\n"
+                "AgX: soft contrast, bright colors fade smoothly to white\n"
+                "AgX Punchy: AgX with more contrast and saturation\n"
+                "ACES Filmic: strong contrast, deep blacks\n"
+                "Not applied to the TIFF and OpenEXR files written by Save As, which stay HDR"
+            );
+        }
+
         ImGui::SeparatorText("Effects");
 
         if (ImGui::SliderFloat("Bloom Factor", &_bloomMix,      0.0f, 0.2f))    { _imageProcessingRenderer->setBloomMix(_bloomMix); }
@@ -1351,7 +1368,7 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
             _processedImageLDR = new GPU::Image(
                 device(),
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, // TODO
-                VK_FORMAT_R8G8B8A8_UNORM,
+                LDR_FORMAT,
                 _pDocument->imageRGB().width(),
                 _pDocument->imageRGB().height()
             );

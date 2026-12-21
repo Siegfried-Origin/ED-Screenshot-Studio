@@ -9,16 +9,18 @@
 PipelineToSRGB::PipelineToSRGB(
     const GPU::Device& device,
     const GPU::PipelineCache& pipelineCache,
+    VkFormat outputFormat,
     const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags)
     : IPipelineQuad(
         "PipelineToSRGB",
         device,
         pipelineCache,
-        { VK_FORMAT_R8G8B8A8_UNORM },
+        { outputFormat },
         to_sRGB_frag_size,
         to_sRGB_frag,
         {
-            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_RENDER]),
+            DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[INPUT_RENDER]),
+            DescriptorSetUniformBuffer::        layoutBindings(stageFlags[TONE_MAPPING_PARAMS])
         }
     )
 {
@@ -31,6 +33,7 @@ PipelineToSRGB::PipelineToSRGB(
 void PipelineToSRGB::cmdRender(
     VkCommandBuffer commandBuffer,
     const DescriptorSetCombinedImageSampler& input,
+    const DescriptorSetUniformBuffer& toneMappingParams,
     VkImageView target) const
 {
     input.bind(
@@ -38,6 +41,13 @@ void PipelineToSRGB::cmdRender(
         VK_PIPELINE_BIND_POINT_GRAPHICS,
         pipelineLayout(),
         SET_IMAGE
+    );
+
+    toneMappingParams.bind(
+        commandBuffer,
+        VK_PIPELINE_BIND_POINT_GRAPHICS,
+        pipelineLayout(),
+        SET_PARAMS
     );
 
     cmdBindPipeline(commandBuffer);

@@ -84,6 +84,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Extra image for bloom effect
         DescriptorSetUniformBuffer::layoutBindings(EXPOSURE_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS),
+        DescriptorSetUniformBuffer::layoutBindings(TONE_MAPPING_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(MIX_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(DEPTH_OF_FIELD_PARAMS_STAGE_FLAGS)
     };
@@ -116,6 +117,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
 
     _exposureParamsDescriptor               = new DescriptorSetUniformBuffer(device, *_descriptorPool, EXPOSURE_PARAMS_STAGE_FLAGS);
     _standardAdjustmentsParamsDescriptor    = new DescriptorSetUniformBuffer(device, *_descriptorPool, STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS);
+    _toneMappingParamsDescriptor            = new DescriptorSetUniformBuffer(device, *_descriptorPool, TONE_MAPPING_PARAMS_STAGE_FLAGS);
     _mixParamsDescriptor                    = new DescriptorSetUniformBuffer(device, *_descriptorPool, MIX_PARAMS_STAGE_FLAGS);
     _depthOfFieldParamsDescriptor           = new DescriptorSetUniformBuffer(device, *_descriptorPool, DEPTH_OF_FIELD_PARAMS_STAGE_FLAGS);
 
@@ -155,8 +157,9 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     {
         std::array<VkShaderStageFlags, PipelineToSRGB::N_PARAMS> toSRGBStageFlags;
         toSRGBStageFlags[PipelineToSRGB::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
-        
-        _pipelineToSRGB = new PipelineToSRGB(device, pipelineCache, toSRGBStageFlags);
+        toSRGBStageFlags[PipelineToSRGB::TONE_MAPPING_PARAMS] = TONE_MAPPING_PARAMS_STAGE_FLAGS;
+
+        _pipelineToSRGB = new PipelineToSRGB(device, pipelineCache, LDR_FORMAT, toSRGBStageFlags);
     }
 
     {
@@ -200,6 +203,19 @@ ImageProcessingRenderer::ImageProcessingRenderer(
 
     _standardAdjustmentsParamsBuffer->bind();
     _mappedStandardAdjustmentsParams = (StandardAdjustmentsParams*)(_standardAdjustmentsParamsBuffer->mappedMemory());
+
+    // Create tone mapping parameters buffer
+    _toneMappingParamsBuffer = new GPU::Buffer(
+        device,
+        sizeof(ToneMappingParams),
+        _toneMappingParamsDescriptor->bufferUsage(),
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    );
+
+    _toneMappingParamsDescriptor->update(*_toneMappingParamsBuffer);
+
+    _toneMappingParamsBuffer->bind();
+    _mappedToneMappingParams = (ToneMappingParams*)(_toneMappingParamsBuffer->mappedMemory());
 
     // Create bloom resources
     _bloomResources = new BloomResources(device, *_descriptorPool, COMPOSITING_FORMAT, BLOOM_MAX_STEPS);
@@ -255,6 +271,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 
     delete _exposureParamsDescriptor;
     delete _standardAdjustmentsParamsDescriptor;
+    delete _toneMappingParamsDescriptor;
     delete _mixParamsDescriptor;
     delete _depthOfFieldParamsDescriptor;
 
@@ -279,6 +296,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 
     delete _exposureParamsBuffer;
     delete _standardAdjustmentsParamsBuffer;
+    delete _toneMappingParamsBuffer;
     delete _mixParamsBuffer;
     delete _depthOfFieldParamsBuffer;
 
@@ -524,6 +542,13 @@ void ImageProcessingRenderer::setGamma(float gamma)
 }
 
 
+void ImageProcessingRenderer::setToneMapping(ToneMapping toneMapping)
+{
+    _toneMappingParams.toneMapping = (int)toneMapping;
+    uploadToneMappingParams();
+}
+
+
 void ImageProcessingRenderer::setBloomMix(float mix)
 {
     _mixParams.mixFactor = mix;
@@ -612,6 +637,13 @@ void ImageProcessingRenderer::uploadStandardAdjustmentsParams()
 }
 
 
+void ImageProcessingRenderer::uploadToneMappingParams()
+{
+    std::memcpy(_mappedToneMappingParams, &_toneMappingParams, sizeof(ToneMappingParams));
+    _needsRender = true;
+}
+
+
 void ImageProcessingRenderer::uploadMixParams()
 {
     std::memcpy(_mappedMixParams, &_mixParams, sizeof(MixParams));
@@ -644,6 +676,8 @@ void ImageProcessingRenderer::setDefaultParameters()
     setVibrance     (0.0f);
     setSaturation   (0.0f);
     setGamma        (1.0f);
+
+    setToneMapping  (ToneMapping::None);
 
     setBloomMix     (0.0f);
 
@@ -885,6 +919,7 @@ void ImageProcessingRenderer::cmdRender(
         _pipelineToSRGB->cmdRender(
             commandBuffer,
             srcDescriptor,
+            *_toneMappingParamsDescriptor,
             targetLDR.imageView()
         );
     }

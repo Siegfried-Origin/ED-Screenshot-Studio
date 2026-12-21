@@ -166,6 +166,9 @@ private:
     float _saturation       = 0.0f;
     float _gamma            = 1.0f;
 
+    // Value of ToneMapping, as an int for the combo box.
+    int _toneMapping        = 0;
+
     float _bloomMix         = 0.0f;
 
     // Depth of field, needs the ZBuffer of the document.

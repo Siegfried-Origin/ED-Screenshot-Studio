@@ -24,6 +24,20 @@ struct ExposureParams
 };
 
 
+// Operators mapping the linear image, whose highlights go over 1, to the
+// range of the display.
+#define TONE_MAPPING_NONE       0   // Clips the highlights
+#define TONE_MAPPING_AGX        1   // Soft contrast, neutral colors
+#define TONE_MAPPING_AGX_PUNCHY 2   // AgX with more contrast and saturation
+#define TONE_MAPPING_ACES       3   // Strong contrast
+
+struct ToneMappingParams
+{
+    // One of the TONE_MAPPING_* values.
+    int toneMapping;
+};
+
+
 struct MixParams
 {
     float mixFactor;
