@@ -33,7 +33,6 @@ function(compile_shader shader_source shader_output)
 endfunction()
 
 set(SHADERS
-    shader/exposure.frag
     shader/mix.frag
     shader/quad.vert
     shader/standard_adjustments.frag
@@ -82,7 +81,6 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/IPipelineCompute.cpp
     pipeline/IPipelineGraphics.cpp
     pipeline/IPipelineQuad.cpp
-    pipeline/PipelineExposure.cpp
     pipeline/PipelineMix.cpp
     pipeline/PipelineStandardAdjustments.cpp
     pipeline/PipelineToHDR.cpp

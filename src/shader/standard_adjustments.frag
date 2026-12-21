@@ -8,8 +8,8 @@ layout(location = 0) out vec4 o_color;
 
 
 // Adjustments of the Basic panel of Lightroom / Camera Raw, applied in the same
-// order: white balance, tone (contrast, highlights, shadows, whites, blacks),
-// presence (texture, clarity, vibrance, saturation).
+// order: exposure, white balance, tone (contrast, highlights, shadows, whites,
+// blacks), presence (texture, clarity, vibrance, saturation).
 //
 // All tonal operations work on luminance in log2 exposure space (stops relative
 // to middle grey Yg) and are applied to RGB as a ratio, so hue and saturation
@@ -123,7 +123,7 @@ vec3 applyWhiteBalance(vec3 rgb, float temperature, float tint)
 float sampleLogLuminance(vec2 uv)
 {
     const vec3 c = max(texture(i_image, uv).rgb, vec3(0.0));
-    return calc_e(calc_Y(c));
+    return calc_e(calc_Y(c)) + _standardAdjustments.params.exposure;
 }
 
 
@@ -273,7 +273,9 @@ vec3 applyVibrance(vec3 rgb, float vibrance)
 
 void main()
 {
-    const vec3 source = max(texture(i_image, i_uv).rgb, vec3(0.0));
+    const float exposure = _standardAdjustments.params.exposure;
+
+    const vec3 source = exp2(exposure) * max(texture(i_image, i_uv).rgb, vec3(0.0));
 
     // --- White balance -------------------------------------------------------
     vec3 color = applyWhiteBalance(
@@ -283,10 +285,10 @@ void main()
     );
 
     // --- Luminance layers ----------------------------------------------------
-    // From the source only, independently of any adjustment (white balance
-    // keeps the luminance).
+    // From the exposed source only, independently of any other adjustment
+    // (white balance keeps the luminance).
     const float Ysrc   = calc_Y(source);
-    const float eSrc   = calc_e(Ysrc);
+    const float eSrc   = sampleLogLuminance(i_uv);
 
     float e = eSrc;
 

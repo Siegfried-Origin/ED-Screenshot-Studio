@@ -18,12 +18,6 @@ using uint = uint32_t;
 
 #endif // __cplusplus
 
-struct ExposureParams
-{
-    float exposure;
-};
-
-
 // Operators mapping the linear image, whose highlights go over 1, to the
 // range of the display.
 #define TONE_MAPPING_NONE       0   // Clips the highlights
@@ -94,7 +88,8 @@ struct StandardAdjustmentsParams
     float temperature;
     float tint;
 
-    // Tone
+    // Tone, with the exposure in stops
+    float exposure;
     float contrast;
     float highlights;
     float shadows;

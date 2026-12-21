@@ -4,7 +4,6 @@
 
 #include <io/Document.h>
 
-#include <pipeline/PipelineExposure.h>
 #include <pipeline/PipelineMix.h>
 #include <pipeline/PipelineStandardAdjustments.h>
 #include <pipeline/PipelineToHDR.h>
@@ -92,7 +91,7 @@ public:
 
     float temperature() const { return _standardAdjustmentsParams.temperature; }
     float tint()        const { return _standardAdjustmentsParams.tint; }
-    float exposure()    const { return _exposureParams.exposure; }
+    float exposure()    const { return _standardAdjustmentsParams.exposure; }
     float contrast()    const { return _standardAdjustmentsParams.contrast; }
     float highlights()  const { return _standardAdjustmentsParams.highlights; }
     float shadows()     const { return _standardAdjustmentsParams.shadows; }
@@ -132,7 +131,6 @@ public:
 
 private:
     // Copy the parameters to the GPU buffers.
-    void uploadExposureParams();
     void uploadStandardAdjustmentsParams();
     void uploadToneMappingParams();
     void uploadMixParams();
@@ -162,13 +160,11 @@ private:
     // 1 extra descriptor is used for bloom effect
     std::array<DescriptorSetCombinedImageSampler*, 3> _imageProcessedDescriptor = { nullptr };
 
-    DescriptorSetUniformBuffer* _exposureParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _standardAdjustmentsParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _toneMappingParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _mixParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _depthOfFieldParamsDescriptor = nullptr;
 
-    PipelineExposure*               _pipelineExposure               = nullptr;
     PipelineStandardAdjustments*    _pipelineStandardAdjustments    = nullptr;
     PipelineToHDR*                  _pipelineToHDR                  = nullptr;
     PipelineToSRGB*                 _pipelineToSRGB                 = nullptr;
@@ -183,11 +179,6 @@ private:
     // Ping pong images for processed image
     // 1 extra image is used for bloom effect
     std::array<GPU::Image*, 3> _imageProcessed = { nullptr };
-
-    // Exposure parameters
-    ExposureParams _exposureParams;
-    GPU::Buffer* _exposureParamsBuffer = nullptr;
-    ExposureParams* _mappedExposureParams = nullptr;
 
     // Standard adjustments parameters
     StandardAdjustmentsParams _standardAdjustmentsParams;
@@ -222,17 +213,14 @@ private:
     std::atomic<bool> _needsRender = true;
 
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
-        PipelineExposure::  stageFlagsForParam(PipelineExposure::   INPUT_RENDER)   |
         DepthOfField::      stageFlagsForParam(DepthOfField::       INPUT_IMAGE)    |
         DepthOfField::      stageFlagsForParam(DepthOfField::       INPUT_ZBUFFER)  |
         Bloom::             stageFlagsForParam(Bloom::              INPUT_IMAGE)    |
         PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_A)        |
         PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_B)        |
+        PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::INPUT_RENDER) |
         PipelineToHDR::     stageFlagsForParam(PipelineToHDR::      INPUT_RENDER)   |
         PipelineToSRGB::    stageFlagsForParam(PipelineToSRGB::     INPUT_RENDER);
-
-    const VkShaderStageFlags EXPOSURE_PARAMS_STAGE_FLAGS =
-        PipelineExposure::stageFlagsForParam(PipelineExposure::EXPOSURE_PARAMS);
 
     const VkShaderStageFlags STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS =
         PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::STANDARD_ADJUSTMENTS_PARAMS);
