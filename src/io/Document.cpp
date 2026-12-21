@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 
 
 Document::Document(
@@ -48,19 +49,29 @@ Document::Document(
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
     );
 
-    GPU::Buffer stagingBufferZ(
-        _device,
-        width * height * sizeof(float),
-        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-    );
+    // The depth is only uploaded when the image has one.
+    std::unique_ptr<GPU::Buffer> stagingBufferZ;
 
-    for (auto& buffer : { &stagingBufferRGB, &stagingBufferZ }) {
+    if (_hasZBuffer) {
+        stagingBufferZ = std::make_unique<GPU::Buffer>(
+            _device,
+            width * height * sizeof(float),
+            VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+        );
+    }
+
+    std::vector<GPU::Buffer*> stagingBuffers = { &stagingBufferRGB };
+
+    if (stagingBufferZ) {
+        stagingBuffers.push_back(stagingBufferZ.get());
+    }
+
+    for (GPU::Buffer* buffer : stagingBuffers) {
         buffer->bind();
     }
 
     void* pDataRGB = stagingBufferRGB.mappedMemory();
-    void* pDataZ = stagingBufferZ.mappedMemory();
 
     // We need to add an alpha channel to the RGB data for the GPU image, so we create a new buffer with 4 channels.
     for (uint32_t y = 0; y < height; y++) {
@@ -74,14 +85,11 @@ Document::Document(
         }
     }
 
-    if (_hasZBuffer) {
-        std::memcpy(pDataZ, z.data(), width * height * sizeof(float));
-    }
-    else {
-        std::memset(pDataZ, 0, width * height * sizeof(float));
+    if (stagingBufferZ) {
+        std::memcpy(stagingBufferZ->mappedMemory(), z.data(), width * height * sizeof(float));
     }
 
-    for (auto& buffer : { &stagingBufferRGB, &stagingBufferZ }) {
+    for (GPU::Buffer* buffer : stagingBuffers) {
         buffer->refreshHostToDeviceMemory();
         buffer->unbind();
     }
@@ -94,12 +102,14 @@ Document::Document(
         width, height
     );
 
-    _pImageZ = new GPU::Image(
-        _device,
-        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-        VK_FORMAT_R32_SFLOAT,
-        width, height
-    );
+    if (_hasZBuffer) {
+        _pImageZ = new GPU::Image(
+            _device,
+            VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+            VK_FORMAT_R32_SFLOAT,
+            width, height
+        );
+    }
 
     // Tranfer data from staging buffers to GPU images. The queue is only
     // locked from here: reading the file above can take a while.
@@ -142,28 +152,30 @@ Document::Document(
     );
 
     // Copy Z
-    _pImageZ->cmdBarrierTransition(
-        commandBuffer,
-        VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_ACCESS_TRANSFER_WRITE_BIT,
-        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-    );
+    if (_hasZBuffer) {
+        _pImageZ->cmdBarrierTransition(
+            commandBuffer,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+        );
 
-    const VkBufferImageCopy copyRegionZ = {
-        0, 0, 0,                                    // bufferOffset, bufferRowLength, bufferImageHeight
-        { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },     // imageSubresource
-        { 0, 0, 0 },                                // imageOffset
-        { width, height, 1 }                        // imageExtent
-    };
+        const VkBufferImageCopy copyRegionZ = {
+            0, 0, 0,                                    // bufferOffset, bufferRowLength, bufferImageHeight
+            { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },     // imageSubresource
+            { 0, 0, 0 },                                // imageOffset
+            { width, height, 1 }                        // imageExtent
+        };
 
-    vkCmdCopyBufferToImage(
-        commandBuffer,
-        stagingBufferZ.buffer(),
-        _pImageZ->image(),
-        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-        1,
-        &copyRegionZ
-    );
+        vkCmdCopyBufferToImage(
+            commandBuffer,
+            stagingBufferZ->buffer(),
+            _pImageZ->image(),
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            1,
+            &copyRegionZ
+        );
+    }
 
     vkEndCommandBuffer(commandBuffer);
 

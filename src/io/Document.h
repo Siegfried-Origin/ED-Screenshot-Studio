@@ -26,6 +26,7 @@ public:
     VkFormat format() const { return _pImageRGB->format(); }
 
     GPU::Image& imageRGB() const { return *_pImageRGB; }
+    // Only exists when the document has a ZBuffer, see hasZBuffer().
     GPU::Image& imageZ() const { return *_pImageZ; }
     bool hasZBuffer() const { return _hasZBuffer; }
 
