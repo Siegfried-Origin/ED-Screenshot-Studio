@@ -4,6 +4,7 @@
 
 #include <io/Document.h>
 
+#include <pipeline/PipelineLuminanceLayers.h>
 #include <pipeline/PipelineMix.h>
 #include <pipeline/PipelineStandardAdjustments.h>
 #include <pipeline/PipelineToHDR.h>
@@ -24,6 +25,7 @@
 #include <atomic>
 
 #define COMPOSITING_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
+#define LUMINANCE_LAYERS_FORMAT VK_FORMAT_R16G16_SFLOAT
 
 // Format of the sRGB encoded target: 16 bits per channel, for the exports.
 #define LDR_FORMAT VK_FORMAT_R16G16B16A16_UNORM
@@ -142,6 +144,9 @@ private:
     // True when the bloom is mixed in the image.
     bool bloomEnabled() const;
 
+    // True when an adjustment uses the luminance layers.
+    bool localAdjustmentsEnabled() const;
+
     void createImages(uint32_t width, uint32_t height);
     void destroyImages();
 
@@ -160,11 +165,14 @@ private:
     // 1 extra descriptor is used for bloom effect
     std::array<DescriptorSetCombinedImageSampler*, 3> _imageProcessedDescriptor = { nullptr };
 
+    DescriptorSetCombinedImageSampler* _luminanceLayersDescriptor = nullptr;
+
     DescriptorSetUniformBuffer* _standardAdjustmentsParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _toneMappingParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _mixParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _depthOfFieldParamsDescriptor = nullptr;
 
+    PipelineLuminanceLayers*        _pipelineLuminanceLayers        = nullptr;
     PipelineStandardAdjustments*    _pipelineStandardAdjustments    = nullptr;
     PipelineToHDR*                  _pipelineToHDR                  = nullptr;
     PipelineToSRGB*                 _pipelineToSRGB                 = nullptr;
@@ -179,6 +187,12 @@ private:
     // Ping pong images for processed image
     // 1 extra image is used for bloom effect
     std::array<GPU::Image*, 3> _imageProcessed = { nullptr };
+
+    // Luminance layers of the input of the standard adjustments, kept between
+    // two renders: they are only computed again when this input changed, not
+    // when an adjustment did.
+    GPU::Image* _luminanceLayers = nullptr;
+    bool _luminanceLayersOutdated = true;
 
     // Standard adjustments parameters
     StandardAdjustmentsParams _standardAdjustmentsParams;
@@ -218,7 +232,9 @@ private:
         Bloom::             stageFlagsForParam(Bloom::              INPUT_IMAGE)    |
         PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_A)        |
         PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_B)        |
+        PipelineLuminanceLayers::    stageFlagsForParam(PipelineLuminanceLayers::    INPUT_RENDER) |
         PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::INPUT_RENDER) |
+        PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::INPUT_LAYERS) |
         PipelineToHDR::     stageFlagsForParam(PipelineToHDR::      INPUT_RENDER)   |
         PipelineToSRGB::    stageFlagsForParam(PipelineToSRGB::     INPUT_RENDER);
 

@@ -26,6 +26,8 @@ layout(location = 0) out vec4 o_color;
 //  - mid:  medium scale details (local contrast), changed by Clarity.
 //  - fine: small scale details (surface texture), changed by Texture.
 //
+// The blurs separating the layers are computed by luminance_layers.frag.
+//
 // Whites and Blacks are global: they move the ends of the tonal range once the
 // layers are recombined. Whites works in stops, Blacks on display encoded
 // values, where the deep shadows are not squeezed against 0: it moves the
@@ -115,77 +117,6 @@ vec3 applyWhiteBalance(vec3 rgb, float temperature, float tint)
     const vec3 result = gamutCompress(xyzToLinearSRGB(xyz));
 
     return scaleToLuminance(result, calc_Y(result), calc_Y(rgb));
-}
-
-
-// --- Luminance layers --------------------------------------------------------
-
-float sampleLogLuminance(vec2 uv)
-{
-    const vec3 c = max(texture(i_image, uv).rgb, vec3(0.0));
-    return calc_e(calc_Y(c)) + _standardAdjustments.params.exposure;
-}
-
-
-// Edge-aware (bilateral) blur of the log luminance: base layer.
-// Large spatial support for clarity / local tone, range weighting avoids halos.
-float computeLogBase(float eCenter)
-{
-    const int   RADIUS  = 6;
-    const float STEP    = 3.0;          // pixels between taps (bilinear filtered)
-    const float SIGMA_S = 8.0;          // pixels
-    const float SIGMA_R = 1.0;          // stops
-
-    vec2 texelSize = 1.0 / vec2(textureSize(i_image, 0));
-
-    float sum    = 0.0;
-    float weight = 0.0;
-
-    for (int s = -RADIUS; s <= RADIUS; ++s) {
-        for (int t = -RADIUS; t <= RADIUS; ++t) {
-            vec2  offset = vec2(float(s), float(t)) * STEP;
-            float d2     = dot(offset, offset);
-
-            float e  = sampleLogLuminance(i_uv + offset * texelSize);
-            float de = e - eCenter;
-
-            // Spatial and range gaussians, in a single exp()
-            float w = exp(-d2 / (2.0 * SIGMA_S * SIGMA_S)
-                          - (de * de) / (2.0 * SIGMA_R * SIGMA_R));
-
-            sum    += e * w;
-            weight += w;
-        }
-    }
-
-    return sum / max(weight, 1e-6);
-}
-
-
-// Small gaussian blur of the log luminance: separates the fine texture from
-// the medium scale details.
-float computeLogSmall()
-{
-    const int   RADIUS  = 1;
-    const float STEP    = 1.5;          // pixels between taps (bilinear filtered)
-    const float SIGMA_S = 1.5;          // pixels
-
-    vec2 texelSize = 1.0 / vec2(textureSize(i_image, 0));
-
-    float sum    = 0.0;
-    float weight = 0.0;
-
-    for (int s = -RADIUS; s <= RADIUS; ++s) {
-        for (int t = -RADIUS; t <= RADIUS; ++t) {
-            vec2  offset = vec2(float(s), float(t)) * STEP;
-            float w      = exp(-dot(offset, offset) / (2.0 * SIGMA_S * SIGMA_S));
-
-            sum    += sampleLogLuminance(i_uv + offset * texelSize) * w;
-            weight += w;
-        }
-    }
-
-    return sum / weight;
 }
 
 
@@ -285,16 +216,16 @@ void main()
     );
 
     // --- Luminance layers ----------------------------------------------------
-    // From the exposed source only, independently of any other adjustment
-    // (white balance keeps the luminance).
+    // From the source only, independently of any adjustment (white balance
+    // keeps the luminance). The exposure shifts them all by the same amount.
     const float Ysrc   = calc_Y(source);
-    const float eSrc   = sampleLogLuminance(i_uv);
+    const float eSrc   = calc_e(Ysrc);
 
     float e = eSrc;
 
-    // The layers are only needed by the local adjustments. Their blurs are by
-    // far the most expensive part of this pass: skip them when unused, the
-    // layers would add up to the source unchanged.
+    // The layers are only needed by the local adjustments, and only computed
+    // then: they would add up to the source unchanged. Keep this condition in
+    // sync with ImageProcessingRenderer::localAdjustmentsEnabled().
     const bool localAdjustments =
         _standardAdjustments.params.contrast   != 0.0 ||
         _standardAdjustments.params.highlights != 0.0 ||
@@ -303,8 +234,10 @@ void main()
         _standardAdjustments.params.clarity    != 0.0;
 
     if (localAdjustments) {
-        const float eSmall = computeLogSmall();
-        const float eBase  = computeLogBase(eSrc);
+        const vec2 layers = texture(i_layers, i_uv).xy + exposure;
+
+        const float eSmall = layers.x;
+        const float eBase  = layers.y;
 
         const float fine = eSrc   - eSmall;
         const float mid  = eSmall - eBase;

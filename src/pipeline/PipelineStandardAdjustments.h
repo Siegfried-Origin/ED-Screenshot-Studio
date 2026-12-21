@@ -14,6 +14,7 @@ public:
     enum Params
     {
         INPUT_RENDER = 0,
+        INPUT_LAYERS,
         STANDARD_ADJUSTMENTS_PARAMS,
         N_PARAMS
     };
@@ -28,6 +29,7 @@ public:
     void cmdRender(
         VkCommandBuffer commandBuffer,
         const DescriptorSetCombinedImageSampler& input,
+        const DescriptorSetCombinedImageSampler& luminanceLayers,
         const DescriptorSetUniformBuffer& standardAdjustmentsParams,
         VkImageView target
     ) const;
@@ -36,6 +38,7 @@ public:
     {
         switch (param) {
             case INPUT_RENDER:                  return VK_SHADER_STAGE_FRAGMENT_BIT;
+            case INPUT_LAYERS:                  return VK_SHADER_STAGE_FRAGMENT_BIT;
             case STANDARD_ADJUSTMENTS_PARAMS:   return VK_SHADER_STAGE_FRAGMENT_BIT;
             default:                            return 0;
         }

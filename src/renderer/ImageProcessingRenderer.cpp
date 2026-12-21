@@ -79,6 +79,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Ping image
         DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Pong image
         DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Extra image for bloom effect
+        DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Luminance layers
         DescriptorSetUniformBuffer::layoutBindings(STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(TONE_MAPPING_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(MIX_PARAMS_STAGE_FLAGS),
@@ -111,6 +112,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         _imageProcessedDescriptor[i] = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
     }
 
+    _luminanceLayersDescriptor              = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
     _standardAdjustmentsParamsDescriptor    = new DescriptorSetUniformBuffer(device, *_descriptorPool, STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS);
     _toneMappingParamsDescriptor            = new DescriptorSetUniformBuffer(device, *_descriptorPool, TONE_MAPPING_PARAMS_STAGE_FLAGS);
     _mixParamsDescriptor                    = new DescriptorSetUniformBuffer(device, *_descriptorPool, MIX_PARAMS_STAGE_FLAGS);
@@ -127,8 +129,16 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     }
 
     {
+        std::array<VkShaderStageFlags, PipelineLuminanceLayers::N_PARAMS> luminanceLayersStageFlags;
+        luminanceLayersStageFlags[PipelineLuminanceLayers::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
+
+        _pipelineLuminanceLayers = new PipelineLuminanceLayers(device, pipelineCache, LUMINANCE_LAYERS_FORMAT, luminanceLayersStageFlags);
+    }
+
+    {
         std::array<VkShaderStageFlags, PipelineStandardAdjustments::N_PARAMS> standardAdjustmentsStageFlags;
         standardAdjustmentsStageFlags[PipelineStandardAdjustments::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
+        standardAdjustmentsStageFlags[PipelineStandardAdjustments::INPUT_LAYERS] = IMAGE_PROCESSED_STAGE_FLAGS;
         standardAdjustmentsStageFlags[PipelineStandardAdjustments::STANDARD_ADJUSTMENTS_PARAMS] = STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS;
 
         _pipelineStandardAdjustments = new PipelineStandardAdjustments(device, pipelineCache, COMPOSITING_FORMAT, standardAdjustmentsStageFlags);
@@ -243,6 +253,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 {
     destroyImages();
 
+    delete _luminanceLayersDescriptor;
     delete _standardAdjustmentsParamsDescriptor;
     delete _toneMappingParamsDescriptor;
     delete _mixParamsDescriptor;
@@ -258,6 +269,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 
     vkDestroySampler(_device.device(), _samplerProcessed, nullptr);
 
+    delete _pipelineLuminanceLayers;
     delete _pipelineStandardAdjustments;
     delete _pipelineToHDR;
     delete _pipelineToSRGB;
@@ -292,6 +304,7 @@ void ImageProcessingRenderer::setDocument(Document& document)
         _imageZbufferDescriptor->update(_samplerProcessed, *_inputZbuffer);
     }
 
+    _pipelineLuminanceLayers    ->resize(document.width(), document.height());
     _pipelineStandardAdjustments->resize(document.width(), document.height());
     _pipelineToHDR              ->resize(document.width(), document.height());
     _pipelineToSRGB             ->resize(document.width(), document.height());
@@ -483,6 +496,16 @@ bool ImageProcessingRenderer::bloomEnabled() const
 }
 
 
+bool ImageProcessingRenderer::localAdjustmentsEnabled() const
+{
+    return _standardAdjustmentsParams.contrast   != 0.0f
+        || _standardAdjustmentsParams.highlights != 0.0f
+        || _standardAdjustmentsParams.shadows    != 0.0f
+        || _standardAdjustmentsParams.texture    != 0.0f
+        || _standardAdjustmentsParams.clarity    != 0.0f;
+}
+
+
 void ImageProcessingRenderer::uploadStandardAdjustmentsParams()
 {
     std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
@@ -500,6 +523,7 @@ void ImageProcessingRenderer::uploadToneMappingParams()
 void ImageProcessingRenderer::uploadMixParams()
 {
     std::memcpy(_mappedMixParams, &_mixParams, sizeof(MixParams));
+    _luminanceLayersOutdated = true;
     _needsRender = true;
 }
 
@@ -507,6 +531,7 @@ void ImageProcessingRenderer::uploadMixParams()
 void ImageProcessingRenderer::uploadDepthOfFieldParams()
 {
     std::memcpy(_mappedDepthOfFieldParams, &_depthOfFieldParams, sizeof(DepthOfFieldParams));
+    _luminanceLayersOutdated = true;
     _needsRender = true;
 }
 
@@ -664,6 +689,32 @@ void ImageProcessingRenderer::cmdRender(
         srcDescriptor = _imageProcessedDescriptor[iPingPong];
     }
 
+    // Luminance layers pass. Skipped when the layers are not used, or are still
+    // the ones of the image to adjust.
+    if (localAdjustmentsEnabled() && _luminanceLayersOutdated) {
+        src->cmdBarrierTransition(
+            commandBuffer,
+            PipelineLuminanceLayers::inputStageMask(),
+            PipelineLuminanceLayers::inputAccessMask(),
+            PipelineLuminanceLayers::inputLayout()
+        );
+
+        _luminanceLayers->cmdBarrierTransition(
+            commandBuffer,
+            PipelineLuminanceLayers::targetStageMask(),
+            PipelineLuminanceLayers::targetAccessMask(),
+            PipelineLuminanceLayers::targetLayout()
+        );
+
+        _pipelineLuminanceLayers->cmdRender(
+            commandBuffer,
+            *srcDescriptor,
+            _luminanceLayers->imageView()
+        );
+
+        _luminanceLayersOutdated = false;
+    }
+
     // Standard adjustments pass
     {
         GPU::Image& dst = *_imageProcessed[1 - iPingPong];
@@ -671,6 +722,14 @@ void ImageProcessingRenderer::cmdRender(
         iPingPong = 1 - iPingPong;
 
         src->cmdBarrierTransition(
+            commandBuffer,
+            PipelineStandardAdjustments::inputStageMask(),
+            PipelineStandardAdjustments::inputAccessMask(),
+            PipelineStandardAdjustments::inputLayout()
+        );
+
+        // Bound even when they are not used
+        _luminanceLayers->cmdBarrierTransition(
             commandBuffer,
             PipelineStandardAdjustments::inputStageMask(),
             PipelineStandardAdjustments::inputAccessMask(),
@@ -687,6 +746,7 @@ void ImageProcessingRenderer::cmdRender(
         _pipelineStandardAdjustments->cmdRender(
             commandBuffer,
             *srcDescriptor,
+            *_luminanceLayersDescriptor,
             *_standardAdjustmentsParamsDescriptor,
             dst.imageView()
         );
@@ -761,6 +821,16 @@ void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height)
 
         _imageProcessedDescriptor[i]->update(_samplerProcessed, *_imageProcessed[i]);
     }
+
+    _luminanceLayers = new GPU::Image(
+        _device,
+        _luminanceLayersDescriptor->imageUsage() | PipelineLuminanceLayers::targetUsage(),
+        LUMINANCE_LAYERS_FORMAT,
+        width, height
+    );
+
+    _luminanceLayersDescriptor->update(_samplerProcessed, *_luminanceLayers);
+    _luminanceLayersOutdated = true;
 }
 
 
@@ -770,4 +840,7 @@ void ImageProcessingRenderer::destroyImages()
         delete _imageProcessed[i];
         _imageProcessed[i] = nullptr;
     }
+
+    delete _luminanceLayers;
+    _luminanceLayers = nullptr;
 }

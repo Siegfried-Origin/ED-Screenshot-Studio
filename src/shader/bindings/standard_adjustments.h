@@ -11,7 +11,14 @@
 layout(set = SET_IMAGE, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_image;
 #endif
 
-#define SET_PARAMS 1
+#define SET_LAYERS 1
+#include "common/set_combined_image_sampler.h"
+
+#ifndef __cplusplus
+layout(set = SET_LAYERS, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_layers;
+#endif
+
+#define SET_PARAMS 2
 #include "common/set_uniform_buffer.h"
 
 #ifndef __cplusplus

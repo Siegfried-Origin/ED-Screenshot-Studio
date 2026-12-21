@@ -18,6 +18,7 @@ PipelineStandardAdjustments::PipelineStandardAdjustments(
         standard_adjustments_frag,
         {
             DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[INPUT_RENDER]),
+            DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[INPUT_LAYERS]),
             DescriptorSetUniformBuffer::        layoutBindings(stageFlags[STANDARD_ADJUSTMENTS_PARAMS])
         }
     )
@@ -31,11 +32,13 @@ PipelineStandardAdjustments::PipelineStandardAdjustments(
 void PipelineStandardAdjustments::cmdRender(
     VkCommandBuffer commandBuffer,
     const DescriptorSetCombinedImageSampler& input,
+    const DescriptorSetCombinedImageSampler& luminanceLayers,
     const DescriptorSetUniformBuffer& standardAdjustmentsParams,
     VkImageView target) const
 {
     for (const auto& [set, descriptorSet] : std::vector<std::pair<uint32_t, const IDescriptorSet*>>{
         { SET_IMAGE,  &input },
+        { SET_LAYERS, &luminanceLayers },
         { SET_PARAMS, &standardAdjustmentsParams }
     }) {
         descriptorSet->bind(
