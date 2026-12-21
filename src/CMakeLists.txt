@@ -83,6 +83,8 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/MaskTool.cpp
     app/PresetLibrary.cpp
     app/ToneCurveEditor.cpp
+    app/Translation.cpp
+    app/TranslationFrench.cpp
 
     descriptor/IDescriptorSet.cpp
     descriptor/DescriptorSetCombinedImageSampler.cpp
@@ -163,6 +165,11 @@ endif()
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/shader)
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_BINARY_DIR})
 target_compile_definitions(EDScreenshotStudio PRIVATE UNICODE _UNICODE)
+
+if (MSVC)
+    # The translations are UTF-8 strings (app/TranslationFrench.cpp)
+    target_compile_options(EDScreenshotStudio PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
+endif()
 
 target_link_libraries(EDScreenshotStudio PRIVATE SDL3::SDL3 Vulkan::Vulkan imgui zlib tiff tinyexr)
 
