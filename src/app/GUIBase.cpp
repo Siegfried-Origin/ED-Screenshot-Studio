@@ -260,7 +260,10 @@ void GUIBase::renderFrame()
         VK_THROW_IF_FAILED(vkQueueSubmit(_pDevice->queue(Queue::Graphics), 1, &submitInfo, _fences[Queue::Graphics]));
     }
 
-    _pSwapchain->present(_pDevice->queue(Queue::Graphics));
+    {
+        std::scoped_lock lock(queueMutex(Queue::Graphics));
+        _pSwapchain->present(_pDevice->queue(Queue::Graphics));
+    }
 
     _inFrame = false;
 }
