@@ -3,6 +3,10 @@
 
 #include <vkutils/util.h>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 
 Document::Document(
     const GPU::Device& device,
@@ -174,6 +178,48 @@ Document::Document(
 
     // Wait for the transfer to complete before deleting the staging buffers
     vkWaitForFences(_device.device(), 1, &fenceStaging, VK_TRUE, UINT64_MAX);
+
+    // Keep the depth for focus picking
+    if (_hasZBuffer) {
+        _z = std::move(z);
+        _zWidth = width;
+        _zHeight = height;
+
+        float farthest = std::numeric_limits<float>::max();
+
+        for (const float depth : _z) {
+            if (depth > 0.0f && depth < farthest) {
+                farthest = depth;
+            }
+        }
+
+        _farthestDepth = (farthest < std::numeric_limits<float>::max()) ? farthest : 0.0f;
+    }
+}
+
+
+float Document::focusDepthAt(float x, float y) const
+{
+    if (_z.empty()) {
+        return 0.0f;
+    }
+
+    // Search radius in pixels
+    const int radius = 2;
+
+    const int cx = std::clamp((int)std::floor(x), 0, (int)_zWidth - 1);
+    const int cy = std::clamp((int)std::floor(y), 0, (int)_zHeight - 1);
+
+    float closest = 0.0f;
+
+    for (int py = std::max(cy - radius, 0); py <= std::min(cy + radius, (int)_zHeight - 1); py++) {
+        for (int px = std::max(cx - radius, 0); px <= std::min(cx + radius, (int)_zWidth - 1); px++) {
+            // Reversed depth: the closest is the largest
+            closest = std::max(closest, _z[(size_t)py * _zWidth + px]);
+        }
+    }
+
+    return (closest > 0.0f) ? closest : _farthestDepth;
 }
 
 

@@ -76,6 +76,9 @@ private:
     // Shows the last error reported by setErrorMessage() in a modal popup.
     void errorPopup();
 
+    // Focuses the depth of field on an image position (pixels).
+    void setFocusPoint(const ImVec2& imagePoint);
+
     // Reports an error to the user. Safe to call from any thread.
     void setErrorMessage(const std::string& message);
 
@@ -164,6 +167,20 @@ private:
     float _gamma            = 1.0f;
 
     float _bloomMix         = 0.0f;
+
+    // Depth of field, needs the ZBuffer of the document.
+    bool _hasZBuffer        = false;
+    float _depthOfFieldBlur = 0.0f;
+    float _depthOfFieldRange = 0.0f;
+
+    // Depth of field rendering: 0 hybrid, 1 layered.
+    int _depthOfFieldMode   = 0;
+
+    // Aperture shape: polygonal (blades) or circular.
+    bool _apertureBlades        = true;
+    int _apertureBladeCount     = 7;
+    float _apertureRotation     = 0.0f;
+    float _apertureCurvature    = 0.0f;
 
     bool _hasSavedFilePath = false;
     std::filesystem::path _savedFilePath;

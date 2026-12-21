@@ -75,6 +75,18 @@ public:
     bool cropMode() const { return _cropMode; }
     void setCropMode(bool enabled);
 
+    // Focus picking: while enabled, a left click (or drag) on the image
+    // picks the focus point of the depth of field instead of panning.
+    // Exclusive with the crop mode.
+    bool focusPickMode() const { return _focusPickMode; }
+    void setFocusPickMode(bool enabled);
+
+    // Image-space position picked since the last call, if any.
+    bool takeFocusPick(ImVec2& imagePoint);
+
+    // Focus point (image space), shown on the image while picking.
+    void setFocusPoint(const ImVec2& imagePoint) { _focusPoint = imagePoint; }
+
     // Resets crop, rotation and orientation.
     void resetCrop();
 
@@ -98,7 +110,8 @@ private:
         Pan,
         Move,
         Resize,
-        Rotate
+        Rotate,
+        Pick
     };
 
     enum HandleBits
@@ -170,6 +183,12 @@ private:
     ImVec2 _requestedMax = ImVec2(0.0f, 0.0f);
 
     bool _cropMode = false;
+
+    // Focus picking state.
+    bool _focusPickMode = false;
+    bool _hasFocusPick = false;
+    ImVec2 _focusPick = ImVec2(0.0f, 0.0f);
+    ImVec2 _focusPoint = ImVec2(0.0f, 0.0f);
 
     // Aspect ratio selection (index into the presets, see ImageViewer.cpp).
     int _ratioPreset = 0;

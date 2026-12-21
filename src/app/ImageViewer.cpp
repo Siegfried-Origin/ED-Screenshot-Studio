@@ -171,6 +171,66 @@ void drawPanCursor(ImDrawList* drawList, const ImVec2& mouse, bool grabbing)
     }
 }
 
+
+// Draws a crosshair centered on the mouse position (focus picking cursor).
+void drawFocusCursor(ImDrawList* drawList, const ImVec2& mouse)
+{
+    const float scale = ImGui::GetStyle().FontScaleDpi;
+
+    // Arms from the gap around the center to their end.
+    const float gap = 3.0f * scale;
+    const float length = 10.0f * scale;
+
+    const ImVec2 dirs[4] = {
+        ImVec2(1.0f, 0.0f), ImVec2(-1.0f, 0.0f), ImVec2(0.0f, 1.0f), ImVec2(0.0f, -1.0f)
+    };
+
+    // Black outline pass, then white pass.
+    for (int pass = 0; pass < 2; ++pass) {
+        const ImU32 color = (pass == 0) ? IM_COL32(0, 0, 0, 255) : IM_COL32(255, 255, 255, 255);
+        const float thickness = ((pass == 0) ? 3.5f : 1.5f) * scale;
+        const float grow = (pass == 0) ? 1.0f * scale : 0.0f;
+
+        for (const ImVec2& dir : dirs) {
+            drawList->AddLine(mouse + dir * (gap - grow), mouse + dir * (length + grow), color, thickness);
+        }
+    }
+}
+
+
+// Draws the focus point marker: corner brackets around the point, like an
+// autofocus point in a camera viewfinder.
+void drawFocusMarker(ImDrawList* drawList, const ImVec2& center)
+{
+    const float scale = ImGui::GetStyle().FontScaleDpi;
+
+    const float half = 14.0f * scale;
+    const float bracket = 6.0f * scale;
+
+    const ImVec2 corners[4] = {
+        ImVec2(-1.0f, -1.0f), ImVec2(1.0f, -1.0f), ImVec2(1.0f, 1.0f), ImVec2(-1.0f, 1.0f)
+    };
+
+    for (int pass = 0; pass < 2; ++pass) {
+        const ImU32 color = (pass == 0) ? IM_COL32(0, 0, 0, 160) : IM_COL32(255, 170, 0, 255);
+        const float thickness = ((pass == 0) ? 4.0f : 2.0f) * scale;
+
+        for (const ImVec2& corner : corners) {
+            const ImVec2 p = center + corner * half;
+
+            const ImVec2 points[3] = {
+                p - ImVec2(corner.x * bracket, 0.0f),
+                p,
+                p - ImVec2(0.0f, corner.y * bracket)
+            };
+
+            drawList->AddPolyline(points, 3, color, ImDrawFlags_None, thickness);
+        }
+
+        drawList->AddCircleFilled(center, ((pass == 0) ? 3.0f : 2.0f) * scale, color);
+    }
+}
+
 } // namespace
 
 
@@ -354,6 +414,10 @@ void ImageViewer::approachCropUniform(const ImVec2& targetMin, const ImVec2& tar
 
 void ImageViewer::setCropMode(bool enabled)
 {
+    if (enabled) {
+        _focusPickMode = false;
+    }
+
     if (_cropMode != enabled) {
         _cropMode = enabled;
         _dragMode = DragMode::None;
@@ -361,6 +425,30 @@ void ImageViewer::setCropMode(bool enabled)
         // The displayed content changes: fit it again.
         _viewFitting = true;
     }
+}
+
+
+void ImageViewer::setFocusPickMode(bool enabled)
+{
+    if (enabled) {
+        setCropMode(false);
+    }
+
+    _focusPickMode = enabled;
+    _dragMode = DragMode::None;
+}
+
+
+bool ImageViewer::takeFocusPick(ImVec2& imagePoint)
+{
+    if (!_hasFocusPick) {
+        return false;
+    }
+
+    imagePoint = _focusPick;
+    _hasFocusPick = false;
+
+    return true;
 }
 
 
@@ -743,6 +831,8 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
 
         resetCrop(imageWidth, imageHeight);
         _cropMode = false;
+        _focusPickMode = false;
+        _hasFocusPick = false;
         _dragMode = DragMode::None;
         _viewFitting = true;
     }
@@ -803,7 +893,13 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         _dragStartMax = _crop.max;
         _dragStartAngle = _crop.angle;
 
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) || !_cropMode) {
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) {
+            _dragMode = DragMode::Pan;
+        }
+        else if (_focusPickMode) {
+            _dragMode = DragMode::Pick;
+        }
+        else if (!_cropMode) {
             _dragMode = DragMode::Pan;
         }
         else {
@@ -927,6 +1023,18 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         break;
     }
 
+    case DragMode::Pick: {
+        // The focus follows the mouse while the button is held.
+        const ImVec2 p = _crop.toImage(toRotated(io.MousePos));
+
+        if (p.x >= 0.0f && p.y >= 0.0f && p.x < imageWidth && p.y < imageHeight &&
+            (p.x != _focusPick.x || p.y != _focusPick.y || ImGui::IsItemActivated())) {
+            _focusPick = p;
+            _hasFocusPick = true;
+        }
+        break;
+    }
+
     default:
         break;
     }
@@ -983,6 +1091,7 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
 
     bool showRotateCursor = false;
     bool showPanCursor = false;
+    bool showFocusCursor = false;
 
     // The view can be panned when the image does not fit in the canvas.
     const ImVec2 viewMin = canvasPos + _viewOffset;
@@ -993,9 +1102,14 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
 
     // Outside of the crop mode, a left click on the image pans the view.
     const bool overImage = hovered && ImGui::IsMouseHoveringRect(viewMin, viewMax);
-    const bool hoverPan = !_cropMode && _dragMode == DragMode::None && overImage;
+    const bool hoverPan = !_cropMode && !_focusPickMode && _dragMode == DragMode::None && overImage;
 
-    if (canPan && (_dragMode == DragMode::Pan || hoverPan)) {
+    if (_focusPickMode && (_dragMode == DragMode::Pick || (_dragMode == DragMode::None && overImage))) {
+        // No system crosshair: hide the cursor and draw our own.
+        ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+        showFocusCursor = true;
+    }
+    else if (canPan && (_dragMode == DragMode::Pan || hoverPan)) {
         // No system cursor for panning: hide it and draw our own, an open
         // hand which closes while panning.
         ImGui::SetMouseCursor(ImGuiMouseCursor_None);
@@ -1058,6 +1172,10 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         ImVec2(0.0f, 0.0f), ImVec2(1.0f, 0.0f), ImVec2(1.0f, 1.0f), ImVec2(0.0f, 1.0f)
     );
 
+    if (_focusPickMode) {
+        drawFocusMarker(drawList, toScreen(_crop.toRotated(_focusPoint)));
+    }
+
     if (!_cropMode) {
         drawList->PopClipRect();
     }
@@ -1069,6 +1187,10 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
 
     if (showPanCursor) {
         drawPanCursor(ImGui::GetForegroundDrawList(), io.MousePos, _dragMode == DragMode::Pan);
+    }
+
+    if (showFocusCursor) {
+        drawFocusCursor(ImGui::GetForegroundDrawList(), io.MousePos);
     }
 
     if (showRotateCursor) {

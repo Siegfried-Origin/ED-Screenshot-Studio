@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <mutex>
+#include <vector>
 
 class Document
 {
@@ -28,6 +29,13 @@ public:
     GPU::Image& imageZ() const { return *_pImageZ; }
     bool hasZBuffer() const { return _hasZBuffer; }
 
+    // Raw ZBuffer depth to focus on when the user picks the given image
+    // position (pixels). The closest depth within a few pixels is used so a
+    // click on a thin or small object, or next to its edge, focuses on it.
+    // In the sky, focuses on the farthest geometry of the image. Returns 0
+    // without a ZBuffer.
+    float focusDepthAt(float x, float y) const;
+
 private:
     const GPU::Device& _device;
 
@@ -35,4 +43,12 @@ private:
     GPU::Image* _pImageZ    = nullptr;
 
     bool _hasZBuffer = false;
+
+    // CPU copy of the ZBuffer, for focus picking.
+    std::vector<float> _z;
+    uint32_t _zWidth = 0;
+    uint32_t _zHeight = 0;
+
+    // Smallest non zero depth: the farthest geometry.
+    float _farthestDepth = 0.0f;
 };

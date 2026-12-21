@@ -470,6 +470,21 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
         _gamma       = _imageProcessingRenderer->gamma();
 
         _bloomMix    = _imageProcessingRenderer->bloomMix();
+
+        _hasZBuffer         = _pDocument->hasZBuffer();
+        _depthOfFieldBlur   = _imageProcessingRenderer->depthOfFieldBlur();
+        _depthOfFieldRange  = _imageProcessingRenderer->depthOfFieldRange();
+        _apertureBlades     = _imageProcessingRenderer->apertureBladeCount() >= 3;
+        _apertureRotation   = _imageProcessingRenderer->apertureRotation();
+        _apertureCurvature  = _imageProcessingRenderer->apertureBladeCurvature();
+        _depthOfFieldMode   = _imageProcessingRenderer->depthOfFieldLayered() ? 1 : 0;
+
+        if (_apertureBlades) {
+            _apertureBladeCount = _imageProcessingRenderer->apertureBladeCount();
+        }
+
+        // Focus on the center of the image until the user picks a point.
+        setFocusPoint(ImVec2(0.5f * (float)_pDocument->width(), 0.5f * (float)_pDocument->height()));
     }
 
     // The processed image is still valid: nothing changed since last frame.
@@ -842,6 +857,18 @@ void GUI::shortcuts()
             _imageViewer.setCropMode(!_imageViewer.cropMode());
         }
 
+        if (_hasZBuffer && ImGui::Shortcut(ImGuiKey_F, global)) {
+            _imageViewer.setFocusPickMode(!_imageViewer.focusPickMode());
+        }
+
+        // Escape or Enter end the focus picking.
+        if (_imageViewer.focusPickMode() &&
+            (ImGui::Shortcut(ImGuiKey_Escape, global) ||
+             ImGui::Shortcut(ImGuiKey_Enter, global) ||
+             ImGui::Shortcut(ImGuiKey_KeypadEnter, global))) {
+            _imageViewer.setFocusPickMode(false);
+        }
+
         // Enter commits the crop, like in Lightroom.
         if (_imageViewer.cropMode() &&
             (ImGui::Shortcut(ImGuiKey_Enter, global) || ImGui::Shortcut(ImGuiKey_KeypadEnter, global))) {
@@ -891,6 +918,68 @@ void GUI::controlsPanel()
         ImGui::SeparatorText("Effects");
 
         if (ImGui::SliderFloat("Bloom Factor", &_bloomMix,      0.0f, 0.2f))    { _imageProcessingRenderer->setBloomMix(_bloomMix); }
+
+        ImGui::SeparatorText("Depth of Field");
+
+        if (_documentLoaded && !_hasZBuffer) {
+            ImGui::TextDisabled("No depth layer in this image");
+        }
+
+        // The depth of field is computed from the ZBuffer saved by recent
+        // versions of ED Screenshot.
+        ImGui::BeginDisabled(!_hasZBuffer);
+
+        const bool picking = _imageViewer.focusPickMode();
+
+        if (picking) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        }
+
+        if (ImGui::Button(ICON_MD_CENTER_FOCUS_STRONG " Pick Focus Point")) {
+            _imageViewer.setFocusPickMode(!picking);
+        }
+
+        if (picking) {
+            ImGui::PopStyleColor();
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            ImGui::SetTooltip("Click or drag on the image to choose what is in focus (F)");
+        }
+
+        if (ImGui::SliderFloat("Blur",          &_depthOfFieldBlur,  0.0f, 1.0f))   { _imageProcessingRenderer->setDepthOfFieldBlur(_depthOfFieldBlur); }
+        if (ImGui::SliderFloat("Focus Range",   &_depthOfFieldRange, 0.0f, 0.95f))  { _imageProcessingRenderer->setDepthOfFieldRange(_depthOfFieldRange); }
+
+        // Aperture shape: a polygon with one side per diaphragm blade, as
+        // with a real lens, or a disc.
+        if (ImGui::Checkbox("Aperture Blades", &_apertureBlades)) {
+            _imageProcessingRenderer->setApertureBladeCount(_apertureBlades ? _apertureBladeCount : 0);
+        }
+
+        ImGui::BeginDisabled(!_apertureBlades);
+
+        if (ImGui::SliderInt("Blades",          &_apertureBladeCount, 3, 16))       { _imageProcessingRenderer->setApertureBladeCount(_apertureBladeCount); }
+        if (ImGui::SliderFloat("Blade Rotation", &_apertureRotation, 0.0f, 180.0f, "%.0f deg")) { _imageProcessingRenderer->setApertureRotation(_apertureRotation); }
+        if (ImGui::SliderFloat("Blade Curvature", &_apertureCurvature, 0.0f, 1.0f))  { _imageProcessingRenderer->setApertureBladeCurvature(_apertureCurvature); }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("Rounds the blades: 0 for straight edges, 1 for a circular aperture");
+        }
+
+        ImGui::EndDisabled();
+
+        if (ImGui::Combo("Rendering", &_depthOfFieldMode, "Hybrid\0Layered\0")) {
+            _imageProcessingRenderer->setDepthOfFieldLayered(_depthOfFieldMode == 1);
+        }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            ImGui::SetTooltip(
+                "Hybrid: fast, bright highlights scattered with the aperture shape\n"
+                "Layered: depth layers composited from back to front, better occlusions, slower"
+            );
+        }
+
+        ImGui::EndDisabled();
 
         ImGui::EndDisabled();
     }
@@ -967,9 +1056,22 @@ void GUI::imageViewer()
             (float)_pDocument->imageRGB().width(),
             (float)_pDocument->imageRGB().height()
         );
+
+        ImVec2 focusPoint;
+
+        if (_imageViewer.takeFocusPick(focusPoint)) {
+            setFocusPoint(focusPoint);
+        }
     }
 
     ImGui::End();
+}
+
+
+void GUI::setFocusPoint(const ImVec2& imagePoint)
+{
+    _imageViewer.setFocusPoint(imagePoint);
+    _imageProcessingRenderer->setFocusDepth(_pDocument->focusDepthAt(imagePoint.x, imagePoint.y));
 }
 
 

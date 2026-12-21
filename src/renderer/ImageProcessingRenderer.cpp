@@ -2,6 +2,44 @@
 
 #include <vkutils/util.h>
 
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+
+
+namespace {
+
+constexpr double PI = 3.14159265358979323846;
+
+// Area of the aperture relative to the disc of the same radius, to keep the
+// energy of the scattered highlights. Integrated numerically over one blade:
+// the polygon has no simple closed form once the blades are curved (see
+// aperture_radius() in dof_common.glsl).
+float apertureAreaRatio(float bladeCount, float bladeCurvature)
+{
+    if (bladeCount < 3.0f) {
+        return 1.0f;
+    }
+
+    constexpr int N_STEPS = 64;
+
+    const double sector = 2.0 * PI / bladeCount;
+
+    double area = 0.0;
+
+    for (int i = 0; i < N_STEPS; i++) {
+        const double a = ((i + 0.5) / N_STEPS - 0.5) * sector;
+        const double polygon = std::cos(0.5 * sector) / std::cos(a);
+        const double radius = polygon + (1.0 - polygon) * bladeCurvature;
+
+        area += 0.5 * radius * radius * sector / N_STEPS;
+    }
+
+    return (float)(area * bladeCount / PI);
+}
+
+} // namespace
+
 
 ImageProcessingRenderer::ImageProcessingRenderer(
     const GPU::Device& device,
@@ -46,7 +84,8 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Extra image for bloom effect
         DescriptorSetUniformBuffer::layoutBindings(EXPOSURE_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS),
-        DescriptorSetUniformBuffer::layoutBindings(MIX_PARAMS_STAGE_FLAGS)
+        DescriptorSetUniformBuffer::layoutBindings(MIX_PARAMS_STAGE_FLAGS),
+        DescriptorSetUniformBuffer::layoutBindings(DEPTH_OF_FIELD_PARAMS_STAGE_FLAGS)
     };
 
     std::vector<std::vector<VkDescriptorSetLayoutBinding>> bloomBindings = BloomResources::layoutBindings(BLOOM_MAX_STEPS);
@@ -55,6 +94,14 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         descriptorSetLayoutBindings.end(),
         bloomBindings.begin(),
         bloomBindings.end()
+    );
+
+    std::vector<std::vector<VkDescriptorSetLayoutBinding>> depthOfFieldBindings = DepthOfFieldResources::layoutBindings();
+
+    descriptorSetLayoutBindings.insert(
+        descriptorSetLayoutBindings.end(),
+        depthOfFieldBindings.begin(),
+        depthOfFieldBindings.end()
     );
 
     _descriptorPool = new GPU::DescriptorPool(device, descriptorSetLayoutBindings);
@@ -70,6 +117,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _exposureParamsDescriptor               = new DescriptorSetUniformBuffer(device, *_descriptorPool, EXPOSURE_PARAMS_STAGE_FLAGS);
     _standardAdjustmentsParamsDescriptor    = new DescriptorSetUniformBuffer(device, *_descriptorPool, STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS);
     _mixParamsDescriptor                    = new DescriptorSetUniformBuffer(device, *_descriptorPool, MIX_PARAMS_STAGE_FLAGS);
+    _depthOfFieldParamsDescriptor           = new DescriptorSetUniformBuffer(device, *_descriptorPool, DEPTH_OF_FIELD_PARAMS_STAGE_FLAGS);
 
     // Create pipelines
     {
@@ -118,6 +166,15 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         _pipelineBloom = new Bloom(device, pipelineCache, COMPOSITING_FORMAT, bloomStageFlags, BLOOM_MAX_STEPS);
     }
 
+    {
+        std::array<VkShaderStageFlags, DepthOfField::N_PARAMS> depthOfFieldStageFlags;
+        depthOfFieldStageFlags[DepthOfField::INPUT_IMAGE] = IMAGE_PROCESSED_STAGE_FLAGS;
+        depthOfFieldStageFlags[DepthOfField::INPUT_ZBUFFER] = IMAGE_PROCESSED_STAGE_FLAGS;
+        depthOfFieldStageFlags[DepthOfField::DOF_PARAMS] = DEPTH_OF_FIELD_PARAMS_STAGE_FLAGS;
+
+        _pipelineDepthOfField = new DepthOfField(device, pipelineCache, COMPOSITING_FORMAT, depthOfFieldStageFlags);
+    }
+
     // Create exposure parameters buffer
     _exposureParamsBuffer = new GPU::Buffer(
         device,
@@ -160,6 +217,34 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _mixParamsBuffer->bind();
     _mappedMixParams = (MixParams*)(_mixParamsBuffer->mappedMemory());
 
+    // Create depth of field parameters buffer
+    _depthOfFieldParamsBuffer = new GPU::Buffer(
+        device,
+        sizeof(DepthOfFieldParams),
+        _depthOfFieldParamsDescriptor->bufferUsage(),
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    );
+
+    _depthOfFieldParamsDescriptor->update(*_depthOfFieldParamsBuffer);
+
+    _depthOfFieldParamsBuffer->bind();
+    _mappedDepthOfFieldParams = (DepthOfFieldParams*)(_depthOfFieldParamsBuffer->mappedMemory());
+
+    // Create depth of field resources
+    _depthOfFieldResources = new DepthOfFieldResources(device, *_descriptorPool, COMPOSITING_FORMAT);
+
+    _depthOfFieldParams.focusDepth = 1.0f;
+    _depthOfFieldParams.blurRadius = 0.0f;
+    _depthOfFieldParams.focusRange = 0.0f;
+    _depthOfFieldParams.maxRadius  = 0.0f;
+    _depthOfFieldParams.downscale  = 2.0f;
+    _depthOfFieldParams.tileSize   = 1.0f;
+    _depthOfFieldParams.bladeCount = 0.0f;
+    _depthOfFieldParams.bladeRotation = 0.0f;
+    _depthOfFieldParams.bladeCurvature = 0.0f;
+    _depthOfFieldParams.apertureAreaRatio = 1.0f;
+    _depthOfFieldParams.layered = 0.0f;
+
     setDefaultParameters();
 }
 
@@ -171,6 +256,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _exposureParamsDescriptor;
     delete _standardAdjustmentsParamsDescriptor;
     delete _mixParamsDescriptor;
+    delete _depthOfFieldParamsDescriptor;
 
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         delete _imageProcessedDescriptor[i];
@@ -189,12 +275,15 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _pipelineMix;
 
     delete _pipelineBloom;
+    delete _pipelineDepthOfField;
 
     delete _exposureParamsBuffer;
     delete _standardAdjustmentsParamsBuffer;
     delete _mixParamsBuffer;
+    delete _depthOfFieldParamsBuffer;
 
     delete _bloomResources;
+    delete _depthOfFieldResources;
 }
 
 
@@ -331,6 +420,15 @@ void ImageProcessingRenderer::setDocument(
     _pipelineBloom              ->resize(document.width(), document.height());
     _bloomResources             ->resize(document.width(), document.height());
 
+    _pipelineDepthOfField       ->resize(document.width(), document.height());
+    _depthOfFieldResources      ->resize(document.width(), document.height());
+
+    _hasZBuffer = document.hasZBuffer();
+
+    _depthOfFieldParams.maxRadius = DepthOfField::maxRadius(document.width(), document.height());
+    _depthOfFieldParams.downscale = (float)DepthOfField::downscale(document.width(), document.height());
+    _depthOfFieldParams.tileSize  = (float)DepthOfField::tileSize(document.width(), document.height());
+
     setDefaultParameters();
 }
 
@@ -433,6 +531,67 @@ void ImageProcessingRenderer::setBloomMix(float mix)
 }
 
 
+void ImageProcessingRenderer::setFocusDepth(float focusDepth)
+{
+    // The circle of confusion is relative to the focus depth: keep it
+    // positive (0 is the sky, at infinity).
+    _depthOfFieldParams.focusDepth = std::max(focusDepth, FLT_MIN);
+    uploadDepthOfFieldParams();
+}
+
+
+void ImageProcessingRenderer::setDepthOfFieldBlur(float blur)
+{
+    _depthOfFieldBlur = std::clamp(blur, 0.0f, 1.0f);
+    _depthOfFieldParams.blurRadius = _depthOfFieldBlur * _depthOfFieldParams.maxRadius;
+    uploadDepthOfFieldParams();
+}
+
+
+void ImageProcessingRenderer::setDepthOfFieldRange(float focusRange)
+{
+    _depthOfFieldParams.focusRange = std::clamp(focusRange, 0.0f, 0.99f);
+    uploadDepthOfFieldParams();
+}
+
+
+void ImageProcessingRenderer::setApertureBladeCount(int bladeCount)
+{
+    _depthOfFieldParams.bladeCount = (bladeCount >= 3) ? (float)bladeCount : 0.0f;
+    _depthOfFieldParams.apertureAreaRatio = apertureAreaRatio(_depthOfFieldParams.bladeCount, _depthOfFieldParams.bladeCurvature);
+    uploadDepthOfFieldParams();
+}
+
+
+void ImageProcessingRenderer::setApertureRotation(float degrees)
+{
+    _apertureRotation = degrees;
+    _depthOfFieldParams.bladeRotation = degrees * (float)PI / 180.0f;
+    uploadDepthOfFieldParams();
+}
+
+
+void ImageProcessingRenderer::setApertureBladeCurvature(float curvature)
+{
+    _depthOfFieldParams.bladeCurvature = std::clamp(curvature, 0.0f, 1.0f);
+    _depthOfFieldParams.apertureAreaRatio = apertureAreaRatio(_depthOfFieldParams.bladeCount, _depthOfFieldParams.bladeCurvature);
+    uploadDepthOfFieldParams();
+}
+
+
+void ImageProcessingRenderer::setDepthOfFieldLayered(bool layered)
+{
+    _depthOfFieldParams.layered = layered ? 1.0f : 0.0f;
+    uploadDepthOfFieldParams();
+}
+
+
+bool ImageProcessingRenderer::depthOfFieldEnabled() const
+{
+    return _hasZBuffer && _depthOfFieldParams.blurRadius > 0.0f;
+}
+
+
 void ImageProcessingRenderer::uploadExposureParams()
 {
     std::memcpy(_mappedExposureParams, &_exposureParams, sizeof(ExposureParams));
@@ -450,6 +609,13 @@ void ImageProcessingRenderer::uploadStandardAdjustmentsParams()
 void ImageProcessingRenderer::uploadMixParams()
 {
     std::memcpy(_mappedMixParams, &_mixParams, sizeof(MixParams));
+    _needsRender = true;
+}
+
+
+void ImageProcessingRenderer::uploadDepthOfFieldParams()
+{
+    std::memcpy(_mappedDepthOfFieldParams, &_depthOfFieldParams, sizeof(DepthOfFieldParams));
     _needsRender = true;
 }
 
@@ -474,6 +640,18 @@ void ImageProcessingRenderer::setDefaultParameters()
     setGamma        (1.0f);
 
     setBloomMix     (0.0f);
+
+    // Set default depth of field parameters. The focus depth depends on the
+    // document, it is left as is.
+    setDepthOfFieldBlur (0.0f);
+    setDepthOfFieldRange(0.0f);
+
+    // A photo lens: 7 diaphragm blades.
+    setApertureBladeCount(7);
+    setApertureRotation (0.0f);
+    setApertureBladeCurvature(0.0f);
+
+    setDepthOfFieldLayered(false);
 }
 
 
@@ -489,13 +667,47 @@ void ImageProcessingRenderer::cmdRender(
         _imageProcessed[i]->resetImageAccess();
     }
 
+    // Depth of field pass. First, like the lens it simulates, on the original
+    // image.
+    const bool depthOfField = depthOfFieldEnabled();
+
+    if (depthOfField) {
+        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
+
+        iPingPong = 1 - iPingPong;
+
+        for (GPU::Image* src : { _inputImage, _inputZbuffer }) {
+            src->cmdBarrierTransition(
+                commandBuffer,
+                DepthOfField::inputStageMask(),
+                DepthOfField::inputAccessMask(),
+                DepthOfField::inputLayout()
+            );
+        }
+
+        dst.cmdBarrierTransition(
+            commandBuffer,
+            DepthOfField::targetStageMask(),
+            DepthOfField::targetAccessMask(),
+            DepthOfField::targetLayout()
+        );
+
+        _pipelineDepthOfField->cmdRender(
+            commandBuffer,
+            *_imageInputDescriptor,
+            *_imageZbufferDescriptor,
+            *_depthOfFieldParamsDescriptor,
+            *_depthOfFieldResources,
+            dst.imageView()
+        );
+    }
+
     // Bloom pass
     {
-        DescriptorSetCombinedImageSampler& srcDescriptor        = *_imageInputDescriptor;
-        //DescriptorSetCombinedImageSampler& srcDescriptor        = *_imageProcessedDescriptor[iPingPong];
+        DescriptorSetCombinedImageSampler& srcDescriptor        = depthOfField ? *_imageProcessedDescriptor[iPingPong] : *_imageInputDescriptor;
         DescriptorSetCombinedImageSampler& bloomSrcDescriptor   = *_imageProcessedDescriptor[2];
 
-        GPU::Image& src         = *_inputImage;
+        GPU::Image& src         = depthOfField ? *_imageProcessed[iPingPong] : *_inputImage;
         GPU::Image& bloomSrc    = *_imageProcessed[2];
 
         GPU::Image& dst         = *_imageProcessed[1 - iPingPong];

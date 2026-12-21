@@ -11,6 +11,7 @@
 #include <pipeline/PipelineToSRGB.h>
 
 #include <renderpass/Bloom.h>
+#include <renderpass/DepthOfField.h>
 
 #include <shader/bindings/common/structs.h>
 
@@ -63,6 +64,25 @@ public:
 
     void setBloomMix(float mix);
 
+    // Depth of field, available when the document has a ZBuffer.
+    // focusDepth: raw ZBuffer depth to focus on (see Document::focusDepthAt()).
+    // blur: blur of the far background, in [0, 1] (0 disables the effect).
+    // focusRange: part of the scene kept sharp around the focus, in [0, 1).
+    void setFocusDepth(float focusDepth);
+    void setDepthOfFieldBlur(float blur);
+    void setDepthOfFieldRange(float focusRange);
+
+    // Shape of the aperture: number of diaphragm blades (< 3 for a circular
+    // aperture), rotation of the polygon in degrees and curvature of the
+    // blades in [0, 1] (0: straight edges, 1: circular aperture).
+    void setApertureBladeCount(int bladeCount);
+    void setApertureRotation(float degrees);
+    void setApertureBladeCurvature(float curvature);
+
+    // Rendering of the depth of field: hybrid (gather with scattered
+    // highlights, default) or layered (better occlusions, slower).
+    void setDepthOfFieldLayered(bool layered);
+
     void setDefaultParameters();
 
     float temperature() const { return _standardAdjustmentsParams.temperature; }
@@ -80,6 +100,14 @@ public:
     float gamma()       const { return _standardAdjustmentsParams.gamma; }
 
     float bloomMix()    const { return _mixParams.mixFactor; }
+
+    float focusDepth()          const { return _depthOfFieldParams.focusDepth; }
+    float depthOfFieldBlur()    const { return _depthOfFieldBlur; }
+    float depthOfFieldRange()   const { return _depthOfFieldParams.focusRange; }
+    int   apertureBladeCount()  const { return (int)_depthOfFieldParams.bladeCount; }
+    float apertureRotation()    const { return _apertureRotation; }
+    float apertureBladeCurvature() const { return _depthOfFieldParams.bladeCurvature; }
+    bool  depthOfFieldLayered() const { return _depthOfFieldParams.layered > 0.5f; }
 
     void cmdRender(
         VkCommandBuffer commandBuffer,
@@ -100,6 +128,10 @@ private:
     void uploadExposureParams();
     void uploadStandardAdjustmentsParams();
     void uploadMixParams();
+    void uploadDepthOfFieldParams();
+
+    // True when the depth of field pass has something to do.
+    bool depthOfFieldEnabled() const;
 
     void createImages(uint32_t width, uint32_t height, VkFormat srcImageFormat);
     void destroyImages();
@@ -122,6 +154,7 @@ private:
     DescriptorSetUniformBuffer* _exposureParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _standardAdjustmentsParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _mixParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _depthOfFieldParamsDescriptor = nullptr;
 
     PipelineExposure*               _pipelineExposure               = nullptr;
     PipelineStandardAdjustments*    _pipelineStandardAdjustments    = nullptr;
@@ -129,6 +162,7 @@ private:
     PipelineToSRGB*                 _pipelineToSRGB                 = nullptr;
     PipelineMix*                    _pipelineMix                    = nullptr;
     Bloom*                          _pipelineBloom                  = nullptr;
+    DepthOfField*                   _pipelineDepthOfField           = nullptr;
 
     // Copy of the original image
     GPU::Image* _inputImage     = nullptr;
@@ -156,10 +190,26 @@ private:
     GPU::Buffer* _mixParamsBuffer = nullptr;
     MixParams* _mappedMixParams = nullptr;
 
+    // Depth of field resources
+    DepthOfFieldParams _depthOfFieldParams;
+    GPU::Buffer* _depthOfFieldParamsBuffer = nullptr;
+    DepthOfFieldParams* _mappedDepthOfFieldParams = nullptr;
+    DepthOfFieldResources* _depthOfFieldResources = nullptr;
+
+    // Blur requested through setDepthOfFieldBlur(), in [0, 1].
+    float _depthOfFieldBlur = 0.0f;
+
+    // Aperture rotation requested through setApertureRotation(), in degrees.
+    float _apertureRotation = 0.0f;
+
+    bool _hasZBuffer = false;
+
     std::atomic<bool> _needsRender = true;
 
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
         PipelineExposure::  stageFlagsForParam(PipelineExposure::   INPUT_RENDER)   |
+        DepthOfField::      stageFlagsForParam(DepthOfField::       INPUT_IMAGE)    |
+        DepthOfField::      stageFlagsForParam(DepthOfField::       INPUT_ZBUFFER)  |
         Bloom::             stageFlagsForParam(Bloom::              INPUT_IMAGE)    |
         PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_A)        |
         PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_B)        |
@@ -174,4 +224,7 @@ private:
 
     const VkShaderStageFlags MIX_PARAMS_STAGE_FLAGS =
         PipelineMix::stageFlagsForParam(PipelineMix::MIX_PARAMS);
+
+    const VkShaderStageFlags DEPTH_OF_FIELD_PARAMS_STAGE_FLAGS =
+        DepthOfField::stageFlagsForParam(DepthOfField::DOF_PARAMS);
 };

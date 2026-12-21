@@ -30,6 +30,46 @@ struct MixParams
 };
 
 
+struct DepthOfFieldParams
+{
+    // Raw ZBuffer depth at the focus point, > 0. The ZBuffer of Elite
+    // Dangerous uses a reversed projection with an infinite far plane: the
+    // raw depth is near / distance, 0 for the sky.
+    float focusDepth;
+
+    // Circle of confusion radius of the far background (full resolution
+    // pixels). 0 disables the effect.
+    float blurRadius;
+
+    // Part of the scene kept sharp around the focus, in [0, 1): the
+    // background starts to blur at distance focus / (1 - focusRange), the
+    // foreground at focus / (1 + focusRange).
+    float focusRange;
+
+    // Circle of confusion radius limit (full resolution pixels).
+    float maxRadius;
+
+    // Ratio between the full and the processing resolutions (power of 2).
+    float downscale;
+
+    // Size of the max CoC tiles (processing resolution pixels).
+    float tileSize;
+
+    // Shape of the aperture: number of diaphragm blades, < 3 for a circular
+    // aperture, rotation of the polygon (radians) and curvature of the blades
+    // in [0, 1] (0: straight edges, 1: circular aperture).
+    float bladeCount;
+    float bladeRotation;
+    float bladeCurvature;
+
+    // Area of the aperture relative to the disc of the same radius.
+    float apertureAreaRatio;
+
+    // Rendering mode: 0 = hybrid (gather + scattered highlights), 1 = layered.
+    float layered;
+};
+
+
 // Adjustments of the Basic panel of Lightroom. Unless noted otherwise, the
 // parameters are in [-1, 1] (-100 to +100 in Lightroom), 0 leaves the image
 // unchanged.

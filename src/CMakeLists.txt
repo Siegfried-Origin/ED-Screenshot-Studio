@@ -43,6 +43,13 @@ set(SHADERS
     shader/bloom/bloom_downscale.frag
     shader/bloom/bloom_upscale.frag
 
+    shader/dof/dof_prepare.frag
+    shader/dof/dof_tiles.frag
+    shader/dof/dof_gather.frag
+    shader/dof/dof_scatter.vert
+    shader/dof/dof_scatter.frag
+    shader/dof/dof_composite.frag
+
     shader/histogram/histogram.comp
 )
 
@@ -85,11 +92,18 @@ set(ED_SCREENSHOT_STUDIO_SRC
 
     pipeline/histogram/PipelineHistogram.cpp
 
+    pipeline/dof/PipelineDepthOfFieldComposite.cpp
+    pipeline/dof/PipelineDepthOfFieldGather.cpp
+    pipeline/dof/PipelineDepthOfFieldPrepare.cpp
+    pipeline/dof/PipelineDepthOfFieldScatter.cpp
+    pipeline/dof/PipelineDepthOfFieldTiles.cpp
+
     renderer/ImageProcessingRenderer.cpp
 
     renderpass/IRenderPass.cpp
     renderpass/Bloom.cpp
     renderpass/Histogram.cpp
+    renderpass/DepthOfField.cpp
 
     vkutils/Buffer.cpp
     vkutils/CommandPool.cpp
