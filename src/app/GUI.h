@@ -124,12 +124,15 @@ private:
     ImageViewer _imageViewer;
 
     // Image adjustment parameters edited through the controls panel.
+    float _temperature      = 0.0f;
+    float _tint             = 0.0f;
     float _exposure         = 0.0f;
     float _contrast         = 0.0f;
     float _highlights       = 0.0f;
     float _shadows          = 0.0f;
-    float _white            = 0.0f;
-    float _black            = 0.0f;
+    float _whites           = 0.0f;
+    float _blacks           = 0.0f;
+    float _texture          = 0.0f;
     float _clarity          = 0.0f;
     float _vibrance         = 0.0f;
     float _saturation       = 0.0f;

@@ -30,16 +30,30 @@ struct MixParams
 };
 
 
+// Adjustments of the Basic panel of Lightroom. Unless noted otherwise, the
+// parameters are in [-1, 1] (-100 to +100 in Lightroom), 0 leaves the image
+// unchanged.
 struct StandardAdjustmentsParams
 {
+    // White balance, relative to the white of the image: blue to yellow and
+    // green to magenta.
+    float temperature;
+    float tint;
+
+    // Tone
     float contrast;
     float highlights;
     float shadows;
-    float white;
-    float black;
+    float whites;
+    float blacks;
+
+    // Presence
+    float texture;
     float clarity;
     float vibrance;
     float saturation;
+
+    // Power applied to the luminance, > 0 (1 leaves the image unchanged).
     float gamma;
 };
 

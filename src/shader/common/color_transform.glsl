@@ -134,3 +134,71 @@ vec3 okLabToLinearSRGB(vec3 lab)
         oklabToXYZ(lab)
     );
 }
+
+
+// -----------------------------------------------------------------------------
+// Chromaticity
+// -----------------------------------------------------------------------------
+
+// CIE xy chromaticity of the CIE daylight illuminant of correlated color
+// temperature cct, in Kelvin (valid from 4000 K to 25000 K).
+vec2 daylightChromaticity(float cct)
+{
+    const float t = 1e3 / cct;
+
+    const float x = (cct <= 7000.0)
+        ? 0.244063 + t * (0.09911 + t * (2.9678 - t * 4.6070))
+        : 0.237040 + t * (0.24748 + t * (1.9018 - t * 2.0064));
+
+    const float y = -3.0 * x * x + 2.87 * x - 0.275;
+
+    return vec2(x, y);
+}
+
+
+// CIE xy <-> CIE 1960 uv (in which the correlated color temperature and the
+// distance to the Planckian / daylight locus, Duv, are defined)
+vec2 xyToUV1960(vec2 xy)
+{
+    return vec2(4.0 * xy.x, 6.0 * xy.y) / (-2.0 * xy.x + 12.0 * xy.y + 3.0);
+}
+
+
+vec2 uv1960ToXY(vec2 uv)
+{
+    return vec2(3.0 * uv.x, 2.0 * uv.y) / (2.0 * uv.x - 8.0 * uv.y + 4.0);
+}
+
+
+// XYZ of the white of chromaticity xy, of luminance Y = 1
+vec3 xyToWhiteXYZ(vec2 xy)
+{
+    return vec3(xy.x / xy.y, 1.0, (1.0 - xy.x - xy.y) / xy.y);
+}
+
+
+// -----------------------------------------------------------------------------
+// Chromatic adaptation (Bradford)
+// -----------------------------------------------------------------------------
+
+const mat3 M_XYZ_TO_BRADFORD = mat3(
+     0.8951, -0.7502,  0.0389,
+     0.2664,  1.7135, -0.0685,
+    -0.1614,  0.0367,  1.0296
+);
+
+const mat3 M_BRADFORD_TO_XYZ = mat3(
+     0.9869929,  0.4323053, -0.0085287,
+    -0.1470543,  0.5183603,  0.0400428,
+     0.1599627,  0.0492912,  0.9684867
+);
+
+
+// Converts a color seen under the illuminant srcWhite to the color it has
+// under the illuminant dstWhite (von Kries scaling of the cone responses).
+vec3 chromaticAdaptation(vec3 xyz, vec3 srcWhite, vec3 dstWhite)
+{
+    const vec3 gains = (M_XYZ_TO_BRADFORD * dstWhite) / (M_XYZ_TO_BRADFORD * srcWhite);
+
+    return M_BRADFORD_TO_XYZ * (gains * (M_XYZ_TO_BRADFORD * xyz));
+}

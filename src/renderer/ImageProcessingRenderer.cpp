@@ -335,6 +335,20 @@ void ImageProcessingRenderer::setDocument(
 }
 
 
+void ImageProcessingRenderer::setTemperature(float temperature)
+{
+    _standardAdjustmentsParams.temperature = temperature;
+    uploadStandardAdjustmentsParams();
+}
+
+
+void ImageProcessingRenderer::setTint(float tint)
+{
+    _standardAdjustmentsParams.tint = tint;
+    uploadStandardAdjustmentsParams();
+}
+
+
 void ImageProcessingRenderer::setExposure(float exposure)
 {
     _exposureParams.exposure = exposure;
@@ -363,16 +377,23 @@ void ImageProcessingRenderer::setShadows(float shadows)
 }
 
 
-void ImageProcessingRenderer::setWhite(float white)
+void ImageProcessingRenderer::setWhites(float whites)
 {
-    _standardAdjustmentsParams.white = white;
+    _standardAdjustmentsParams.whites = whites;
     uploadStandardAdjustmentsParams();
 }
 
 
-void ImageProcessingRenderer::setBlack(float black)
+void ImageProcessingRenderer::setBlacks(float blacks)
 {
-    _standardAdjustmentsParams.black = black;
+    _standardAdjustmentsParams.blacks = blacks;
+    uploadStandardAdjustmentsParams();
+}
+
+
+void ImageProcessingRenderer::setTexture(float texture)
+{
+    _standardAdjustmentsParams.texture = texture;
     uploadStandardAdjustmentsParams();
 }
 
@@ -439,11 +460,14 @@ void ImageProcessingRenderer::setDefaultParameters()
     setExposure     (0.0f);
 
     // Set default standard adjustments parameters
+    setTemperature  (0.0f);
+    setTint         (0.0f);
     setContrast     (0.0f);
     setHighlights   (0.0f);
     setShadows      (0.0f);
-    setWhite        (1.0f);
-    setBlack        (0.0f);
+    setWhites       (0.0f);
+    setBlacks       (0.0f);
+    setTexture      (0.0f);
     setClarity      (0.0f);
     setVibrance     (0.0f);
     setSaturation   (0.0f);

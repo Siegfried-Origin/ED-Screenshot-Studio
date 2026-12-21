@@ -44,12 +44,18 @@ public:
         Document& document
     );
 
+    // Adjustments of the Basic panel of Lightroom. exposure is in stops, gamma
+    // is a power > 0 (1 by default), the other parameters are in [-1, 1]
+    // (-100 to +100 in Lightroom), 0 by default.
+    void setTemperature(float temperature);
+    void setTint(float tint);
     void setExposure(float exposure);
     void setContrast(float contrast);
     void setHighlights(float highlights);
     void setShadows(float shadows);
-    void setWhite(float white);
-    void setBlack(float black);
+    void setWhites(float whites);
+    void setBlacks(float blacks);
+    void setTexture(float texture);
     void setClarity(float clarity);
     void setVibrance(float vibrance);
     void setSaturation(float saturation);
@@ -59,12 +65,15 @@ public:
 
     void setDefaultParameters();
 
+    float temperature() const { return _standardAdjustmentsParams.temperature; }
+    float tint()        const { return _standardAdjustmentsParams.tint; }
     float exposure()    const { return _exposureParams.exposure; }
     float contrast()    const { return _standardAdjustmentsParams.contrast; }
     float highlights()  const { return _standardAdjustmentsParams.highlights; }
     float shadows()     const { return _standardAdjustmentsParams.shadows; }
-    float white()       const { return _standardAdjustmentsParams.white; }
-    float black()       const { return _standardAdjustmentsParams.black; }
+    float whites()      const { return _standardAdjustmentsParams.whites; }
+    float blacks()      const { return _standardAdjustmentsParams.blacks; }
+    float texture()     const { return _standardAdjustmentsParams.texture; }
     float clarity()     const { return _standardAdjustmentsParams.clarity; }
     float vibrance()    const { return _standardAdjustmentsParams.vibrance; }
     float saturation()  const { return _standardAdjustmentsParams.saturation; }

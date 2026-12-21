@@ -162,6 +162,63 @@ bool beginBarMenu(const char* label)
     return open;
 }
 
+
+// Background of an adjustment slider, from its color at -100 to its color at
+// +100, as the white balance sliders of Lightroom.
+struct SliderGradient
+{
+    ImVec4 left;
+    ImVec4 right;
+};
+
+// Blue (cold) to yellow (warm), green to magenta.
+constexpr SliderGradient TEMPERATURE_GRADIENT   = { ImVec4(0.20f, 0.40f, 0.75f, 1.0f), ImVec4(0.78f, 0.64f, 0.18f, 1.0f) };
+constexpr SliderGradient TINT_GRADIENT          = { ImVec4(0.24f, 0.58f, 0.26f, 1.0f), ImVec4(0.66f, 0.26f, 0.62f, 1.0f) };
+
+
+// Slider of a Lightroom style adjustment: the value, in [-1, 1], is shown and
+// edited from -100 to +100, optionally over a color gradient.
+bool adjustmentSlider(const char* label, float* value, const SliderGradient* gradient = nullptr)
+{
+    if (gradient) {
+        // The gradient is drawn under the slider, whose frame is made
+        // transparent; hover and drag still lighten it. GetColorU32() applies
+        // the style alpha, so the gradient fades when the slider is disabled.
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const ImVec2 max(min.x + ImGui::CalcItemWidth(), min.y + ImGui::GetFrameHeight());
+
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+        const int vtxBegin = drawList->VtxBuffer.Size;
+        drawList->AddRectFilled(min, max, IM_COL32_WHITE, ImGui::GetStyle().FrameRounding);
+        const int vtxEnd = drawList->VtxBuffer.Size;
+
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(
+            drawList, vtxBegin, vtxEnd,
+            min, ImVec2(max.x, min.y),
+            ImGui::GetColorU32(gradient->left),
+            ImGui::GetColorU32(gradient->right)
+        );
+
+        ImGui::PushStyleColor(ImGuiCol_FrameBg,         IM_COL32(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered,  IM_COL32(255, 255, 255, 30));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive,   IM_COL32(255, 255, 255, 50));
+    }
+
+    float percent = *value * 100.0f;
+    const bool changed = ImGui::SliderFloat(label, &percent, -100.0f, 100.0f, "%.0f");
+
+    if (gradient) {
+        ImGui::PopStyleColor(3);
+    }
+
+    if (changed) {
+        *value = percent / 100.0f;
+    }
+
+    return changed;
+}
+
 } // namespace
 
 
@@ -385,18 +442,21 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
         );
 
         // Initialize the control values from the renderer's current parameters.
-        _exposure   = _imageProcessingRenderer->exposure();
-        _contrast   = _imageProcessingRenderer->contrast();
-        _highlights = _imageProcessingRenderer->highlights();
-        _shadows    = _imageProcessingRenderer->shadows();
-        _white      = _imageProcessingRenderer->white();
-        _black      = _imageProcessingRenderer->black();
-        _clarity    = _imageProcessingRenderer->clarity();
-        _vibrance   = _imageProcessingRenderer->vibrance();
-        _saturation = _imageProcessingRenderer->saturation();
-        _gamma      = _imageProcessingRenderer->gamma();
+        _temperature = _imageProcessingRenderer->temperature();
+        _tint        = _imageProcessingRenderer->tint();
+        _exposure    = _imageProcessingRenderer->exposure();
+        _contrast    = _imageProcessingRenderer->contrast();
+        _highlights  = _imageProcessingRenderer->highlights();
+        _shadows     = _imageProcessingRenderer->shadows();
+        _whites      = _imageProcessingRenderer->whites();
+        _blacks      = _imageProcessingRenderer->blacks();
+        _texture     = _imageProcessingRenderer->texture();
+        _clarity     = _imageProcessingRenderer->clarity();
+        _vibrance    = _imageProcessingRenderer->vibrance();
+        _saturation  = _imageProcessingRenderer->saturation();
+        _gamma       = _imageProcessingRenderer->gamma();
 
-        _bloomMix   = _imageProcessingRenderer->bloomMix();
+        _bloomMix    = _imageProcessingRenderer->bloomMix();
     }
 
     // The processed image is still valid: nothing changed since last frame.
@@ -744,24 +804,27 @@ void GUI::controlsPanel()
 
         _imageViewer.cropControls();
 
-        ImGui::SeparatorText("Exposure");
-        //ImGui::SeparatorText("Tonemap");
+        // Same sections and order as the Basic panel of Lightroom.
+        ImGui::SeparatorText("White Balance");
 
-        if (ImGui::SliderFloat("Exposure",      &_exposure,     -8.0f, 8.0f))   { _imageProcessingRenderer->setExposure(_exposure); }
-        if (ImGui::SliderFloat("Contrast",      &_contrast,     -1.0f, 1.0f))   { _imageProcessingRenderer->setContrast(_contrast); }
+        if (adjustmentSlider("Temperature",     &_temperature,  &TEMPERATURE_GRADIENT)) { _imageProcessingRenderer->setTemperature(_temperature); }
+        if (adjustmentSlider("Tint",            &_tint,         &TINT_GRADIENT))        { _imageProcessingRenderer->setTint(_tint); }
 
         ImGui::SeparatorText("Tone");
 
-        if (ImGui::SliderFloat("Highlights",    &_highlights,   -1.0f, 1.0f))   { _imageProcessingRenderer->setHighlights(_highlights); }
-        if (ImGui::SliderFloat("Shadows",       &_shadows,      -1.0f, 1.0f))   { _imageProcessingRenderer->setShadows(_shadows); }
-        if (ImGui::SliderFloat("White",         &_white,         0.55f, 3.0f))  { _imageProcessingRenderer->setWhite(_white); }
-        if (ImGui::SliderFloat("Black",         &_black,        -3.0f, 0.45f))  { _imageProcessingRenderer->setBlack(_black); }
+        if (ImGui::SliderFloat("Exposure",      &_exposure,     -8.0f, 8.0f, "%+.2f")) { _imageProcessingRenderer->setExposure(_exposure); }
+        if (adjustmentSlider("Contrast",        &_contrast))    { _imageProcessingRenderer->setContrast(_contrast); }
+        if (adjustmentSlider("Highlights",      &_highlights))  { _imageProcessingRenderer->setHighlights(_highlights); }
+        if (adjustmentSlider("Shadows",         &_shadows))     { _imageProcessingRenderer->setShadows(_shadows); }
+        if (adjustmentSlider("Whites",          &_whites))      { _imageProcessingRenderer->setWhites(_whites); }
+        if (adjustmentSlider("Blacks",          &_blacks))      { _imageProcessingRenderer->setBlacks(_blacks); }
 
-        ImGui::SeparatorText("Color");
+        ImGui::SeparatorText("Presence");
 
-        if (ImGui::SliderFloat("Clarity",       &_clarity,      -1.0f, 1.0f))   { _imageProcessingRenderer->setClarity(_clarity); }
-        if (ImGui::SliderFloat("Vibrance",      &_vibrance,     -1.0f, 1.0f))   { _imageProcessingRenderer->setVibrance(_vibrance); }
-        if (ImGui::SliderFloat("Saturation",    &_saturation,   -1.0f, 1.0f))   { _imageProcessingRenderer->setSaturation(_saturation); }
+        if (adjustmentSlider("Texture",         &_texture))     { _imageProcessingRenderer->setTexture(_texture); }
+        if (adjustmentSlider("Clarity",         &_clarity))     { _imageProcessingRenderer->setClarity(_clarity); }
+        if (adjustmentSlider("Vibrance",        &_vibrance))    { _imageProcessingRenderer->setVibrance(_vibrance); }
+        if (adjustmentSlider("Saturation",      &_saturation))  { _imageProcessingRenderer->setSaturation(_saturation); }
 
         ImGui::Separator();
 
