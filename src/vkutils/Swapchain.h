@@ -16,7 +16,8 @@ namespace GPU
             bool vsync = true,
             VkImageLayout optimalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 
-        virtual void updateSwapchain(uint32_t width, uint32_t height, bool vsync = true);
+        // hdr: use a HDR format when the surface has one, see hdr().
+        virtual void updateSwapchain(uint32_t width, uint32_t height, bool vsync = true, bool hdr = false);
         virtual void initSwapchainResources();
 
         virtual ~Swapchain();
@@ -40,6 +41,16 @@ namespace GPU
         VkImageView imageView(size_t i) const { return _swapchainImageViews[i]; }
 
         VkFormat format() const { return _format; }
+        const VkSurfaceFormatKHR& surfaceFormat() const { return _swapchainFormat; }
+
+        // True when the swapchain has a HDR format: scRGB or HDR10. Otherwise it
+        // is sRGB encoded.
+        bool hdr() const { return _hdr; }
+
+        // True when the surface had a HDR format at the last update. This
+        // depends on the display and on its current mode.
+        bool hdrSupported() const { return _hdrSupported; }
+
         VkImageLayout optimalLayout() const { return _optimalLayout; }
 
         uint32_t width() const { return _width; }
@@ -73,6 +84,8 @@ namespace GPU
         VkFormat _format;
         uint32_t _width, _height;
         bool _valid = false;
+        bool _hdr = false;
+        bool _hdrSupported = false;
 
         uint32_t _minImages;
     };

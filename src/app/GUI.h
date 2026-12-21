@@ -46,6 +46,10 @@ private:
     // True once the document is loaded and set up. Main thread only.
     bool documentReady() const { return _documentLoaded && _imageDescriptorSet != VK_NULL_HANDLE; }
 
+    // Creates or deletes the image shown on a HDR display when the window
+    // switches between HDR and SDR.
+    void updateDisplayImage();
+
     // Computes the histogram of the processed image when the image or the
     // crop changed. Collects the histogram of the previous frame first.
     void cmdComputeHistogram(VkCommandBuffer commandBuffer);
@@ -70,6 +74,12 @@ private:
     // Renders the toolbar (file, rotation and view commands) below the menu
     // bar.
     void toolbar();
+
+    // View menu item showing the window in HDR.
+    void hdrMenuItem();
+
+    // Keeps the display options in the settings file of ImGui.
+    void registerSettingsHandler();
 
     // Handles the keyboard shortcuts of the image and view commands. File
     // shortcuts are handled by GUIBase.
@@ -224,6 +234,12 @@ private:
     GPU::Image* _processedImageHDR = nullptr;
     GPU::Image* _processedImageLDR = nullptr;
     VkDescriptorSet _imageDescriptorSet = VK_NULL_HANDLE;
+
+    // Image shown by the viewer instead of the LDR one while the window is in
+    // HDR, nullptr otherwise. The histogram and the exports use the LDR one.
+    GPU::Image* _processedImageDisplay = nullptr;
+    VkDescriptorSet _displayDescriptorSet = VK_NULL_HANDLE;
+
     ImageProcessingRenderer* _imageProcessingRenderer = nullptr;
 
     // Histogram of the processed LDR image, as displayed.

@@ -1,5 +1,6 @@
 #include <pipeline/PipelineToSRGB.h>
 
+#include <shader/to_extended_sRGB.frag.h>
 #include <shader/to_sRGB.frag.h>
 #include <shader/bindings/to_sRGB.h>
 
@@ -10,14 +11,15 @@ PipelineToSRGB::PipelineToSRGB(
     const GPU::Device& device,
     const GPU::PipelineCache& pipelineCache,
     VkFormat outputFormat,
-    const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags)
+    const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags,
+    Range range)
     : IPipelineQuad(
-        "PipelineToSRGB",
+        (range == Range::HDR) ? "PipelineToExtendedSRGB" : "PipelineToSRGB",
         device,
         pipelineCache,
         { outputFormat },
-        to_sRGB_frag_size,
-        to_sRGB_frag,
+        (range == Range::HDR) ? to_extended_sRGB_frag_size : to_sRGB_frag_size,
+        (range == Range::HDR) ? to_extended_sRGB_frag : to_sRGB_frag,
         {
             DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[INPUT_RENDER]),
             DescriptorSetUniformBuffer::        layoutBindings(stageFlags[TONE_MAPPING_PARAMS]),

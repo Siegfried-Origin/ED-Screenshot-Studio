@@ -29,6 +29,10 @@ struct ToneMappingParams
 {
     // One of the TONE_MAPPING_* values.
     int toneMapping;
+
+    // Brightest value of a HDR display, relative to the SDR white. Not used for
+    // the SDR image.
+    float displayHeadroom;
 };
 
 

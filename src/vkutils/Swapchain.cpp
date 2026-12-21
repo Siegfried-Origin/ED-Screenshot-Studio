@@ -51,7 +51,7 @@ Swapchain::~Swapchain()
 }
 
 
-void Swapchain::updateSwapchain(uint32_t width, uint32_t height, bool vsync)
+void Swapchain::updateSwapchain(uint32_t width, uint32_t height, bool vsync, bool hdr)
 {
     for (uint64_t timelineValue : _imageTimelineValue) {
         if (timelineValue > 0) {
@@ -78,29 +78,41 @@ void Swapchain::updateSwapchain(uint32_t width, uint32_t height, bool vsync)
     supportedFormats.resize(nFormats);
     vkGetPhysicalDeviceSurfaceFormatsKHR(_device.physicalDevice(), _surface, &nFormats, supportedFormats.data());
 
-    bool formatFound = false;
-
-    const std::vector<VkFormat> preferred = {
-        VK_FORMAT_B8G8R8A8_UNORM,
-        VK_FORMAT_R8G8B8A8_UNORM,
-        //VK_FORMAT_B8G8R8A8_SRGB,
-        //VK_FORMAT_R8G8B8A8_SRGB
-    };
-
-    for (const VkSurfaceFormatKHR& format : supportedFormats) {
-        for (const auto& f : preferred) {
-            if ((format.colorSpace & VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR &&
-                format.format == f)
-            {
-                _swapchainFormat = format;
-                formatFound = true;
-                break;
+    // Finds the first of the preferred formats supported by the surface.
+    const auto findFormat = [&](const std::vector<VkSurfaceFormatKHR>& preferred, VkSurfaceFormatKHR& found) {
+        for (const VkSurfaceFormatKHR& p : preferred) {
+            for (const VkSurfaceFormatKHR& format : supportedFormats) {
+                if (format.colorSpace == p.colorSpace && format.format == p.format) {
+                    found = format;
+                    return true;
+                }
             }
         }
 
-        if (formatFound) {
-            break;
-        }
+        return false;
+    };
+
+    // scRGB first: the compositor of Windows works in this format.
+    VkSurfaceFormatKHR formatHDR;
+
+    _hdrSupported = findFormat({
+        { VK_FORMAT_R16G16B16A16_SFLOAT,        VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT },
+        { VK_FORMAT_A2B10G10R10_UNORM_PACK32,   VK_COLOR_SPACE_HDR10_ST2084_EXT },
+        { VK_FORMAT_A2R10G10B10_UNORM_PACK32,   VK_COLOR_SPACE_HDR10_ST2084_EXT }
+    }, formatHDR);
+
+    _hdr = hdr && _hdrSupported;
+
+    bool formatFound = _hdr;
+
+    if (_hdr) {
+        _swapchainFormat = formatHDR;
+    }
+    else {
+        formatFound = findFormat({
+            { VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR },
+            { VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR }
+        }, _swapchainFormat);
     }
 
     if (!formatFound) {

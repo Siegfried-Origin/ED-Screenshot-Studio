@@ -138,6 +138,24 @@ void Instance::getPhysicalDevicesWithExtensions(
 }
 
 
+bool Instance::supportsExtension(const char* extensionName)
+{
+    uint32_t nExtensions = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &nExtensions, nullptr);
+
+    std::vector<VkExtensionProperties> extensions(nExtensions);
+    vkEnumerateInstanceExtensionProperties(nullptr, &nExtensions, extensions.data());
+
+    for (const VkExtensionProperties& extension : extensions) {
+        if (std::strcmp(extension.extensionName, extensionName) == 0) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
 bool Instance::findQueueFamilies(
     VkPhysicalDevice physicalDevice,
     const std::vector<VkQueueFlags>& requestedQueues,

@@ -40,6 +40,9 @@
 // Format of the sRGB encoded target: 16 bits per channel, for the exports.
 #define LDR_FORMAT VK_FORMAT_R16G16B16A16_UNORM
 
+// Format of the target for a HDR display: sRGB encoded, with values over 1.
+#define HDR_DISPLAY_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
+
 #define BLOOM_MAX_STEPS 6
 
 class ImageProcessingRenderer
@@ -77,6 +80,10 @@ public:
     // Operator mapping the highlights to the range of the LDR target. The HDR
     // target is left as is.
     void setToneMapping(ToneMapping toneMapping);
+
+    // Brightest value of the HDR display, relative to the SDR white: the tone
+    // mapping brings the highlights of the HDR display target to this range.
+    void setDisplayHeadroom(float headroom);
 
     // Tone curves of all the channels, then of the red, green and blue ones,
     // on the tone mapped image.
@@ -181,10 +188,13 @@ public:
     float apertureBladeCurvature() const { return _depthOfFieldParams.bladeCurvature; }
     bool  depthOfFieldLayered() const { return _depthOfFieldParams.layered > 0.5f; }
 
+    // targetDisplay: optional, the LDR target with the highlights of a HDR
+    // display (HDR_DISPLAY_FORMAT).
     void cmdRender(
         VkCommandBuffer commandBuffer,
         GPU::Image& targetHDR,
-        GPU::Image& targetLDR
+        GPU::Image& targetLDR,
+        GPU::Image* targetDisplay = nullptr
     );
 
     // True when the document or a parameter changed since the last
@@ -266,6 +276,7 @@ private:
     PipelineStandardAdjustments*    _pipelineStandardAdjustments    = nullptr;
     PipelineToHDR*                  _pipelineToHDR                  = nullptr;
     PipelineToSRGB*                 _pipelineToSRGB                 = nullptr;
+    PipelineToSRGB*                 _pipelineToExtendedSRGB         = nullptr;
     PipelineMix*                    _pipelineMix                    = nullptr;
     Bloom*                          _pipelineBloom                  = nullptr;
     DepthOfField*                   _pipelineDepthOfField           = nullptr;
@@ -274,6 +285,7 @@ private:
     PipelineColorGrading*           _pipelineColorGrading           = nullptr;
     PipelineDepthFog*               _pipelineDepthFog               = nullptr;
     PipelineMaskOverlay*            _pipelineMaskOverlay            = nullptr;
+    PipelineMaskOverlay*            _pipelineMaskOverlayHDR         = nullptr;
     BrushMasks*                     _brushMasks                     = nullptr;
 
     // Original image and its depth, owned by the document (no depth: nullptr)
@@ -296,7 +308,7 @@ private:
     StandardAdjustmentsParams* _mappedStandardAdjustmentsParams = nullptr;
 
     // Tone mapping parameters
-    ToneMappingParams _toneMappingParams;
+    ToneMappingParams _toneMappingParams = { TONE_MAPPING_NONE, 1.0f };
     GPU::Buffer* _toneMappingParamsBuffer = nullptr;
     ToneMappingParams* _mappedToneMappingParams = nullptr;
 
@@ -353,7 +365,7 @@ private:
     // True when a mask uses the luminance layers.
     bool _localMasksUseLayers = false;
 
-    // True when a mask is shown over the LDR target.
+    // True when a mask is shown over the LDR and HDR display targets.
     bool _maskOverlayEnabled = false;
 
     // Depths and size of the document

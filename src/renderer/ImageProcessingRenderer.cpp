@@ -190,6 +190,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         toSRGBStageFlags[PipelineToSRGB::FINISHING_PARAMS] = FINISHING_PARAMS_STAGE_FLAGS;
 
         _pipelineToSRGB = new PipelineToSRGB(device, pipelineCache, LDR_FORMAT, toSRGBStageFlags);
+        _pipelineToExtendedSRGB = new PipelineToSRGB(device, pipelineCache, HDR_DISPLAY_FORMAT, toSRGBStageFlags, PipelineToSRGB::Range::HDR);
     }
 
     {
@@ -250,6 +251,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         maskOverlayStageFlags[PipelineMaskOverlay::LOCAL_MASKS_BRUSH] = IMAGE_PROCESSED_STAGE_FLAGS;
 
         _pipelineMaskOverlay = new PipelineMaskOverlay(device, pipelineCache, LDR_FORMAT, maskOverlayStageFlags);
+        _pipelineMaskOverlayHDR = new PipelineMaskOverlay(device, pipelineCache, HDR_DISPLAY_FORMAT, maskOverlayStageFlags);
     }
 
     _brushMasks = new BrushMasks(device, pipelineCache);
@@ -426,6 +428,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _pipelineStandardAdjustments;
     delete _pipelineToHDR;
     delete _pipelineToSRGB;
+    delete _pipelineToExtendedSRGB;
     delete _pipelineMix;
 
     delete _pipelineBloom;
@@ -435,6 +438,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _pipelineColorGrading;
     delete _pipelineDepthFog;
     delete _pipelineMaskOverlay;
+    delete _pipelineMaskOverlayHDR;
     delete _brushMasks;
 
     delete _standardAdjustmentsParamsBuffer;
@@ -485,6 +489,7 @@ void ImageProcessingRenderer::setDocument(Document& document)
     _pipelineStandardAdjustments->resize(document.width(), document.height());
     _pipelineToHDR              ->resize(document.width(), document.height());
     _pipelineToSRGB             ->resize(document.width(), document.height());
+    _pipelineToExtendedSRGB     ->resize(document.width(), document.height());
     _pipelineMix                ->resize(document.width(), document.height());
 
     _pipelineBloom              ->resize(document.width(), document.height());
@@ -502,6 +507,7 @@ void ImageProcessingRenderer::setDocument(Document& document)
 
     _pipelineDepthFog           ->resize(document.width(), document.height());
     _pipelineMaskOverlay        ->resize(document.width(), document.height());
+    _pipelineMaskOverlayHDR     ->resize(document.width(), document.height());
     _brushMasks                 ->resize(document.width(), document.height());
 
     _depthOfFieldParams.maxRadius = DepthOfField::maxRadius(document.width(), document.height());
@@ -607,6 +613,16 @@ void ImageProcessingRenderer::setToneMapping(ToneMapping toneMapping)
 {
     _toneMappingParams.toneMapping = (int)toneMapping;
     uploadToneMappingParams();
+}
+
+
+void ImageProcessingRenderer::setDisplayHeadroom(float headroom)
+{
+    // Set at every frame: the image is only rendered again when it changed.
+    if (headroom != _toneMappingParams.displayHeadroom) {
+        _toneMappingParams.displayHeadroom = headroom;
+        uploadToneMappingParams();
+    }
 }
 
 
@@ -1111,7 +1127,8 @@ void ImageProcessingRenderer::setDefaultParameters()
 void ImageProcessingRenderer::cmdRender(
     VkCommandBuffer commandBuffer,
     GPU::Image& targetHDR,
-    GPU::Image& targetLDR)
+    GPU::Image& targetLDR,
+    GPU::Image* targetDisplay)
 {
     uint32_t iPingPong = 0;
 
@@ -1468,8 +1485,8 @@ void ImageProcessingRenderer::cmdRender(
         );
     }
 
-    // LDR tonemapping pass
-    {
+    // LDR tonemapping pass, and the one for the HDR display
+    const auto cmdToSRGB = [&](const PipelineToSRGB& pipeline, GPU::Image& target) {
         DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
         GPU::Image& src = *_imageProcessed[iPingPong];
 
@@ -1480,39 +1497,53 @@ void ImageProcessingRenderer::cmdRender(
             PipelineToSRGB::inputLayout()
         );
 
-        targetLDR.cmdBarrierTransition(
+        target.cmdBarrierTransition(
             commandBuffer,
             PipelineToSRGB::targetStageMask(),
             PipelineToSRGB::targetAccessMask(),
             PipelineToSRGB::targetLayout()
         );
 
-        _pipelineToSRGB->cmdRender(
+        pipeline.cmdRender(
             commandBuffer,
             srcDescriptor,
             *_toneMappingParamsDescriptor,
             *_finishingParamsDescriptor,
-            targetLDR.targetView()
+            target.targetView()
         );
+    };
+
+    cmdToSRGB(*_pipelineToSRGB, targetLDR);
+
+    if (targetDisplay) {
+        cmdToSRGB(*_pipelineToExtendedSRGB, *targetDisplay);
     }
 
-    // Mask overlay pass, on the displayed image only. The inputs are the ones
+    // Mask overlay pass, on the displayed images only. The inputs are the ones
     // of the standard adjustments.
-    if (_maskOverlayEnabled) {
-        targetLDR.cmdBarrierTransition(
+    const auto cmdMaskOverlay = [&](const PipelineMaskOverlay& pipeline, GPU::Image& target) {
+        target.cmdBarrierTransition(
             commandBuffer,
             PipelineMaskOverlay::targetStageMask(),
             PipelineMaskOverlay::targetAccessMask(),
             PipelineMaskOverlay::targetLayout()
         );
 
-        _pipelineMaskOverlay->cmdRender(
+        pipeline.cmdRender(
             commandBuffer,
             *_localMasksParamsDescriptor,
             *_imageZbufferDescriptor,
             *_brushMasksDescriptor,
-            targetLDR.targetView()
+            target.targetView()
         );
+    };
+
+    if (_maskOverlayEnabled) {
+        cmdMaskOverlay(*_pipelineMaskOverlay, targetLDR);
+
+        if (targetDisplay) {
+            cmdMaskOverlay(*_pipelineMaskOverlayHDR, *targetDisplay);
+        }
     }
 
     _needsRender = false;

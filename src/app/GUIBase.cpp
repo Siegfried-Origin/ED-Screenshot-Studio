@@ -55,7 +55,6 @@ void GUIBase::run()
 
         if (_requestResize) {
             onWindowResized();
-            _requestResize = false;
         }
 
         while (SDL_PollEvent(&event)) {
@@ -77,6 +76,13 @@ void GUIBase::run()
                     break;
                 case SDL_EVENT_WINDOW_RESIZED:
                     _requestResize = true;
+                    break;
+                // The brightness of the SDR content is changed in the Windows
+                // settings, without any event: check it when coming back.
+                case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+                case SDL_EVENT_WINDOW_HDR_STATE_CHANGED:
+                case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                    updateDisplayLuminance();
                     break;
 
                 // Shortcuts
@@ -160,6 +166,32 @@ void GUIBase::wakeUp()
 }
 
 
+void GUIBase::setHdrEnabled(bool enabled)
+{
+    if (enabled != _hdrEnabled) {
+        _hdrEnabled = enabled;
+        _requestResize = true;
+    }
+}
+
+
+void GUIBase::updateDisplayLuminance()
+{
+    const DisplayLuminance luminance = queryDisplayLuminance(_window);
+
+    if (luminance != _displayLuminance) {
+        SDL_Log(
+            "Display: %s, SDR white %.0f nits, peak %.0f nits",
+            luminance.hdr ? "HDR" : "SDR", luminance.sdrWhite, luminance.peak
+        );
+
+        // The swapchain may need another format.
+        _displayLuminance = luminance;
+        _requestResize = true;
+    }
+}
+
+
 void GUIBase::renderFrame()
 {
     _inFrame = true;
@@ -224,8 +256,16 @@ void GUIBase::renderFrame()
 
     cmdRenderImGui(_commandBuffers[Queue::Graphics], iSwapchainImage);
 
-    // No barrier needed: the render pass leaves the swapchain image in its
-    // present layout (see createVulkanRenderPass()).
+    // No barrier needed in SDR: the render pass leaves the swapchain image in
+    // its present layout (see createVulkanRenderPass()).
+    if (_pHdrOutput) {
+        _pHdrOutput->cmdRender(
+            _commandBuffers[Queue::Graphics],
+            _pSwapchain->image(iSwapchainImage),
+            _pSwapchain->imageView(iSwapchainImage),
+            _displayLuminance.sdrWhite
+        );
+    }
 
     // ------------------------------------------------------------------------
     // Submit command buffer
@@ -390,6 +430,7 @@ void GUIBase::createVulkan()
     createVulkanInstance();
     createVulkanDevice();
     createVulkanSwapchain();
+    updateHdrOutput();
     createVulkanRenderPass();
     createVulkanFramebuffers();
     createVulkanCommandBuffers();
@@ -401,6 +442,7 @@ void GUIBase::destroyVulkan()
     destroyVulkanCommandBuffers();
     destroyVulkanFramebuffers();
     destroyVulkanRenderPass();
+    destroyHdrOutput();
     destroyVulkanSwapchain();
     destroyVulkanDevice();
     destroyVulkanInstance();
@@ -424,6 +466,11 @@ void GUIBase::createVulkanInstance()
 
     for (uint32_t i = 0; i < sdlINstsanceExtensionsCount; i++) {
         instanceExtensions.push_back(sdlInstanceExt[i]);
+    }
+
+    // Gives access to the HDR formats of the swapchain
+    if (GPU::Instance::supportsExtension(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME)) {
+        instanceExtensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
     }
 
     // Activate validation layer in debug builds
@@ -541,6 +588,8 @@ void GUIBase::destroyVulkanDevice()
 
 void GUIBase::createVulkanSwapchain()
 {
+    updateDisplayLuminance();
+
     _pSwapchain = new GPU::Swapchain(*_pDevice, _surface, _width, _height, true);
 }
 
@@ -549,6 +598,28 @@ void GUIBase::destroyVulkanSwapchain()
 {
     delete _pSwapchain;
     _pSwapchain = nullptr;
+}
+
+
+void GUIBase::updateHdrOutput()
+{
+    if (!_pSwapchain->hdr()) {
+        destroyHdrOutput();
+        return;
+    }
+
+    if (!_pHdrOutput) {
+        _pHdrOutput = new HDROutput(*_pDevice, *_pPipelineCache);
+    }
+
+    _pHdrOutput->resize(_pSwapchain->width(), _pSwapchain->height(), _pSwapchain->surfaceFormat());
+}
+
+
+void GUIBase::destroyHdrOutput()
+{
+    delete _pHdrOutput;
+    _pHdrOutput = nullptr;
 }
 
 
@@ -603,14 +674,14 @@ void GUIBase::createVulkanRenderPass()
 {
     const VkAttachmentDescription attachmentDescription = {
         0,                                              // flags
-        _pSwapchain->format(),                          // format
+        _pHdrOutput ? HDROutput::imageFormat() : _pSwapchain->format(), // format
         VK_SAMPLE_COUNT_1_BIT,                          // samples
         VK_ATTACHMENT_LOAD_OP_CLEAR,                    // loadOp
         VK_ATTACHMENT_STORE_OP_STORE,                   // storeOp
         VK_ATTACHMENT_LOAD_OP_DONT_CARE,                // stencilLoadOp
         VK_ATTACHMENT_STORE_OP_DONT_CARE,               // stencilStoreOp
         VK_IMAGE_LAYOUT_UNDEFINED,                      // initialLayout
-        _pSwapchain->optimalLayout(),                   // finalLayout
+        _pHdrOutput ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : _pSwapchain->optimalLayout(), // finalLayout
     };
 
     const VkAttachmentReference colorReference = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
@@ -654,11 +725,12 @@ void GUIBase::destroyVulkanRenderPass()
 
 void GUIBase::createVulkanFramebuffers()
 {
-    _framebuffers.resize(_pSwapchain->nSwapchainImages());
+    // The HDR output has a single image, for all the swapchain images.
+    _framebuffers.resize(_pHdrOutput ? 1 : _pSwapchain->nSwapchainImages());
 
-    for (uint32_t i = 0; i < _pSwapchain->nSwapchainImages(); i++) {
+    for (uint32_t i = 0; i < _framebuffers.size(); i++) {
         const VkImageView attachments[] = {
-            _pSwapchain->imageView(i)
+            _pHdrOutput ? _pHdrOutput->image().imageView() : _pSwapchain->imageView(i)
         };
 
         const VkFramebufferCreateInfo framebufferCreateInfo = {
@@ -814,8 +886,6 @@ void GUIBase::resizeImGui()
         ImGui_ImplVulkan_Shutdown();
     }
 
-    VkFormat swapchainFormat = _pSwapchain->format();
-
     ImGui_ImplVulkan_InitInfo initInfo{
         GPU::Instance::API_VERSION,                     // ApiVersion
         _pInstance->instance(),                         // Instance
@@ -828,14 +898,20 @@ void GUIBase::resizeImGui()
         _pSwapchain->minImages(),                       // MinImageCount
         _pSwapchain->nSwapchainImages(),                // ImageCount
         _pPipelineCache->pipelineCache(),               // PipelineCache
-        { // PipelineInfoMain
-            _renderPass,                                // RenderPass
-            0,                                          // Subpass
-            VK_SAMPLE_COUNT_1_BIT                       // MSAASamples
-        }
+        imGuiPipelineInfo()                             // PipelineInfoMain
     };
 
     ImGui_ImplVulkan_Init(&initInfo);
+}
+
+
+ImGui_ImplVulkan_PipelineInfo GUIBase::imGuiPipelineInfo() const
+{
+    return {
+        _renderPass,                                    // RenderPass
+        0,                                              // Subpass
+        VK_SAMPLE_COUNT_1_BIT                           // MSAASamples
+    };
 }
 
 
@@ -878,12 +954,21 @@ void GUIBase::cmdRenderImGui(VkCommandBuffer commandBuffer, uint32_t imageIndex)
     ImGui_ImplVulkan_RenderDrawData(draw_data, commandBuffer);
     vkCmdEndRendering(commandBuffer);
     */
+    if (_pHdrOutput) {
+        _pHdrOutput->image().cmdBarrierTransition(
+            commandBuffer,
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+        );
+    }
+
     const VkClearValue clear = {0.f, 0.f, 0.f, 1.f };
 
     const VkRenderPassBeginInfo renderPassBeginInfo = {
         VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr,  // sType, pNext
         _renderPass,                                        // renderPass
-        _framebuffers[imageIndex],                          // framebuffer
+        _framebuffers[_pHdrOutput ? 0 : imageIndex],        // framebuffer
         {                                                   // renderArea
             {0, 0},                                         // offset
             {
@@ -920,18 +1005,35 @@ void GUIBase::onWindowResized()
         VK_THROW_IF_FAILED(vkWaitForFences(_pDevice->device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
         VK_THROW_IF_FAILED(vkQueueWaitIdle(_pDevice->queue(Queue::Graphics)));
 
+        const bool wasHdr = _pSwapchain->hdr();
+
         _pSwapchain->updateSwapchain(
             width, height,
-            true
+            true,
+            _hdrEnabled && _displayLuminance.hdr
         );
 
         _width  = _pSwapchain->width();
         _height = _pSwapchain->height();
 
         destroyVulkanFramebuffers();
+        updateHdrOutput();
+
+        // The interface is rendered to another format.
+        if (_pSwapchain->hdr() != wasHdr) {
+            destroyVulkanRenderPass();
+            createVulkanRenderPass();
+
+            const ImGui_ImplVulkan_PipelineInfo pipelineInfo = imGuiPipelineInfo();
+            ImGui_ImplVulkan_CreateMainPipeline(&pipelineInfo);
+        }
+
         createVulkanFramebuffers();
 
         ImGui_ImplVulkan_SetMinImageCount(_pSwapchain->minImages());
+
+        // Otherwise, done once the window is restored.
+        _requestResize = false;
     }
 }
 

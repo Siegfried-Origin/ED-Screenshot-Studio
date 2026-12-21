@@ -1,11 +1,16 @@
 #pragma once
 
+#include <app/DisplayLuminance.h>
+
+#include <renderpass/HDROutput.h>
+
 #include <vkutils/Device.h>
 #include <vkutils/Instance.h>
 #include <vkutils/PipelineCache.h>
 #include <vkutils/Swapchain.h>
 
 #include <SDL3/SDL.h>
+#include <backends/imgui_impl_vulkan.h>
 #include <imgui.h>
 
 #include <array>
@@ -82,6 +87,22 @@ protected:
         _titlebarClientMaxX = maxX;
     }
 
+    // Shows the window in HDR when the display allows it: the interface can then
+    // draw colors brighter than the SDR white, as sRGB encoded values over 1.
+    // Takes effect on the next frame.
+    void setHdrEnabled(bool enabled);
+    bool hdrEnabled() const { return _hdrEnabled; }
+
+    // True when the display of the window is in HDR mode.
+    bool hdrAvailable() const { return _displayLuminance.hdr && _pSwapchain->hdrSupported(); }
+
+    // True when the window is shown in HDR.
+    bool hdrActive() const { return _pSwapchain->hdr(); }
+
+    // Brightest value of the display relative to the SDR white, 1 when the
+    // window is shown in SDR.
+    float displayHeadroom() const { return hdrActive() ? _displayLuminance.headroom() : 1.f; }
+
     // Mutex guarding the submissions to the given queue. Both roles share the
     // same mutex when the device gave them the same VkQueue.
     std::mutex& queueMutex(Queue queue);
@@ -114,6 +135,10 @@ private:
     void createVulkanCommandBuffers();
     void destroyVulkanCommandBuffers();
 
+    // HDR output, only while the window is shown in HDR.
+    void updateHdrOutput();
+    void destroyHdrOutput();
+
     void createVulkanRenderPass();
     void destroyVulkanRenderPass();
 
@@ -123,6 +148,9 @@ private:
     void createImGui();
     void resizeImGui();
 
+    // Render pass drawing the interface, for ImGui.
+    ImGui_ImplVulkan_PipelineInfo imGuiPipelineInfo() const;
+
     // Applies the current display scale to the ImGui style, from the
     // unscaled _baseStyle (never rescales an already scaled style, which
     // would accumulate rounding errors).
@@ -131,6 +159,9 @@ private:
     void destroyImGui();
 
     void onWindowResized();
+
+    // Checks if the HDR mode or the brightness of the display changed.
+    void updateDisplayLuminance();
 
 #ifndef NDEBUG
     VkDebugUtilsMessengerEXT _debugUtilsMessenger = VK_NULL_HANDLE;
@@ -170,6 +201,12 @@ private:
 
     // createVulkanSwapchain
     GPU::Swapchain* _pSwapchain = nullptr;
+
+    // updateHdrOutput: the interface is rendered to its image instead of the
+    // swapchain, nullptr in SDR.
+    HDROutput* _pHdrOutput = nullptr;
+    DisplayLuminance _displayLuminance;
+    bool _hdrEnabled = false;
 
     // createVulkanCommandBuffers
 protected: // TODO : make private

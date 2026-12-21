@@ -21,6 +21,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -362,6 +363,8 @@ GUI::GUI()
 
     _histogram = new Histogram(device(), *pipelineCache());
 
+    registerSettingsHandler();
+
     //const std::filesystem::path testImage = "C:\\samples\\test.tiff";
     //openDocument(testImage);
 }
@@ -380,6 +383,7 @@ GUI::~GUI()
     // the command buffer fence.
     vkDeviceWaitIdle(device().device());
     ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
+    ImGui_ImplVulkan_RemoveTexture(_displayDescriptorSet);
 
     if (_pDocument) {
         delete _pDocument;
@@ -390,6 +394,7 @@ GUI::~GUI()
     delete _histogram;
     delete  _processedImageHDR;
     delete  _processedImageLDR;
+    delete  _processedImageDisplay;
 }
 
 
@@ -558,6 +563,8 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
         cosAngle, sinAngle
     );
 
+    updateDisplayImage();
+
     // The processed image is still valid: nothing changed since last frame.
     if (!_imageProcessingRenderer->needsRender()) {
         return true;
@@ -567,26 +574,80 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
     _processedImageHDR->resetImageAccess();
     _processedImageLDR->resetImageAccess();
 
+    if (_processedImageDisplay) {
+        _processedImageDisplay->resetImageAccess();
+    }
+
     _imageProcessingRenderer->cmdRender(
         commandBuffer,
         *_processedImageHDR,
-        *_processedImageLDR
+        *_processedImageLDR,
+        _processedImageDisplay
     );
 
     // The viewer often shows the image reduced: without mipmaps, small bright
     // details such as stars would flicker while zooming or panning.
-    _processedImageLDR->cmdGenerateMipmaps(commandBuffer);
+    GPU::Image& displayed = _processedImageDisplay ? *_processedImageDisplay : *_processedImageLDR;
 
-    _processedImageLDR->cmdBarrierTransition(
-        commandBuffer,
-        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-        VK_ACCESS_SHADER_READ_BIT,
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-    );
+    displayed.cmdGenerateMipmaps(commandBuffer);
+
+    for (GPU::Image* image : { _processedImageLDR, _processedImageDisplay }) {
+        if (image) {
+            image->cmdBarrierTransition(
+                commandBuffer,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_SHADER_READ_BIT,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+            );
+        }
+    }
 
     _histogramOutdated = true;
 
     return true;
+}
+
+
+void GUI::updateDisplayImage()
+{
+    if (hdrActive()) {
+        _imageProcessingRenderer->setDisplayHeadroom(displayHeadroom());
+    }
+
+    if (hdrActive() == (_processedImageDisplay != nullptr)) {
+        return;
+    }
+
+    // The previous frame is complete (GUIBase waits for it before rendering a
+    // frame): its images can be deleted.
+    if (_processedImageDisplay) {
+        ImGui_ImplVulkan_RemoveTexture(_displayDescriptorSet);
+        _displayDescriptorSet = VK_NULL_HANDLE;
+
+        delete _processedImageDisplay;
+        _processedImageDisplay = nullptr;
+    }
+    else {
+        const uint32_t width  = _processedImageLDR->width();
+        const uint32_t height = _processedImageLDR->height();
+
+        _processedImageDisplay = new GPU::Image(
+            "HDR display image",
+            device(),
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+            HDR_DISPLAY_FORMAT,
+            width, height,
+            maxMipsForResolution(width, height)
+        );
+
+        _displayDescriptorSet = ImGui_ImplVulkan_AddTexture(
+            _processedImageDisplay->imageView(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+        );
+    }
+
+    // The mipmaps are only up to date for the displayed image.
+    _imageProcessingRenderer->invalidate();
 }
 
 
@@ -790,6 +851,7 @@ void GUI::menuBar()
             if (ImGui::MenuItem(ICON_MD_PHOTO_SIZE_SELECT_ACTUAL " Actual Pixels (100%)", "Ctrl+1", nullptr, hasImage)) { _imageViewer.actualPixels(); }
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_MD_COMPARE    " Show Original", "B", _showOriginal, documentReady()))         { setShowOriginal(!_showOriginal); }
+            hdrMenuItem();
             if (ImGui::MenuItem(ICON_MD_HISTORY    " History",       nullptr, _showHistory))                       { _showHistory = !_showHistory; }
             ImGui::EndMenu();
         }
@@ -818,6 +880,61 @@ void GUI::menuBar()
     if (inTitlebar) {
         ImGui::PopStyleVar();
     }
+}
+
+
+void GUI::hdrMenuItem()
+{
+    // Can always be turned off, e.g. from a SDR display.
+    if (ImGui::MenuItem(ICON_MD_HDR_ON     " HDR Display",   nullptr, hdrEnabled(), hdrAvailable() || hdrEnabled())) {
+        setHdrEnabled(!hdrEnabled());
+        ImGui::MarkIniSettingsDirty();
+    }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+        if (hdrAvailable()) {
+            ImGui::SetTooltip(
+                "Shows the highlights brighter than the white of the interface\n"
+                "The histogram and the exported images stay SDR"
+            );
+        }
+        else {
+            ImGui::SetTooltip(
+                "The display is not in HDR mode: the image is shown in SDR\n"
+                "HDR is turned on in the display settings of Windows"
+            );
+        }
+    }
+}
+
+
+void GUI::registerSettingsHandler()
+{
+    ImGuiSettingsHandler handler;
+    handler.TypeName = "Display";
+    handler.TypeHash = ImHashStr("Display");
+    handler.UserData = this;
+
+    handler.ReadOpenFn = [](ImGuiContext*, ImGuiSettingsHandler* handler, const char*) {
+        return handler->UserData;
+    };
+
+    handler.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler*, void* entry, const char* line) {
+        int enabled = 0;
+
+        if (std::sscanf(line, "HDR=%d", &enabled) == 1) {
+            static_cast<GUI*>(entry)->setHdrEnabled(enabled != 0);
+        }
+    };
+
+    handler.WriteAllFn = [](ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* buffer) {
+        const GUI* gui = static_cast<const GUI*>(handler->UserData);
+
+        buffer->appendf("[%s][Main]\n", handler->TypeName);
+        buffer->appendf("HDR=%d\n\n", gui->hdrEnabled() ? 1 : 0);
+    };
+
+    ImGui::AddSettingsHandler(&handler);
 }
 
 
@@ -918,6 +1035,12 @@ void GUI::toolbar()
     if (toolbarButton(ICON_MD_UNDO,    "Undo",          "Ctrl+Z", buttonSize, documentReady() && _history.canUndo())) { undo(); }
     if (toolbarButton(ICON_MD_REDO,    "Redo",          "Ctrl+Y", buttonSize, documentReady() && _history.canRedo())) { redo(); }
     if (toolbarButton(ICON_MD_COMPARE, "Show Original", "B",      buttonSize, documentReady(), _showOriginal))        { setShowOriginal(!_showOriginal); }
+
+    // Only with a HDR display
+    if (hdrAvailable() && toolbarButton(ICON_MD_HDR_ON, "HDR Display", nullptr, buttonSize, true, hdrEnabled())) {
+        setHdrEnabled(!hdrEnabled());
+        ImGui::MarkIniSettingsDirty();
+    }
 
     toolbarSeparator();
 
@@ -1096,6 +1219,7 @@ void GUI::controlsPanel()
                 "AgX: soft contrast, bright colors fade smoothly to white\n"
                 "AgX Punchy: AgX with more contrast and saturation\n"
                 "ACES Filmic: strong contrast, deep blacks\n"
+                "In HDR, the highlights fill the range of the HDR display instead\n"
                 "Not applied to the OpenEXR and 32 bits TIFF files, which stay HDR"
             );
         }
@@ -1719,7 +1843,7 @@ void GUI::imageViewer()
         _imageViewer.setTool(mask ? &_maskTool : nullptr);
 
         _imageViewer.draw(
-            (ImTextureID)_imageDescriptorSet,
+            (ImTextureID)(_processedImageDisplay ? _displayDescriptorSet : _imageDescriptorSet),
             (float)_pDocument->imageRGB().width(),
             (float)_pDocument->imageRGB().height()
         );
@@ -2559,8 +2683,14 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
         delete _processedImageHDR;
         _processedImageHDR = nullptr;
 
+        delete _processedImageDisplay;
+        _processedImageDisplay = nullptr;
+
         ImGui_ImplVulkan_RemoveTexture(_imageDescriptorSet);
         _imageDescriptorSet = VK_NULL_HANDLE;
+
+        ImGui_ImplVulkan_RemoveTexture(_displayDescriptorSet);
+        _displayDescriptorSet = VK_NULL_HANDLE;
 
         _savedFilePath.clear();
     }

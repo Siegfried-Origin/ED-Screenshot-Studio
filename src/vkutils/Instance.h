@@ -31,6 +31,9 @@ namespace GPU
             std::vector<VkPhysicalDevice>& physicalDevices,
             const std::vector<const char*>& extensionNames) const;
 
+        // True when the instance extension is available.
+        static bool supportsExtension(const char* extensionName);
+
         static bool findQueueFamilies(
             VkPhysicalDevice physicalDevice,
             const std::vector<VkQueueFlags>& requestedQueues,

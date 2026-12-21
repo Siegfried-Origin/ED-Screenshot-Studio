@@ -7,6 +7,44 @@ const float TONE_MAPPING_MAX_INPUT = 65504.0;
 
 
 // -----------------------------------------------------------------------------
+// HDR displays
+//
+// The operators bring the highlights back under the SDR white. For a HDR
+// display, their curve is followed up to the middle gray, then goes on straight
+// and bends toward the peak of the display: the shadows and the midtones are
+// the same as in SDR. Close to 1, the peak gives the SDR image back.
+// -----------------------------------------------------------------------------
+
+// Gamma of the values of the curves
+const float TONE_MAPPING_GAMMA = 2.2;
+
+// Sharpness of the bend. This value is the closest to the SDR curves when the
+// peak is the SDR white.
+const float HDR_SHOULDER_POWER = 3.0;
+
+// Point of a curve at the middle gray
+struct ToneMappingPivot
+{
+    float ev;       // log2 of the linear value
+    float value;    // encoded value given by the curve
+    float slope;    // increase of the encoded value per stop
+};
+
+
+// sdrCurve: encoded values given by the curve of the operator at the exposures
+// ev (log2 of the linear values). peak: encoded value of the peak.
+vec3 extendHighlights(vec3 sdrCurve, vec3 ev, ToneMappingPivot pivot, float peak)
+{
+    const float range = peak - pivot.value;
+
+    const vec3 x = max(pivot.slope * (ev - pivot.ev), 0.0) / range;
+    const vec3 shoulder = pivot.value + range * x / pow(1.0 + pow(x, vec3(HDR_SHOULDER_POWER)), vec3(1.0 / HDR_SHOULDER_POWER));
+
+    return mix(sdrCurve, shoulder, greaterThan(ev, vec3(pivot.ev)));
+}
+
+
+// -----------------------------------------------------------------------------
 // AgX, by Troy Sobotka (https://github.com/sobotka/AgX)
 //
 // Variant of Blender and Filament, in the Rec. 2020 primaries, with the
@@ -45,6 +83,8 @@ const mat3 M_AGX_OUTSET = mat3(
 const float AGX_MIN_EV = -12.47393;
 const float AGX_MAX_EV =  4.026069;
 
+const ToneMappingPivot AGX_PIVOT = ToneMappingPivot(-2.473931, 0.496731, 0.124691);
+
 
 vec3 agxContrast(vec3 x)
 {
@@ -62,18 +102,25 @@ vec3 agxContrast(vec3 x)
 
 
 // contrast and saturation are the parameters of the look: a power and a
-// factor applied to the encoded values, 1 for the base look.
-vec3 toneMapAgX(vec3 color, float contrast, float saturation)
+// factor applied to the encoded values, 1 for the base look. peak is the
+// brightest value of the display, 1 in SDR.
+vec3 toneMapAgX(vec3 color, float contrast, float saturation, float peak)
 {
     color = M_AGX_INSET * (M_SRGB_TO_REC2020 * color);
 
-    color = (log2(max(color, 1e-10)) - AGX_MIN_EV) / (AGX_MAX_EV - AGX_MIN_EV);
-    color = agxContrast(clamp(color, 0.0, 1.0));
+    const vec3 ev = log2(max(color, 1e-10));
+
+    color = agxContrast(clamp((ev - AGX_MIN_EV) / (AGX_MAX_EV - AGX_MIN_EV), 0.0, 1.0));
+
+    if (peak > 1.0) {
+        // The contrast is applied to the peak too, below.
+        color = extendHighlights(color, ev, AGX_PIVOT, pow(peak, 1.0 / (TONE_MAPPING_GAMMA * contrast)));
+    }
 
     color = pow(max(color, 0.0), vec3(contrast));
     color = mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, saturation);
 
-    color = pow(max(M_AGX_OUTSET * color, 0.0), vec3(2.2));
+    color = pow(max(M_AGX_OUTSET * color, 0.0), vec3(TONE_MAPPING_GAMMA));
 
     return M_REC2020_TO_SRGB * color;
 }
@@ -101,20 +148,33 @@ const mat3 M_ACES_OUTPUT = mat3(
 // The curve alone darkens the image: this puts the middle gray back in place.
 const float ACES_EXPOSURE = 1.0 / 0.6;
 
+const ToneMappingPivot ACES_PIVOT = ToneMappingPivot(-1.736966, 0.495240, 0.195613);
 
-vec3 toneMapACES(vec3 color)
+
+// peak is the brightest value of the display, 1 in SDR.
+vec3 toneMapACES(vec3 color, float peak)
 {
     const vec3 v = M_ACES_INPUT * (ACES_EXPOSURE * color);
 
     const vec3 a = v * (v + 0.0245786) - 0.000090537;
     const vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
 
-    return M_ACES_OUTPUT * (a / b);
+    vec3 result = a / b;
+
+    if (peak > 1.0) {
+        const vec3 encoded = pow(max(result, 0.0), vec3(1.0 / TONE_MAPPING_GAMMA));
+        const vec3 ev = log2(max(v, 1e-10));
+
+        result = pow(extendHighlights(encoded, ev, ACES_PIVOT, pow(peak, 1.0 / TONE_MAPPING_GAMMA)), vec3(TONE_MAPPING_GAMMA));
+    }
+
+    return M_ACES_OUTPUT * result;
 }
 
 
-// The result may be slightly out of [0, 1]: the caller clamps it.
-vec3 toneMap(vec3 color, int toneMapping)
+// Tone mapping for a display whose brightest value is peak, relative to the SDR
+// white. The result may be slightly out of [0, peak]: the caller clamps it.
+vec3 toneMapHDR(vec3 color, int toneMapping, float peak)
 {
     if (toneMapping == TONE_MAPPING_NONE) {
         return color;
@@ -123,9 +183,17 @@ vec3 toneMap(vec3 color, int toneMapping)
     color = clamp(color, 0.0, TONE_MAPPING_MAX_INPUT);
 
     switch (toneMapping) {
-        case TONE_MAPPING_AGX:          return toneMapAgX(color, 1.0, 1.0);
-        case TONE_MAPPING_AGX_PUNCHY:   return toneMapAgX(color, 1.35, 1.4);
-        case TONE_MAPPING_ACES:         return toneMapACES(color);
+        case TONE_MAPPING_AGX:          return toneMapAgX(color, 1.0, 1.0, peak);
+        case TONE_MAPPING_AGX_PUNCHY:   return toneMapAgX(color, 1.35, 1.4, peak);
+        case TONE_MAPPING_ACES:         return toneMapACES(color, peak);
         default:                        return color;
     }
+}
+
+
+// Tone mapping for a SDR image. The result may be slightly out of [0, 1]: the
+// caller clamps it.
+vec3 toneMap(vec3 color, int toneMapping)
+{
+    return toneMapHDR(color, toneMapping, 1.0);
 }

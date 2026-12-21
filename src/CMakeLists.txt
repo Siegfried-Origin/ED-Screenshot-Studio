@@ -35,11 +35,13 @@ endfunction()
 set(SHADERS
     shader/color_grading.frag
     shader/depth_fog.frag
+    shader/hdr_output.frag
     shader/luminance_layers.frag
     shader/mix.frag
     shader/quad.vert
     shader/standard_adjustments.frag
     shader/to_HDR.frag
+    shader/to_extended_sRGB.frag
     shader/to_sRGB.frag
 
     shader/bloom/bloom_downscale.frag
@@ -71,6 +73,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     main.cpp
     app/AppIcon.cpp
     app/BorderlessWindow.cpp
+    app/DisplayLuminance.cpp
     app/EditHistory.cpp
     app/GUIBase.cpp
     app/GUI.cpp
@@ -99,6 +102,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/IPipelineQuad.cpp
     pipeline/PipelineColorGrading.cpp
     pipeline/PipelineDepthFog.cpp
+    pipeline/PipelineHDROutput.cpp
     pipeline/PipelineLuminanceLayers.cpp
     pipeline/PipelineMix.cpp
     pipeline/PipelineStandardAdjustments.cpp
@@ -131,6 +135,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     renderpass/Histogram.cpp
     renderpass/DepthOfField.cpp
     renderpass/Glare.cpp
+    renderpass/HDROutput.cpp
 
     vkutils/Buffer.cpp
     vkutils/CommandPool.cpp
@@ -164,6 +169,9 @@ target_link_libraries(EDScreenshotStudio PRIVATE SDL3::SDL3 Vulkan::Vulkan imgui
 if (WIN32)
     # SetWindowSubclass (app/BorderlessWindow.cpp)
     target_link_libraries(EDScreenshotStudio PRIVATE comctl32)
+
+    # CreateDXGIFactory1 (app/DisplayLuminance.cpp)
+    target_link_libraries(EDScreenshotStudio PRIVATE dxgi)
 endif()
 
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr)

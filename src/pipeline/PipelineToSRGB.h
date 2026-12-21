@@ -19,6 +19,9 @@ enum class ToneMapping : int
 };
 
 
+// Tone mapping and sRGB encoding of the image, for a SDR image (values in
+// [0, 1]) or for a HDR display (extended sRGB, values over 1 for the colors
+// brighter than the SDR white).
 class PipelineToSRGB : public IPipelineQuad
 {
 public:
@@ -30,11 +33,18 @@ public:
         N_PARAMS
     };
 
+    enum class Range
+    {
+        SDR,
+        HDR
+    };
+
     PipelineToSRGB(
         const GPU::Device& device,
         const GPU::PipelineCache& pipelineCache,
         VkFormat outputFormat,
-        const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags
+        const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags,
+        Range range = Range::SDR
     );
 
     void cmdRender(
