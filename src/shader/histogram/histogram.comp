@@ -1,0 +1,104 @@
+#version 450 core
+
+// Histogram of the R, G, B channels and of the luminance of an 8 bit image.
+//
+// Counting every pixel with a global atomic contends heavily on the most
+// populated bins: a dark sky puts millions of pixels in the very same bin.
+// Instead:
+// - each workgroup counts its tile in a private histogram in shared memory,
+//   then adds its non-empty bins to the global histogram: one global atomic
+//   per bin and per workgroup instead of one per pixel;
+// - each invocation walks down a column of pixels and only adds to the shared
+//   histogram when the bin changes: uniform areas, frequent in screenshots,
+//   cost almost no atomic at all. Neighboring invocations read neighboring
+//   pixels, keeping the memory accesses coherent.
+
+#include "bindings/histogram/histogram.h"
+
+layout(local_size_x = HISTOGRAM_GROUP_WIDTH, local_size_y = 1, local_size_z = 1) in;
+
+shared uint s_bins[HISTOGRAM_CHANNELS * HISTOGRAM_BINS];
+
+// Rec. 709 luma, on the encoded values as photo editors do.
+const vec3 LUMA_WEIGHTS = vec3(0.2126, 0.7152, 0.0722);
+
+
+bool inCrop(vec2 position, vec2 imageSize)
+{
+    const vec2 q = position - 0.5 * imageSize;
+
+    const vec2 rotated = vec2(
+        _histogram.params.cosAngle * q.x - _histogram.params.sinAngle * q.y,
+        _histogram.params.sinAngle * q.x + _histogram.params.cosAngle * q.y
+    );
+
+    const vec2 cropMin = vec2(_histogram.params.cropMinX, _histogram.params.cropMinY);
+    const vec2 cropMax = vec2(_histogram.params.cropMaxX, _histogram.params.cropMaxY);
+
+    return all(greaterThanEqual(rotated, cropMin)) && all(lessThan(rotated, cropMax));
+}
+
+
+void addToSharedHistogram(uint channel, uint bin, uint count)
+{
+    if (count > 0) {
+        atomicAdd(s_bins[channel * HISTOGRAM_BINS + bin], count);
+    }
+}
+
+
+void main()
+{
+    const uint iLocal = gl_LocalInvocationIndex;
+
+    for (uint i = iLocal; i < HISTOGRAM_CHANNELS * HISTOGRAM_BINS; i += HISTOGRAM_GROUP_WIDTH) {
+        s_bins[i] = 0;
+    }
+
+    barrier();
+
+    const ivec2 imageSize = textureSize(i_image, 0);
+    const int x = int(gl_GlobalInvocationID.x);
+    const int yBegin = int(gl_WorkGroupID.y) * HISTOGRAM_GROUP_HEIGHT;
+    const int yEnd = min(yBegin + HISTOGRAM_GROUP_HEIGHT, imageSize.y);
+
+    if (x < imageSize.x) {
+        // Current run of identical bins, per channel.
+        uvec4 runBin = uvec4(0);
+        uvec4 runCount = uvec4(0);
+
+        for (int y = yBegin; y < yEnd; ++y) {
+            if (!inCrop(vec2(x, y) + 0.5, vec2(imageSize))) {
+                continue;
+            }
+
+            const vec3 rgb = clamp(texelFetch(i_image, ivec2(x, y), 0).rgb, 0.0, 1.0);
+            const vec4 values = vec4(rgb, dot(rgb, LUMA_WEIGHTS));
+            const uvec4 bin = uvec4(round(values * float(HISTOGRAM_BINS - 1)));
+
+            for (uint c = 0; c < HISTOGRAM_CHANNELS; ++c) {
+                if (bin[c] != runBin[c]) {
+                    addToSharedHistogram(c, runBin[c], runCount[c]);
+                    runBin[c] = bin[c];
+                    runCount[c] = 0;
+                }
+
+                ++runCount[c];
+            }
+        }
+
+        for (uint c = 0; c < HISTOGRAM_CHANNELS; ++c) {
+            addToSharedHistogram(c, runBin[c], runCount[c]);
+        }
+    }
+
+    barrier();
+
+    for (uint i = iLocal; i < HISTOGRAM_CHANNELS * HISTOGRAM_BINS; i += HISTOGRAM_GROUP_WIDTH) {
+        const uint count = s_bins[i];
+
+        if (count > 0) {
+            atomicAdd(o_histogram.bins[i], count);
+        }
+    }
+}

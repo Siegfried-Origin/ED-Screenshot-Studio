@@ -1,9 +1,11 @@
 #pragma once
 
 #include <app/GUIBase.h>
+#include <app/HistogramView.h>
 #include <app/ImageViewer.h>
 #include <io/Document.h>
 #include <renderer/ImageProcessingRenderer.h>
+#include <renderpass/Histogram.h>
 
 #include <atomic>
 #include <mutex>
@@ -25,6 +27,10 @@ public:
 
 private:
     bool cmdProcessImage(VkCommandBuffer commandBuffer);
+
+    // Computes the histogram of the processed image when the image or the
+    // crop changed. Collects the histogram of the previous frame first.
+    void cmdComputeHistogram(VkCommandBuffer commandBuffer);
 
     void beginMainWindow();
     void endMainWindow();
@@ -54,6 +60,15 @@ private:
     // Renders the image adjustment controls (exposure, gamma, ...) inside a
     // dockable window docked to the left of the viewer by default.
     void controlsPanel();
+
+    // Renders the histogram of the displayed image (crop included) inside a
+    // dockable window, above the controls panel by default. Dragging its tone
+    // zones adjusts the blacks, shadows, exposure, highlights and whites.
+    void histogramPanel();
+
+    // Docks the histogram window above the controls panel, unless it
+    // already has a place in the saved layout.
+    void dockHistogramPanel();
 
     // Renders the loaded image inside a dockable window (see ImageViewer).
     void imageViewer();
@@ -97,6 +112,16 @@ private:
     GPU::Image* _processedImageLDR = nullptr;
     VkDescriptorSet _imageDescriptorSet = VK_NULL_HANDLE;
     ImageProcessingRenderer* _imageProcessingRenderer = nullptr;
+
+    // Histogram of the processed LDR image, as displayed.
+    Histogram* _histogram = nullptr;
+    HistogramView _histogramView;
+
+    // True when the processed image changed since the last histogram.
+    bool _histogramOutdated = true;
+
+    // Crop of the last histogram.
+    ImageViewer::CropGeometry _histogramCrop;
 
     std::mutex _documentMutex;
     std::atomic<bool> _documentLoaded = false;

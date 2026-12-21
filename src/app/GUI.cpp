@@ -282,6 +282,8 @@ GUI::GUI()
         VK_FORMAT_R32G32B32A32_SFLOAT
     );
 
+    _histogram = new Histogram(device(), *pipelineCache());
+
     //const std::filesystem::path testImage = "C:\\samples\\test.tiff";
     //openDocument(testImage);
 }
@@ -307,6 +309,7 @@ GUI::~GUI()
     }
 
     delete _imageProcessingRenderer;
+    delete _histogram;
     delete  _processedImageHDR;
     delete  _processedImageLDR;
 }
@@ -321,6 +324,10 @@ void GUI::render(
 )
 {
     bool hasImage = cmdProcessImage(commandBuffer);
+
+    if (hasImage) {
+        cmdComputeHistogram(commandBuffer);
+    }
 
     ImGuiIO& io = ImGui::GetIO();
 
@@ -358,10 +365,13 @@ void GUI::render(
             ImGui::DockBuilderDockWindow("Viewer", viewerNode);
             ImGui::DockBuilderFinish(dockSpaceId);
         }
+
+        dockHistogramPanel();
     }
 
     ImGui::DockSpace(dockSpaceId);
 
+    histogramPanel();
     controlsPanel();
 
     if (hasImage) {
@@ -441,6 +451,9 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
         );
 
+        _histogram->setInput(*_processedImageLDR);
+        _histogramOutdated = true;
+
         // Initialize the control values from the renderer's current parameters.
         _temperature = _imageProcessingRenderer->temperature();
         _tint        = _imageProcessingRenderer->tint();
@@ -481,7 +494,52 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
     );
 
+    _histogramOutdated = true;
+
     return true;
+}
+
+
+void GUI::cmdComputeHistogram(VkCommandBuffer commandBuffer)
+{
+    // The commands of the previous frame are complete (GUIBase waits for
+    // them before rendering a frame): fetch its histogram, if any.
+    _histogram->collect();
+
+    const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
+
+    const bool cropChanged =
+        crop.imageWidth   != _histogramCrop.imageWidth   ||
+        crop.imageHeight  != _histogramCrop.imageHeight  ||
+        crop.angle        != _histogramCrop.angle        ||
+        crop.quarterTurns != _histogramCrop.quarterTurns ||
+        crop.min.x != _histogramCrop.min.x || crop.min.y != _histogramCrop.min.y ||
+        crop.max.x != _histogramCrop.max.x || crop.max.y != _histogramCrop.max.y;
+
+    if (!_histogramOutdated && !cropChanged) {
+        return;
+    }
+
+    const float width  = (float)_processedImageLDR->width();
+    const float height = (float)_processedImageLDR->height();
+
+    HistogramParams region;
+
+    if (crop.imageWidth == width && crop.imageHeight == height) {
+        float c, s;
+        crop.rotation(c, s);
+
+        region = { crop.min.x, crop.min.y, crop.max.x, crop.max.y, c, s };
+    }
+    else {
+        // The viewer has not set up the crop of this image yet: whole image.
+        region = { -0.5f * width, -0.5f * height, 0.5f * width, 0.5f * height, 1.0f, 0.0f };
+    }
+
+    _histogram->cmdCompute(commandBuffer, *_processedImageLDR, region);
+
+    _histogramOutdated = false;
+    _histogramCrop = crop;
 }
 
 
@@ -838,6 +896,62 @@ void GUI::controlsPanel()
     }
 
     ImGui::End();
+}
+
+
+void GUI::histogramPanel()
+{
+    if (ImGui::Begin("Histogram")) {
+        if (!_documentLoaded) {
+            _histogramView.draw(HistogramData());
+        }
+        else {
+            // The zones of the histogram drive the tone adjustments, as in
+            // Lightroom. The values are the ones of the controls panel.
+            HistogramView::ToneControls tones;
+
+            tones[HistogramView::Blacks]     = { &_blacks };
+            tones[HistogramView::Shadows]    = { &_shadows };
+            tones[HistogramView::Highlights] = { &_highlights };
+            tones[HistogramView::Whites]     = { &_whites };
+
+            // Exposure in stops, 4 stops over the whole width.
+            tones[HistogramView::Exposure]   = { &_exposure, -8.0f, 8.0f, 0.0f, 4.0f, 1.0f, "%+.2f" };
+
+            switch (_histogramView.draw(_histogram->data(), &tones)) {
+                case HistogramView::Blacks:     _imageProcessingRenderer->setBlacks(_blacks);         break;
+                case HistogramView::Shadows:    _imageProcessingRenderer->setShadows(_shadows);       break;
+                case HistogramView::Exposure:   _imageProcessingRenderer->setExposure(_exposure);     break;
+                case HistogramView::Highlights: _imageProcessingRenderer->setHighlights(_highlights); break;
+                case HistogramView::Whites:     _imageProcessingRenderer->setWhites(_whites);         break;
+                default:                        break;
+            }
+        }
+    }
+
+    ImGui::End();
+}
+
+
+void GUI::dockHistogramPanel()
+{
+    if (ImGui::FindWindowSettingsByID(ImHashStr("Histogram")) != nullptr) {
+        return;
+    }
+
+    const ImGuiWindowSettings* controls = ImGui::FindWindowSettingsByID(ImHashStr("Controls"));
+
+    if (controls == nullptr || controls->DockId == 0 || ImGui::DockBuilderGetNode(controls->DockId) == nullptr) {
+        return;
+    }
+
+    // Split the node of the controls: the controls move to the bottom part.
+    const ImGuiID parentNode = controls->DockId;
+    const ImGuiID histogramNode = ImGui::DockBuilderSplitNode(
+        parentNode, ImGuiDir_Up, 0.25f, nullptr, nullptr);
+
+    ImGui::DockBuilderDockWindow("Histogram", histogramNode);
+    ImGui::DockBuilderFinish(parentNode);
 }
 
 

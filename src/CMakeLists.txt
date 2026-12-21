@@ -42,6 +42,8 @@ set(SHADERS
 
     shader/bloom/bloom_downscale.frag
     shader/bloom/bloom_upscale.frag
+
+    shader/histogram/histogram.comp
 )
 
 foreach(SHADER ${SHADERS})
@@ -55,6 +57,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/BorderlessWindow.cpp
     app/GUIBase.cpp
     app/GUI.cpp
+    app/HistogramView.cpp
     app/ImageViewer.cpp
 
     descriptor/IDescriptorSet.cpp
@@ -68,6 +71,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     io/Image.cpp
 
     pipeline/IPipeline.cpp
+    pipeline/IPipelineCompute.cpp
     pipeline/IPipelineGraphics.cpp
     pipeline/IPipelineQuad.cpp
     pipeline/PipelineExposure.cpp
@@ -79,10 +83,13 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/bloom/PipelineBloomDownscale.cpp
     pipeline/bloom/PipelineBloomUpscale.cpp
 
+    pipeline/histogram/PipelineHistogram.cpp
+
     renderer/ImageProcessingRenderer.cpp
 
     renderpass/IRenderPass.cpp
     renderpass/Bloom.cpp
+    renderpass/Histogram.cpp
 
     vkutils/Buffer.cpp
     vkutils/CommandPool.cpp
