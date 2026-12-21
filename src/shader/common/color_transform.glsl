@@ -137,6 +137,32 @@ vec3 okLabToLinearSRGB(vec3 lab)
 
 
 // -----------------------------------------------------------------------------
+// Luminance and gamut
+// -----------------------------------------------------------------------------
+
+vec3 scaleToLuminance(vec3 color, float Y, float Y2)
+{
+    return color * (Y2 / max(Y, 1e-6));
+}
+
+
+// Keep colors inside the RGB gamut (no negative channels) by desaturating
+// toward the achromatic axis at constant luminance, preserving hue.
+vec3 gamutCompress(vec3 rgb)
+{
+    float Y = max(calc_Y(rgb), 0.0);
+    float m = min(rgb.r, min(rgb.g, rgb.b));
+
+    if (m < 0.0) {
+        float t = Y / max(Y - m, 1e-6);
+        rgb = vec3(Y) + (rgb - vec3(Y)) * t;
+    }
+
+    return max(rgb, vec3(0.0));
+}
+
+
+// -----------------------------------------------------------------------------
 // Chromaticity
 // -----------------------------------------------------------------------------
 

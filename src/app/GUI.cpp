@@ -167,6 +167,59 @@ struct SliderGradient
 constexpr SliderGradient TEMPERATURE_GRADIENT   = { ImVec4(0.20f, 0.40f, 0.75f, 1.0f), ImVec4(0.78f, 0.64f, 0.18f, 1.0f) };
 constexpr SliderGradient TINT_GRADIENT          = { ImVec4(0.24f, 0.58f, 0.26f, 1.0f), ImVec4(0.66f, 0.26f, 0.62f, 1.0f) };
 
+// Color ranges of the mixer, indexed by COLOR_MIXER_*.
+constexpr const char* MIXER_COLOR_LABELS[COLOR_MIXER_COLORS] = {
+    "Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"
+};
+
+constexpr ImVec4 MIXER_COLORS[COLOR_MIXER_COLORS] = {
+    ImVec4(0.72f, 0.22f, 0.22f, 1.0f),
+    ImVec4(0.75f, 0.45f, 0.16f, 1.0f),
+    ImVec4(0.68f, 0.62f, 0.16f, 1.0f),
+    ImVec4(0.22f, 0.58f, 0.24f, 1.0f),
+    ImVec4(0.16f, 0.58f, 0.60f, 1.0f),
+    ImVec4(0.22f, 0.36f, 0.75f, 1.0f),
+    ImVec4(0.45f, 0.26f, 0.70f, 1.0f),
+    ImVec4(0.68f, 0.24f, 0.56f, 1.0f)
+};
+
+constexpr ImVec4 MIXER_GRAY(0.36f, 0.36f, 0.36f, 1.0f);
+constexpr ImVec4 MIXER_BLACK(0.08f, 0.08f, 0.08f, 1.0f);
+
+// Each slider shows the colors its range is turned into.
+constexpr SliderGradient MIXER_HUE_GRADIENTS[COLOR_MIXER_COLORS] = {
+    { MIXER_COLORS[COLOR_MIXER_MAGENTA],    MIXER_COLORS[COLOR_MIXER_ORANGE] },
+    { MIXER_COLORS[COLOR_MIXER_RED],        MIXER_COLORS[COLOR_MIXER_YELLOW] },
+    { MIXER_COLORS[COLOR_MIXER_ORANGE],     MIXER_COLORS[COLOR_MIXER_GREEN] },
+    { MIXER_COLORS[COLOR_MIXER_YELLOW],     MIXER_COLORS[COLOR_MIXER_AQUA] },
+    { MIXER_COLORS[COLOR_MIXER_GREEN],      MIXER_COLORS[COLOR_MIXER_BLUE] },
+    { MIXER_COLORS[COLOR_MIXER_AQUA],       MIXER_COLORS[COLOR_MIXER_PURPLE] },
+    { MIXER_COLORS[COLOR_MIXER_BLUE],       MIXER_COLORS[COLOR_MIXER_MAGENTA] },
+    { MIXER_COLORS[COLOR_MIXER_PURPLE],     MIXER_COLORS[COLOR_MIXER_RED] }
+};
+
+constexpr SliderGradient MIXER_SATURATION_GRADIENTS[COLOR_MIXER_COLORS] = {
+    { MIXER_GRAY, MIXER_COLORS[COLOR_MIXER_RED] },
+    { MIXER_GRAY, MIXER_COLORS[COLOR_MIXER_ORANGE] },
+    { MIXER_GRAY, MIXER_COLORS[COLOR_MIXER_YELLOW] },
+    { MIXER_GRAY, MIXER_COLORS[COLOR_MIXER_GREEN] },
+    { MIXER_GRAY, MIXER_COLORS[COLOR_MIXER_AQUA] },
+    { MIXER_GRAY, MIXER_COLORS[COLOR_MIXER_BLUE] },
+    { MIXER_GRAY, MIXER_COLORS[COLOR_MIXER_PURPLE] },
+    { MIXER_GRAY, MIXER_COLORS[COLOR_MIXER_MAGENTA] }
+};
+
+constexpr SliderGradient MIXER_LUMINANCE_GRADIENTS[COLOR_MIXER_COLORS] = {
+    { MIXER_BLACK, MIXER_COLORS[COLOR_MIXER_RED] },
+    { MIXER_BLACK, MIXER_COLORS[COLOR_MIXER_ORANGE] },
+    { MIXER_BLACK, MIXER_COLORS[COLOR_MIXER_YELLOW] },
+    { MIXER_BLACK, MIXER_COLORS[COLOR_MIXER_GREEN] },
+    { MIXER_BLACK, MIXER_COLORS[COLOR_MIXER_AQUA] },
+    { MIXER_BLACK, MIXER_COLORS[COLOR_MIXER_BLUE] },
+    { MIXER_BLACK, MIXER_COLORS[COLOR_MIXER_PURPLE] },
+    { MIXER_BLACK, MIXER_COLORS[COLOR_MIXER_MAGENTA] }
+};
+
 
 // Slider of a Lightroom style adjustment: the value, in [-1, 1], is shown and
 // edited from -100 to +100, optionally over a color gradient.
@@ -485,6 +538,18 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
 
         initDocument();
     }
+
+    // The vignette follows the crop.
+    const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
+
+    float cosAngle, sinAngle;
+    crop.rotation(cosAngle, sinAngle);
+
+    _imageProcessingRenderer->setVignetteFrame(
+        vec2(0.5f * (crop.min.x + crop.max.x), 0.5f * (crop.min.y + crop.max.y)),
+        vec2(0.5f * (crop.max.x - crop.min.x), 0.5f * (crop.max.y - crop.min.y)),
+        cosAngle, sinAngle
+    );
 
     // The processed image is still valid: nothing changed since last frame.
     if (!_imageProcessingRenderer->needsRender()) {
@@ -1013,9 +1078,9 @@ void GUI::controlsPanel()
             );
         }
 
-        ImGui::SeparatorText("Effects");
-
-        if (sliderWithDefault("Bloom Factor",  &_settings.bloomMix,     0.0f, 0.0f, 0.2f))    { _imageProcessingRenderer->setBloomMix(_settings.bloomMix); }
+        toneCurveControls();
+        colorMixerControls();
+        effectsControls();
 
         ImGui::SeparatorText("Depth of Field");
 
@@ -1048,24 +1113,6 @@ void GUI::controlsPanel()
         if (sliderWithDefault("Blur",          &_settings.depthOfFieldBlur,  0.0f, 0.0f, 1.0f))   { _imageProcessingRenderer->setDepthOfFieldBlur(_settings.depthOfFieldBlur); }
         if (sliderWithDefault("Focus Range",   &_settings.depthOfFieldRange, 0.0f, 0.0f, 0.95f))  { _imageProcessingRenderer->setDepthOfFieldRange(_settings.depthOfFieldRange); }
 
-        // Aperture shape: a polygon with one side per diaphragm blade, as
-        // with a real lens, or a disc.
-        if (ImGui::Checkbox("Aperture Blades", &_settings.apertureBlades)) {
-            _imageProcessingRenderer->setApertureBladeCount(_settings.apertureBlades ? _settings.apertureBladeCount : 0);
-        }
-
-        ImGui::BeginDisabled(!_settings.apertureBlades);
-
-        if (sliderWithDefault("Blades",        &_settings.apertureBladeCount, 7, 3, 16))       { _imageProcessingRenderer->setApertureBladeCount(_settings.apertureBladeCount); }
-        if (sliderWithDefault("Blade Rotation", &_settings.apertureRotation, 0.0f, 0.0f, 180.0f, "%.0f deg")) { _imageProcessingRenderer->setApertureRotation(_settings.apertureRotation); }
-        if (sliderWithDefault("Blade Curvature", &_settings.apertureCurvature, 0.0f, 0.0f, 1.0f))  { _imageProcessingRenderer->setApertureBladeCurvature(_settings.apertureCurvature); }
-
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("Rounds the blades: 0 for straight edges, 1 for a circular aperture");
-        }
-
-        ImGui::EndDisabled();
-
         if (ImGui::Combo("Rendering", &_settings.depthOfFieldMode, "Hybrid\0Layered\0")) {
             _imageProcessingRenderer->setDepthOfFieldLayered(_settings.depthOfFieldMode == 1);
         }
@@ -1079,10 +1126,175 @@ void GUI::controlsPanel()
 
         ImGui::EndDisabled();
 
+        apertureControls();
+
         ImGui::EndDisabled();
     }
 
     ImGui::End();
+}
+
+
+void GUI::toneCurveControls()
+{
+    if (!ImGui::CollapsingHeader("Tone Curve")) {
+        return;
+    }
+
+    if (_toneCurveEditor.draw(_settings.toneCurves, _histogram->data())) {
+        _imageProcessingRenderer->setToneCurves(_settings.toneCurves);
+    }
+}
+
+
+void GUI::colorMixerControls()
+{
+    if (!ImGui::CollapsingHeader("Color Mixer") || !ImGui::BeginTabBar("ColorMixer")) {
+        return;
+    }
+
+    struct MixerTab
+    {
+        const char* label;
+        ImageProcessingRenderer::ColorMixerValues& values;
+        const SliderGradient* gradients;
+    };
+
+    bool changed = false;
+
+    for (const MixerTab& tab : {
+        MixerTab{ "Hue",        _settings.mixerHue,         MIXER_HUE_GRADIENTS },
+        MixerTab{ "Saturation", _settings.mixerSaturation,  MIXER_SATURATION_GRADIENTS },
+        MixerTab{ "Luminance",  _settings.mixerLuminance,   MIXER_LUMINANCE_GRADIENTS }
+    }) {
+        if (ImGui::BeginTabItem(tab.label)) {
+            for (size_t i = 0; i < COLOR_MIXER_COLORS; ++i) {
+                changed |= adjustmentSlider(MIXER_COLOR_LABELS[i], &tab.values[i], &tab.gradients[i]);
+            }
+
+            ImGui::EndTabItem();
+        }
+    }
+
+    ImGui::EndTabBar();
+
+    if (changed) {
+        _imageProcessingRenderer->setColorMixer(_settings.mixerHue, _settings.mixerSaturation, _settings.mixerLuminance);
+    }
+}
+
+
+void GUI::effectsControls()
+{
+    ImGui::SeparatorText("Effects");
+
+    if (sliderWithDefault("Bloom Factor",  &_settings.bloomMix,     0.0f, 0.0f, 0.2f))    { _imageProcessingRenderer->setBloomMix(_settings.bloomMix); }
+    if (sliderWithDefault("Halation",      &_settings.halation,     0.0f, 0.0f, 1.0f))    { _imageProcessingRenderer->setHalation(_settings.halation); }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+        ImGui::SetTooltip("Red glow of the film around the bright lights");
+    }
+
+    // A circular aperture does not make any spike.
+    ImGui::BeginDisabled(!_settings.apertureBlades);
+
+    bool spikesChanged = sliderWithDefault("Spikes", &_settings.diffractionSpikes, 0.0f, 0.0f, 1.0f);
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip(
+            "Diffraction: star shaped rays around the bright lights, from the blades of the aperture:\n"
+            "as many as the blades for an even number, twice as many for an odd one.\n"
+            "See the Aperture section"
+        );
+    }
+
+    ImGui::BeginDisabled(_settings.diffractionSpikes == 0.0f);
+    spikesChanged |= sliderWithDefault("Length", &_settings.diffractionLength, 0.5f, 0.0f, 1.0f);
+    ImGui::EndDisabled();
+
+    ImGui::EndDisabled();
+
+    if (spikesChanged) {
+        _imageProcessingRenderer->setDiffractionSpikes(_settings.diffractionSpikes, _settings.diffractionLength);
+    }
+
+    ImGui::BeginDisabled(_settings.halation == 0.0f && (_settings.diffractionSpikes == 0.0f || !_settings.apertureBlades));
+
+    if (sliderWithDefault("Threshold", &_settings.glareThreshold, 0.8f, 0.0f, 4.0f, "%.2f")) { _imageProcessingRenderer->setGlareThreshold(_settings.glareThreshold); }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Brightness from which a light makes halation and spikes");
+    }
+
+    ImGui::EndDisabled();
+
+    if (sliderWithDefault("Aberration", &_settings.chromaticAberration, 0.0f, 0.0f, 1.0f)) { _imageProcessingRenderer->setChromaticAberration(_settings.chromaticAberration); }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+        ImGui::SetTooltip("Chromatic aberration: color fringes toward the borders of the image");
+    }
+
+    // Vignette
+    bool vignetteChanged = adjustmentSlider("Vignette", &_settings.vignette);
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+        ImGui::SetTooltip("Darkens or lightens the corners of the cropped image");
+    }
+
+    ImGui::BeginDisabled(_settings.vignette == 0.0f);
+
+    vignetteChanged |= sliderWithDefault("Midpoint",    &_settings.vignetteMidpoint,    0.5f,  0.0f, 1.0f);
+    vignetteChanged |= sliderWithDefault("Feather",     &_settings.vignetteFeather,     0.5f,  0.0f, 1.0f);
+    vignetteChanged |= adjustmentSlider ("Roundness",   &_settings.vignetteRoundness);
+
+    ImGui::EndDisabled();
+
+    if (vignetteChanged) {
+        _imageProcessingRenderer->setVignette(
+            _settings.vignette,
+            _settings.vignetteMidpoint,
+            _settings.vignetteFeather,
+            _settings.vignetteRoundness
+        );
+    }
+
+    // Grain
+    bool grainChanged = sliderWithDefault("Grain", &_settings.grain, 0.0f, 0.0f, 1.0f);
+
+    ImGui::BeginDisabled(_settings.grain == 0.0f);
+
+    grainChanged |= sliderWithDefault("Size",       &_settings.grainSize,       1.5f, 1.0f, 8.0f, "%.1f px");
+    grainChanged |= sliderWithDefault("Roughness",  &_settings.grainRoughness,  0.5f, 0.0f, 1.0f);
+
+    ImGui::EndDisabled();
+
+    if (grainChanged) {
+        _imageProcessingRenderer->setGrain(_settings.grain, _settings.grainSize, _settings.grainRoughness);
+    }
+}
+
+
+void GUI::apertureControls()
+{
+    ImGui::SeparatorText("Aperture");
+
+    // Aperture shape: a polygon with one side per diaphragm blade, as
+    // with a real lens, or a disc.
+    if (ImGui::Checkbox("Aperture Blades", &_settings.apertureBlades)) {
+        _imageProcessingRenderer->setApertureBladeCount(_settings.apertureBlades ? _settings.apertureBladeCount : 0);
+    }
+
+    ImGui::BeginDisabled(!_settings.apertureBlades);
+
+    if (sliderWithDefault("Blades",        &_settings.apertureBladeCount, 7, 3, 16))       { _imageProcessingRenderer->setApertureBladeCount(_settings.apertureBladeCount); }
+    if (sliderWithDefault("Blade Rotation", &_settings.apertureRotation, 0.0f, 0.0f, 180.0f, "%.0f deg")) { _imageProcessingRenderer->setApertureRotation(_settings.apertureRotation); }
+    if (sliderWithDefault("Blade Curvature", &_settings.apertureCurvature, 0.0f, 0.0f, 1.0f))  { _imageProcessingRenderer->setApertureBladeCurvature(_settings.apertureCurvature); }
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Rounds the blades: 0 for straight edges, 1 for a circular aperture");
+    }
+
+    ImGui::EndDisabled();
 }
 
 
@@ -1391,7 +1603,16 @@ void GUI::applySettings()
     renderer.setGamma(settings.gamma);
     renderer.setToneMapping((ToneMapping)settings.toneMapping);
 
+    renderer.setToneCurves(settings.toneCurves);
+    renderer.setColorMixer(settings.mixerHue, settings.mixerSaturation, settings.mixerLuminance);
+
     renderer.setBloomMix(settings.bloomMix);
+    renderer.setHalation(settings.halation);
+    renderer.setDiffractionSpikes(settings.diffractionSpikes, settings.diffractionLength);
+    renderer.setGlareThreshold(settings.glareThreshold);
+    renderer.setChromaticAberration(settings.chromaticAberration);
+    renderer.setVignette(settings.vignette, settings.vignetteMidpoint, settings.vignetteFeather, settings.vignetteRoundness);
+    renderer.setGrain(settings.grain, settings.grainSize, settings.grainRoughness);
 
     renderer.setDepthOfFieldBlur(settings.depthOfFieldBlur);
     renderer.setDepthOfFieldRange(settings.depthOfFieldRange);

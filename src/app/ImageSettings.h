@@ -2,8 +2,13 @@
 
 #include <app/ImageViewer.h>
 
+#include <renderer/ToneCurve.h>
+
+#include <shader/bindings/common/structs.h>
+
 #include <imgui.h>
 
+#include <array>
 #include <string>
 
 
@@ -33,7 +38,41 @@ struct ImageSettings
     // Value of ToneMapping, as an int for the combo box.
     int toneMapping     = 0;
 
+    // Curve of all the channels, then red, green and blue ones.
+    enum ToneCurveChannel
+    {
+        CurveRGB = 0,
+        CurveRed,
+        CurveGreen,
+        CurveBlue,
+        CurveCount
+    };
+
+    std::array<ToneCurve, CurveCount> toneCurves;
+
+    // Color mixer, indexed by the COLOR_MIXER_* color ranges.
+    std::array<float, COLOR_MIXER_COLORS> mixerHue          = {};
+    std::array<float, COLOR_MIXER_COLORS> mixerSaturation   = {};
+    std::array<float, COLOR_MIXER_COLORS> mixerLuminance    = {};
+
     float bloomMix      = 0.0f;
+
+    // Effects of the lens and of the film. The diffraction spikes use the
+    // aperture shape below.
+    float halation              = 0.0f;
+    float diffractionSpikes     = 0.0f;
+    float diffractionLength     = 0.5f;
+    float glareThreshold        = 0.8f;
+    float chromaticAberration   = 0.0f;
+
+    float vignette              = 0.0f;
+    float vignetteMidpoint      = 0.5f;
+    float vignetteFeather       = 0.5f;
+    float vignetteRoundness     = 0.0f;
+
+    float grain                 = 0.0f;
+    float grainSize             = 1.5f;
+    float grainRoughness        = 0.5f;
 
     float depthOfFieldBlur  = 0.0f;
     float depthOfFieldRange = 0.0f;

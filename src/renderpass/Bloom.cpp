@@ -11,7 +11,8 @@ Bloom::Bloom(
     const GPU::PipelineCache& pipelineCache,
     VkFormat outputFormat,
     const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags,
-    uint32_t bloomSteps)
+    uint32_t bloomSteps,
+    bool karisAverage)
     : IRenderPass(device, pipelineCache)
     , _nMaxSteps(bloomSteps)
     , _format(outputFormat)
@@ -29,7 +30,7 @@ Bloom::Bloom(
             _pipelineCache,
             outputFormat,
             (iStep == 0) ? stageFlags : internalStageFlags,
-            iStep == 0    // Enable Karies average on first step
+            karisAverage && iStep == 0    // Enable Karies average on first step
         );
 
         _upscalePipelines[iStep] = new PipelineBloomUpscale(

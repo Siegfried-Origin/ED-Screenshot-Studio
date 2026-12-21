@@ -21,4 +21,14 @@ layout(set = SET_PARAMS, binding = BINDING_UNIFORM) uniform _Params {
 #endif
 
 
+#define SET_FINISHING_PARAMS 2
+#include "common/set_uniform_buffer.h"
+
+#ifndef __cplusplus
+layout(set = SET_FINISHING_PARAMS, binding = BINDING_UNIFORM) uniform _FinishingParams {
+    FinishingParams params;
+} _finishing;
+#endif
+
+
 #endif // SHADER_BINDINGS_TO_SRGB_H

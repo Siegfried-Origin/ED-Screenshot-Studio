@@ -19,7 +19,8 @@ PipelineToHDR::PipelineToHDR(
         to_HDR_frag_size,
         to_HDR_frag,
         {
-            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_RENDER]),
+            DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[INPUT_RENDER]),
+            DescriptorSetUniformBuffer::        layoutBindings(stageFlags[FINISHING_PARAMS])
         }
         )
 {
@@ -32,6 +33,7 @@ PipelineToHDR::PipelineToHDR(
 void PipelineToHDR::cmdRender(
     VkCommandBuffer commandBuffer,
     const DescriptorSetCombinedImageSampler& input,
+    const DescriptorSetUniformBuffer& finishingParams,
     VkImageView target) const
 {
     input.bind(
@@ -39,6 +41,13 @@ void PipelineToHDR::cmdRender(
         VK_PIPELINE_BIND_POINT_GRAPHICS,
         pipelineLayout(),
         SET_IMAGE
+    );
+
+    finishingParams.bind(
+        commandBuffer,
+        VK_PIPELINE_BIND_POINT_GRAPHICS,
+        pipelineLayout(),
+        SET_FINISHING_PARAMS
     );
 
     cmdBindPipeline(commandBuffer);

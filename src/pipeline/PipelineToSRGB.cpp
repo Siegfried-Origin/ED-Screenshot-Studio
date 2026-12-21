@@ -20,7 +20,8 @@ PipelineToSRGB::PipelineToSRGB(
         to_sRGB_frag,
         {
             DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[INPUT_RENDER]),
-            DescriptorSetUniformBuffer::        layoutBindings(stageFlags[TONE_MAPPING_PARAMS])
+            DescriptorSetUniformBuffer::        layoutBindings(stageFlags[TONE_MAPPING_PARAMS]),
+            DescriptorSetUniformBuffer::        layoutBindings(stageFlags[FINISHING_PARAMS])
         }
     )
 {
@@ -34,6 +35,7 @@ void PipelineToSRGB::cmdRender(
     VkCommandBuffer commandBuffer,
     const DescriptorSetCombinedImageSampler& input,
     const DescriptorSetUniformBuffer& toneMappingParams,
+    const DescriptorSetUniformBuffer& finishingParams,
     VkImageView target) const
 {
     input.bind(
@@ -48,6 +50,13 @@ void PipelineToSRGB::cmdRender(
         VK_PIPELINE_BIND_POINT_GRAPHICS,
         pipelineLayout(),
         SET_PARAMS
+    );
+
+    finishingParams.bind(
+        commandBuffer,
+        VK_PIPELINE_BIND_POINT_GRAPHICS,
+        pipelineLayout(),
+        SET_FINISHING_PARAMS
     );
 
     cmdBindPipeline(commandBuffer);

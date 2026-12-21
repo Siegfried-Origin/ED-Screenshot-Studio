@@ -26,6 +26,7 @@ public:
     {
         INPUT_RENDER = 0,
         TONE_MAPPING_PARAMS,
+        FINISHING_PARAMS,
         N_PARAMS
     };
 
@@ -40,6 +41,7 @@ public:
         VkCommandBuffer commandBuffer,
         const DescriptorSetCombinedImageSampler& input,
         const DescriptorSetUniformBuffer& toneMappingParams,
+        const DescriptorSetUniformBuffer& finishingParams,
         VkImageView target
     ) const;
 
@@ -48,6 +50,7 @@ public:
         switch (param) {
             case INPUT_RENDER:          return VK_SHADER_STAGE_FRAGMENT_BIT;
             case TONE_MAPPING_PARAMS:   return VK_SHADER_STAGE_FRAGMENT_BIT;
+            case FINISHING_PARAMS:      return VK_SHADER_STAGE_FRAGMENT_BIT;
             default:                    return 0;
         }
     }

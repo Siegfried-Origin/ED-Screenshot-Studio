@@ -106,4 +106,83 @@ struct StandardAdjustmentsParams
     float gamma;
 };
 
+
+// Effects of the lens and of the film, on the linear image.
+struct LensParams
+{
+    // Lateral chromatic aberration, in [0, 1].
+    float chromaticAberration;
+
+    // Strength of the diffraction spikes and of the halation, 0 to disable
+    // them.
+    float spikes;
+    float halation;
+
+    // Luminance over which a pixel is a light source for these two effects.
+    float glareThreshold;
+
+    // Ratio between the full resolution and the one of the light sources.
+    int glareDownscale;
+};
+
+
+// Adjusted color ranges, in the order of their hue (as Lightroom).
+#define COLOR_MIXER_RED     0
+#define COLOR_MIXER_ORANGE  1
+#define COLOR_MIXER_YELLOW  2
+#define COLOR_MIXER_GREEN   3
+#define COLOR_MIXER_AQUA    4
+#define COLOR_MIXER_BLUE    5
+#define COLOR_MIXER_PURPLE  6
+#define COLOR_MIXER_MAGENTA 7
+#define COLOR_MIXER_COLORS  8
+
+struct ColorGradingParams
+{
+    // Hue (x), saturation (y) and luminance (z) of each color range, in
+    // [-1, 1].
+    vec4 colorMixer[COLOR_MIXER_COLORS];
+
+    // Not 0 when the mixer changes the image.
+    int colorMixerEnabled;
+
+    // Vignette: brightness of the corners in [-1, 1] (0 disables it), size of
+    // the untouched center and softness of the transition in [0, 1], shape in
+    // [-1, 1] (from the shape of the frame to a circle).
+    float vignetteAmount;
+    float vignetteMidpoint;
+    float vignetteFeather;
+    float vignetteRoundness;
+
+    // Frame of the vignette: the crop rectangle, axis-aligned once the image
+    // is rotated around its center (see ImageViewer::CropGeometry). Cosine
+    // and sine of the rotation, center and half size (pixels).
+    float frameCos;
+    float frameSin;
+    float frameCenterX;
+    float frameCenterY;
+    float frameHalfWidth;
+    float frameHalfHeight;
+};
+
+
+// Number of values of the tone curves, uniformly spread over [0, 1].
+#define TONE_CURVE_SIZE 257
+
+// Last adjustments, on the image as displayed.
+struct FinishingParams
+{
+    // Tone curves, on sRGB encoded values: red, green and blue channels (rgb)
+    // and curve applied to all the channels beforehand (a).
+    vec4 toneCurves[TONE_CURVE_SIZE];
+
+    // Not 0 when the curves change the image.
+    int toneCurvesEnabled;
+
+    // Film grain: strength and irregularity in [0, 1], size in pixels.
+    float grainAmount;
+    float grainSize;
+    float grainRoughness;
+};
+
 #endif // STRUCTS_BINDING_H

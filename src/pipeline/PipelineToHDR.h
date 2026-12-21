@@ -3,6 +3,7 @@
 #include <pipeline/IPipelineQuad.h>
 
 #include <descriptor/DescriptorSetCombinedImageSampler.h>
+#include <descriptor/DescriptorSetUniformBuffer.h>
 
 #include <array>
 
@@ -13,6 +14,7 @@ public:
     enum Params
     {
         INPUT_RENDER = 0,
+        FINISHING_PARAMS,
         N_PARAMS
     };
 
@@ -26,6 +28,7 @@ public:
     void cmdRender(
         VkCommandBuffer commandBuffer,
         const DescriptorSetCombinedImageSampler& input,
+        const DescriptorSetUniformBuffer& finishingParams,
         VkImageView target
     ) const;
 
@@ -33,6 +36,7 @@ public:
     {
         switch (param) {
             case INPUT_RENDER:      return VK_SHADER_STAGE_FRAGMENT_BIT;
+            case FINISHING_PARAMS:  return VK_SHADER_STAGE_FRAGMENT_BIT;
             default:                return 0;
         }
     }

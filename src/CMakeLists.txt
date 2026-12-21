@@ -33,6 +33,7 @@ function(compile_shader shader_source shader_output)
 endfunction()
 
 set(SHADERS
+    shader/color_grading.frag
     shader/luminance_layers.frag
     shader/mix.frag
     shader/quad.vert
@@ -51,6 +52,10 @@ set(SHADERS
     shader/dof/dof_composite.frag
 
     shader/histogram/histogram.comp
+
+    shader/lens/glare_prepare.frag
+    shader/lens/glare_streak.comp
+    shader/lens/lens_composite.frag
 )
 
 foreach(SHADER ${SHADERS})
@@ -69,6 +74,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/ImageSettings.cpp
     app/ImageViewer.cpp
     app/PresetLibrary.cpp
+    app/ToneCurveEditor.cpp
 
     descriptor/IDescriptorSet.cpp
     descriptor/DescriptorSetCombinedImageSampler.cpp
@@ -86,6 +92,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/IPipelineCompute.cpp
     pipeline/IPipelineGraphics.cpp
     pipeline/IPipelineQuad.cpp
+    pipeline/PipelineColorGrading.cpp
     pipeline/PipelineLuminanceLayers.cpp
     pipeline/PipelineMix.cpp
     pipeline/PipelineStandardAdjustments.cpp
@@ -103,12 +110,18 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/dof/PipelineDepthOfFieldScatter.cpp
     pipeline/dof/PipelineDepthOfFieldTiles.cpp
 
+    pipeline/lens/PipelineGlarePrepare.cpp
+    pipeline/lens/PipelineGlareStreak.cpp
+    pipeline/lens/PipelineLensComposite.cpp
+
     renderer/ImageProcessingRenderer.cpp
+    renderer/ToneCurve.cpp
 
     renderpass/IRenderPass.cpp
     renderpass/Bloom.cpp
     renderpass/Histogram.cpp
     renderpass/DepthOfField.cpp
+    renderpass/Glare.cpp
 
     vkutils/Buffer.cpp
     vkutils/CommandPool.cpp

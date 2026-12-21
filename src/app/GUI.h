@@ -6,6 +6,7 @@
 #include <app/ImageSettings.h>
 #include <app/ImageViewer.h>
 #include <app/PresetLibrary.h>
+#include <app/ToneCurveEditor.h>
 #include <io/Document.h>
 #include <io/ImageExport.h>
 #include <renderer/ImageProcessingRenderer.h>
@@ -76,6 +77,14 @@ private:
     // Renders the image adjustment controls (exposure, gamma, ...) inside a
     // dockable window docked to the left of the viewer by default.
     void controlsPanel();
+
+    // Sections of the controls panel.
+    void toneCurveControls();
+    void colorMixerControls();
+    void effectsControls();
+
+    // Shape of the aperture, for the depth of field and the diffraction spikes.
+    void apertureControls();
 
     // Renders the histogram of the displayed image (crop included) inside a
     // dockable window, above the controls panel by default. Dragging its tone
@@ -200,6 +209,8 @@ private:
     // Histogram of the processed LDR image, as displayed.
     Histogram* _histogram = nullptr;
     HistogramView _histogramView;
+
+    ToneCurveEditor _toneCurveEditor;
 
     // True when the processed image changed since the last histogram.
     bool _histogramOutdated = true;

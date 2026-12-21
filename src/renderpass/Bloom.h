@@ -95,7 +95,8 @@ public:
         const GPU::PipelineCache& pipelineCache,
         VkFormat outputFormat,
         const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags,
-        uint32_t bloomSteps = 5
+        uint32_t bloomSteps = 5,
+        bool karisAverage = true    // Limits the isolated bright pixels
     );
 
     virtual ~Bloom();

@@ -7,12 +7,35 @@
 #include <sstream>
 #include <system_error>
 #include <unordered_map>
+#include <vector>
 
 
 namespace {
 
 // First line of the text form of the settings.
 constexpr const char* SettingsHeader = "ED Screenshot Studio settings";
+
+// Names of the color ranges of the mixer, in files and for the user.
+struct MixerColorNames
+{
+    const char* hue;
+    const char* hueLabel;
+    const char* saturation;
+    const char* saturationLabel;
+    const char* luminance;
+    const char* luminanceLabel;
+};
+
+constexpr MixerColorNames MIXER_COLOR_NAMES[COLOR_MIXER_COLORS] = {
+    { "mixer.hue.red", "Hue Red", "mixer.saturation.red", "Saturation Red", "mixer.luminance.red", "Luminance Red" },
+    { "mixer.hue.orange", "Hue Orange", "mixer.saturation.orange", "Saturation Orange", "mixer.luminance.orange", "Luminance Orange" },
+    { "mixer.hue.yellow", "Hue Yellow", "mixer.saturation.yellow", "Saturation Yellow", "mixer.luminance.yellow", "Luminance Yellow" },
+    { "mixer.hue.green", "Hue Green", "mixer.saturation.green", "Saturation Green", "mixer.luminance.green", "Luminance Green" },
+    { "mixer.hue.aqua", "Hue Aqua", "mixer.saturation.aqua", "Saturation Aqua", "mixer.luminance.aqua", "Luminance Aqua" },
+    { "mixer.hue.blue", "Hue Blue", "mixer.saturation.blue", "Saturation Blue", "mixer.luminance.blue", "Luminance Blue" },
+    { "mixer.hue.purple", "Hue Purple", "mixer.saturation.purple", "Saturation Purple", "mixer.luminance.purple", "Luminance Purple" },
+    { "mixer.hue.magenta", "Hue Magenta", "mixer.saturation.magenta", "Saturation Magenta", "mixer.luminance.magenta", "Luminance Magenta" }
+};
 
 // Lists the settings shared between images. visit receives the name of the
 // setting in files, its name for the user, an accessor and the valid range.
@@ -35,7 +58,37 @@ void visitAdjustments(Visitor&& visit)
     visit("gamma",              "Gamma",            [](auto& s) -> auto& { return s.gamma; },                0.1f, 4.0f);
     visit("toneMapping",        "Tone Mapping",     [](auto& s) -> auto& { return s.toneMapping; },          0, 3);
 
+    const ToneCurve identity;
+
+    visit("curve.rgb",          "Tone Curve",       [](auto& s) -> auto& { return s.toneCurves[ImageSettings::CurveRGB]; },   identity, identity);
+    visit("curve.red",          "Red Curve",        [](auto& s) -> auto& { return s.toneCurves[ImageSettings::CurveRed]; },   identity, identity);
+    visit("curve.green",        "Green Curve",      [](auto& s) -> auto& { return s.toneCurves[ImageSettings::CurveGreen]; }, identity, identity);
+    visit("curve.blue",         "Blue Curve",       [](auto& s) -> auto& { return s.toneCurves[ImageSettings::CurveBlue]; },  identity, identity);
+
+    for (size_t i = 0; i < COLOR_MIXER_COLORS; ++i) {
+        const MixerColorNames& names = MIXER_COLOR_NAMES[i];
+
+        visit(names.hue,        names.hueLabel,         [i](auto& s) -> auto& { return s.mixerHue[i]; },        -1.0f, 1.0f);
+        visit(names.saturation, names.saturationLabel,  [i](auto& s) -> auto& { return s.mixerSaturation[i]; }, -1.0f, 1.0f);
+        visit(names.luminance,  names.luminanceLabel,   [i](auto& s) -> auto& { return s.mixerLuminance[i]; },  -1.0f, 1.0f);
+    }
+
     visit("bloom",              "Bloom Factor",     [](auto& s) -> auto& { return s.bloomMix; },             0.0f, 1.0f);
+
+    visit("halation",           "Halation",         [](auto& s) -> auto& { return s.halation; },             0.0f, 1.0f);
+    visit("spikes",             "Diffraction Spikes", [](auto& s) -> auto& { return s.diffractionSpikes; },  0.0f, 1.0f);
+    visit("spikes.length",      "Spikes Length",    [](auto& s) -> auto& { return s.diffractionLength; },    0.0f, 1.0f);
+    visit("glare.threshold",    "Light Threshold",  [](auto& s) -> auto& { return s.glareThreshold; },       0.0f, 4.0f);
+    visit("lens.aberration",    "Chromatic Aberration", [](auto& s) -> auto& { return s.chromaticAberration; }, 0.0f, 1.0f);
+
+    visit("vignette",           "Vignette",         [](auto& s) -> auto& { return s.vignette; },            -1.0f, 1.0f);
+    visit("vignette.midpoint",  "Vignette Midpoint", [](auto& s) -> auto& { return s.vignetteMidpoint; },    0.0f, 1.0f);
+    visit("vignette.feather",   "Vignette Feather", [](auto& s) -> auto& { return s.vignetteFeather; },      0.0f, 1.0f);
+    visit("vignette.roundness", "Vignette Roundness", [](auto& s) -> auto& { return s.vignetteRoundness; }, -1.0f, 1.0f);
+
+    visit("grain",              "Grain",            [](auto& s) -> auto& { return s.grain; },                0.0f, 1.0f);
+    visit("grain.size",         "Grain Size",       [](auto& s) -> auto& { return s.grainSize; },            1.0f, 8.0f);
+    visit("grain.roughness",    "Grain Roughness",  [](auto& s) -> auto& { return s.grainRoughness; },       0.0f, 1.0f);
 
     visit("dof.blur",           "Blur",             [](auto& s) -> auto& { return s.depthOfFieldBlur; },     0.0f, 1.0f);
     visit("dof.range",          "Focus Range",      [](auto& s) -> auto& { return s.depthOfFieldRange; },    0.0f, 0.99f);
@@ -94,6 +147,18 @@ std::string toText(const T& value)
 std::string toText(const bool& value)   { return value ? "1" : "0"; }
 std::string toText(const ImVec2& value) { return toText(value.x) + " " + toText(value.y); }
 
+// Coordinates of the points, one after the other.
+std::string toText(const ToneCurve& value)
+{
+    std::string text;
+
+    for (const ToneCurve::Point& point : value.points()) {
+        text += (text.empty() ? "" : " ") + toText(point.x) + " " + toText(point.y);
+    }
+
+    return text;
+}
+
 
 // The files may have been edited or damaged: values are limited to their
 // valid range, invalid ones are ignored.
@@ -137,6 +202,31 @@ bool fromText(const std::string& text, ImVec2& value, const ImVec2& minValue, co
     }
 
     value = parsed;
+
+    return true;
+}
+
+bool fromText(const std::string& text, ToneCurve& value, const ToneCurve&, const ToneCurve&)
+{
+    std::istringstream stream(text);
+    std::string x, y;
+    std::vector<ToneCurve::Point> points;
+
+    while (stream >> x) {
+        ToneCurve::Point point;
+
+        if (!(stream >> y) || !fromText(x, point.x, 0.0f, 1.0f) || !fromText(y, point.y, 0.0f, 1.0f)) {
+            return false;
+        }
+
+        points.push_back(point);
+    }
+
+    if (!ToneCurve::isValid(points)) {
+        return false;
+    }
+
+    value = ToneCurve(points);
 
     return true;
 }

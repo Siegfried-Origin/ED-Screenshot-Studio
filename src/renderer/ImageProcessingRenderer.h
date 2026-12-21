@@ -4,14 +4,19 @@
 
 #include <io/Document.h>
 
+#include <pipeline/PipelineColorGrading.h>
 #include <pipeline/PipelineLuminanceLayers.h>
 #include <pipeline/PipelineMix.h>
 #include <pipeline/PipelineStandardAdjustments.h>
 #include <pipeline/PipelineToHDR.h>
 #include <pipeline/PipelineToSRGB.h>
+#include <pipeline/lens/PipelineLensComposite.h>
+
+#include <renderer/ToneCurve.h>
 
 #include <renderpass/Bloom.h>
 #include <renderpass/DepthOfField.h>
+#include <renderpass/Glare.h>
 
 #include <shader/bindings/common/structs.h>
 
@@ -68,7 +73,42 @@ public:
     // target is left as is.
     void setToneMapping(ToneMapping toneMapping);
 
+    // Tone curves of all the channels, then of the red, green and blue ones,
+    // on the tone mapped image.
+    void setToneCurves(const std::array<ToneCurve, 4>& curves);
+
+    // Color mixer (HSL panel of Lightroom): hue, saturation and luminance of
+    // the COLOR_MIXER_* color ranges, in [-1, 1], 0 by default.
+    using ColorMixerValues = std::array<float, COLOR_MIXER_COLORS>;
+
+    void setColorMixer(const ColorMixerValues& hue, const ColorMixerValues& saturation, const ColorMixerValues& luminance);
+
     void setBloomMix(float mix);
+
+    // Red glow of the film around the light sources, in [0, 1].
+    void setHalation(float halation);
+
+    // Diffraction spikes of the light sources, along the normals of the blades
+    // of the aperture: strength and length, in [0, 1]. A circular aperture has
+    // none.
+    void setDiffractionSpikes(float strength, float length);
+
+    // Linear luminance over which a pixel is a light source, for the halation
+    // and the spikes.
+    void setGlareThreshold(float threshold);
+
+    // Color fringes toward the borders of the image, in [0, 1].
+    void setChromaticAberration(float chromaticAberration);
+
+    // Vignette, see ColorGradingParams.
+    void setVignette(float amount, float midpoint, float feather, float roundness);
+
+    // Frame of the vignette, the crop rectangle: center and half size, in
+    // pixels, in the space of the image rotated around its center.
+    void setVignetteFrame(const vec2& center, const vec2& halfSize, float cosAngle, float sinAngle);
+
+    // Film grain: strength and roughness in [0, 1], size in pixels.
+    void setGrain(float amount, float size, float roughness);
 
     // Depth of field, available when the document has a ZBuffer.
     // focusDepth: raw ZBuffer depth to focus on (see Document::focusDepthAt()).
@@ -137,9 +177,20 @@ private:
     void uploadToneMappingParams();
     void uploadMixParams();
     void uploadDepthOfFieldParams();
+    void uploadLensParams();
+    void uploadColorGradingParams();
+    void uploadFinishingParams();
 
     // True when the depth of field pass has something to do.
     bool depthOfFieldEnabled() const;
+
+    // True when the lens pass has something to do: any of its effects.
+    bool lensEnabled() const;
+    bool spikesEnabled() const;
+    bool halationEnabled() const;
+
+    // True when the color grading pass has something to do.
+    bool colorGradingEnabled() const;
 
     // True when the bloom is mixed in the image.
     bool bloomEnabled() const;
@@ -171,6 +222,9 @@ private:
     DescriptorSetUniformBuffer* _toneMappingParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _mixParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _depthOfFieldParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _lensParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _colorGradingParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _finishingParamsDescriptor = nullptr;
 
     PipelineLuminanceLayers*        _pipelineLuminanceLayers        = nullptr;
     PipelineStandardAdjustments*    _pipelineStandardAdjustments    = nullptr;
@@ -179,6 +233,9 @@ private:
     PipelineMix*                    _pipelineMix                    = nullptr;
     Bloom*                          _pipelineBloom                  = nullptr;
     DepthOfField*                   _pipelineDepthOfField           = nullptr;
+    Glare*                          _pipelineGlare                  = nullptr;
+    PipelineLensComposite*          _pipelineLensComposite          = nullptr;
+    PipelineColorGrading*           _pipelineColorGrading           = nullptr;
 
     // Original image and its depth, owned by the document (no depth: nullptr)
     GPU::Image* _inputImage     = nullptr;
@@ -218,6 +275,26 @@ private:
     DepthOfFieldParams* _mappedDepthOfFieldParams = nullptr;
     DepthOfFieldResources* _depthOfFieldResources = nullptr;
 
+    // Lens resources. The spikes and the halation are kept between two renders,
+    // as the luminance layers.
+    LensParams _lensParams = {};
+    GPU::Buffer* _lensParamsBuffer = nullptr;
+    LensParams* _mappedLensParams = nullptr;
+    GlareResources* _glareResources = nullptr;
+    float _diffractionLength = 0.0f;
+    bool _spikesOutdated = true;
+    bool _halationOutdated = true;
+
+    // Color grading parameters
+    ColorGradingParams _colorGradingParams = {};
+    GPU::Buffer* _colorGradingParamsBuffer = nullptr;
+    ColorGradingParams* _mappedColorGradingParams = nullptr;
+
+    // Finishing parameters
+    FinishingParams _finishingParams = {};
+    GPU::Buffer* _finishingParamsBuffer = nullptr;
+    FinishingParams* _mappedFinishingParams = nullptr;
+
     // Blur requested through setDepthOfFieldBlur(), in [0, 1].
     float _depthOfFieldBlur = 0.0f;
 
@@ -229,6 +306,9 @@ private:
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
         DepthOfField::      stageFlagsForParam(DepthOfField::       INPUT_IMAGE)    |
         DepthOfField::      stageFlagsForParam(DepthOfField::       INPUT_ZBUFFER)  |
+        Glare::             stageFlagsForParam(Glare::              INPUT_IMAGE)    |
+        PipelineLensComposite::stageFlagsForParam(PipelineLensComposite::INPUT_IMAGE) |
+        PipelineColorGrading::stageFlagsForParam(PipelineColorGrading::INPUT_RENDER) |
         Bloom::             stageFlagsForParam(Bloom::              INPUT_IMAGE)    |
         PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_A)        |
         PipelineMix::       stageFlagsForParam(PipelineMix::        INPUT_B)        |
@@ -249,4 +329,15 @@ private:
 
     const VkShaderStageFlags DEPTH_OF_FIELD_PARAMS_STAGE_FLAGS =
         DepthOfField::stageFlagsForParam(DepthOfField::DOF_PARAMS);
+
+    const VkShaderStageFlags LENS_PARAMS_STAGE_FLAGS =
+        Glare::stageFlagsForParam(Glare::LENS_PARAMS) |
+        PipelineLensComposite::stageFlagsForParam(PipelineLensComposite::LENS_PARAMS);
+
+    const VkShaderStageFlags COLOR_GRADING_PARAMS_STAGE_FLAGS =
+        PipelineColorGrading::stageFlagsForParam(PipelineColorGrading::COLOR_GRADING_PARAMS);
+
+    const VkShaderStageFlags FINISHING_PARAMS_STAGE_FLAGS =
+        PipelineToHDR:: stageFlagsForParam(PipelineToHDR:: FINISHING_PARAMS) |
+        PipelineToSRGB::stageFlagsForParam(PipelineToSRGB::FINISHING_PARAMS);
 };
