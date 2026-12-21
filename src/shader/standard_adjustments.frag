@@ -287,35 +287,50 @@ void main()
     // keeps the luminance).
     const float Ysrc   = calc_Y(source);
     const float eSrc   = calc_e(Ysrc);
-    const float eSmall = computeLogSmall();
-    const float eBase  = computeLogBase(eSrc);
 
-    const float fine = eSrc   - eSmall;
-    const float mid  = eSmall - eBase;
+    float e = eSrc;
 
-    // --- Tone (base layer) ---------------------------------------------------
-    float base = contrastCurve(eBase, _standardAdjustments.params.contrast);
+    // The layers are only needed by the local adjustments. Their blurs are by
+    // far the most expensive part of this pass: skip them when unused, the
+    // layers would add up to the source unchanged.
+    const bool localAdjustments =
+        _standardAdjustments.params.contrast   != 0.0 ||
+        _standardAdjustments.params.highlights != 0.0 ||
+        _standardAdjustments.params.shadows    != 0.0 ||
+        _standardAdjustments.params.texture    != 0.0 ||
+        _standardAdjustments.params.clarity    != 0.0;
 
-    const float highlightMask = smoothstep(0.0, 4.0, base);
-    const float shadowMask    = 1.0 - smoothstep(-5.0, 0.0, base);
+    if (localAdjustments) {
+        const float eSmall = computeLogSmall();
+        const float eBase  = computeLogBase(eSrc);
 
-    base += _standardAdjustments.params.highlights * HIGHLIGHTS_RANGE * highlightMask;
-    base += _standardAdjustments.params.shadows    * SHADOWS_RANGE    * shadowMask;
+        const float fine = eSrc   - eSmall;
+        const float mid  = eSmall - eBase;
 
-    // --- Texture / Clarity (detail layers) -----------------------------------
-    // Clarity: medium scale local contrast, mostly in the midtones.
-    const float midMask     = exp(-0.5 * (base / 2.0) * (base / 2.0));
-    const float clarityGain = _standardAdjustments.params.clarity * midMask * mid;
+        // --- Tone (base layer) -----------------------------------------------
+        float base = contrastCurve(eBase, _standardAdjustments.params.contrast);
 
-    // Texture: small, low contrast details only. Strong edges would ring, and
-    // in the deep shadows the log luminance details are mostly noise.
-    const float textureMask = (1.0 - smoothstep(0.25, 1.0, abs(fine)))
-                            * smoothstep(E_BLACK, E_BLACK + 3.0, eSmall);
-    const float textureGain = _standardAdjustments.params.texture * textureMask * fine;
+        const float highlightMask = smoothstep(0.0, 4.0, base);
+        const float shadowMask    = 1.0 - smoothstep(-5.0, 0.0, base);
 
-    const float detail = mid + fine + DETAIL_LIMIT * tanh((clarityGain + textureGain) / DETAIL_LIMIT);
+        base += _standardAdjustments.params.highlights * HIGHLIGHTS_RANGE * highlightMask;
+        base += _standardAdjustments.params.shadows    * SHADOWS_RANGE    * shadowMask;
 
-    float e = base + detail;
+        // --- Texture / Clarity (detail layers) -------------------------------
+        // Clarity: medium scale local contrast, mostly in the midtones.
+        const float midMask     = exp(-0.5 * (base / 2.0) * (base / 2.0));
+        const float clarityGain = _standardAdjustments.params.clarity * midMask * mid;
+
+        // Texture: small, low contrast details only. Strong edges would ring,
+        // and in the deep shadows the log luminance details are mostly noise.
+        const float textureMask = (1.0 - smoothstep(0.25, 1.0, abs(fine)))
+                                * smoothstep(E_BLACK, E_BLACK + 3.0, eSmall);
+        const float textureGain = _standardAdjustments.params.texture * textureMask * fine;
+
+        const float detail = mid + fine + DETAIL_LIMIT * tanh((clarityGain + textureGain) / DETAIL_LIMIT);
+
+        e = base + detail;
+    }
 
     // --- Whites / Blacks (global) --------------------------------------------
     // Whites: the two stops below display white and everything above it.
