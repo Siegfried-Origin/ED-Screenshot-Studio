@@ -495,6 +495,10 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
         *_processedImageLDR
     );
 
+    // The viewer often shows the image reduced: without mipmaps, small bright
+    // details such as stars would flicker while zooming or panning.
+    _processedImageLDR->cmdGenerateMipmaps(commandBuffer);
+
     _processedImageLDR->cmdBarrierTransition(
         commandBuffer,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
@@ -1501,7 +1505,8 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, // TODO
                 LDR_FORMAT,
                 _pDocument->imageRGB().width(),
-                _pDocument->imageRGB().height()
+                _pDocument->imageRGB().height(),
+                maxMipsForResolution(_pDocument->imageRGB().width(), _pDocument->imageRGB().height())
             );
 
             // The ImGui texture is created on the main thread, see

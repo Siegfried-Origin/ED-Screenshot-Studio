@@ -774,7 +774,7 @@ void ImageProcessingRenderer::cmdRender(
         _pipelineToHDR->cmdRender(
             commandBuffer,
             srcDescriptor,
-            targetHDR.imageView()
+            targetHDR.targetView()
         );
     }
 
@@ -801,7 +801,7 @@ void ImageProcessingRenderer::cmdRender(
             commandBuffer,
             srcDescriptor,
             *_toneMappingParamsDescriptor,
-            targetLDR.imageView()
+            targetLDR.targetView()
         );
     }
 

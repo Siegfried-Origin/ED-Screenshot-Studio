@@ -2,6 +2,7 @@
 
 #include "util.h"
 
+#include <algorithm>
 #include <cassert>
 
 using namespace GPU;
@@ -167,8 +168,73 @@ void Image::cmdBarrierTransition(
 }
 
 
+void Image::cmdGenerateMipmaps(VkCommandBuffer commandBuffer)
+{
+    // Each level is read once written: the whole image ends in the transfer
+    // source layout, as tracked by this first transition.
+    cmdBarrierTransition(
+        commandBuffer,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_ACCESS_TRANSFER_READ_BIT,
+        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+    );
+
+    VkImageMemoryBarrier barrierMip = _imageBarrier;
+    barrierMip.subresourceRange.levelCount = 1;
+
+    const auto cmdTransitionMip = [&](VkAccessFlags dstAccessMask, VkImageLayout newLayout) {
+        barrierMip.dstAccessMask = dstAccessMask;
+        barrierMip.newLayout = newLayout;
+
+        vkCmdPipelineBarrier(
+            commandBuffer,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, // srcStageMask
+            VK_PIPELINE_STAGE_TRANSFER_BIT, // dstStageMask
+            0,                              // dependencyFlags
+            0, nullptr,                     // pMemoryBarriers
+            0, nullptr,                     // pBufferMemoryBarriers
+            1, &barrierMip                  // pImageMemoryBarriers
+        );
+
+        imageBarrierDstToSrcFields(barrierMip);
+    };
+
+    for (uint32_t iMip = 1; iMip < mips(); ++iMip) {
+        const auto mipCorner = [&](uint32_t mip) {
+            return VkOffset3D{
+                (int32_t)std::max(1u, _extent.width  >> mip),
+                (int32_t)std::max(1u, _extent.height >> mip),
+                1
+            };
+        };
+
+        const VkImageBlit region = {
+            { VK_IMAGE_ASPECT_COLOR_BIT, iMip - 1, 0, _wholeRange.layerCount }, // srcSubresource
+            { { 0, 0, 0 }, mipCorner(iMip - 1) },                               // srcOffsets
+            { VK_IMAGE_ASPECT_COLOR_BIT, iMip, 0, _wholeRange.layerCount },     // dstSubresource
+            { { 0, 0, 0 }, mipCorner(iMip) }                                    // dstOffsets
+        };
+
+        barrierMip.subresourceRange.baseMipLevel = iMip;
+
+        cmdTransitionMip(VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+        vkCmdBlitImage(
+            commandBuffer,
+            _image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            _image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            1, &region,
+            VK_FILTER_LINEAR
+        );
+
+        cmdTransitionMip(VK_ACCESS_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    }
+}
+
+
 void Image::destroyImage()
 {
+    if (_targetView)    vkDestroyImageView(_device.device(), _targetView, nullptr);
     if (_imageView)     vkDestroyImageView(_device.device(), _imageView, nullptr);
     if (_image)         vkDestroyImage(_device.device(), _image, nullptr);
     if (_imageMemory)   vkFreeMemory(_device.device(), _imageMemory, nullptr);
@@ -249,7 +315,7 @@ try {
         0, arrayLayers                  // baseArrayLayer, layerCount
     };
 
-    const VkImageViewCreateInfo imageViewCreateInfo = {
+    VkImageViewCreateInfo imageViewCreateInfo = {
         VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, nullptr, 0,           // sType, pNext, flags
         _image,                                                         // image
         isCubeMap ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D,    // viewType
@@ -270,6 +336,13 @@ try {
     };
 
     VK_THROW_IF_FAILED(vkCreateImageView(_device.device(), &imageViewCreateInfo, nullptr, &_imageView));
+
+    // Attachments have a single mip level
+    if (mips > 1) {
+        imageViewCreateInfo.subresourceRange.levelCount = 1;
+
+        VK_THROW_IF_FAILED(vkCreateImageView(_device.device(), &imageViewCreateInfo, nullptr, &_targetView));
+    }
 
     // Create a default image barrier for this image
     _imageBarrier = {

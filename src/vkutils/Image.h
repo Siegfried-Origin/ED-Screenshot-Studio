@@ -42,11 +42,16 @@ namespace GPU
 
         VkImage image() const { return _image; }
         VkImageView imageView() const { return _imageView; }
+
+        // View of the first mip level only, to render to the image.
+        VkImageView targetView() const { return _targetView ? _targetView : _imageView; }
+
         VkImageSubresourceRange wholeRange() const { return _wholeRange; }
         VkFormat format() const { return _format; }
 
         uint32_t width() const { return _extent.width; }
         uint32_t height() const { return _extent.height; }
+        uint32_t mips() const { return _wholeRange.levelCount; }
 
         // Texture size in bytes
         VkDeviceSize textureSize() const { return _textureSize; }
@@ -73,6 +78,10 @@ namespace GPU
             VkImageLayout newLayout
         );
 
+        // Fills the mip levels from the first one. The image needs the
+        // transfer source and destination usages.
+        void cmdGenerateMipmaps(VkCommandBuffer commandBuffer);
+
     private:
         void initImage(
             VkImageUsageFlags usage,
@@ -90,6 +99,7 @@ namespace GPU
 
         VkImage _image = VK_NULL_HANDLE;
         VkImageView _imageView = VK_NULL_HANDLE;
+        VkImageView _targetView = VK_NULL_HANDLE;   // only with several mip levels
         VkDeviceMemory _imageMemory = VK_NULL_HANDLE;
 
         VkImageSubresourceRange _wholeRange;
