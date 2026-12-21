@@ -1581,96 +1581,98 @@ void GUI::exportLDR(const std::filesystem::path& filepath, const io::ExportOptio
             return;
         }
 
-        // Wait for the graphics queue to finish
-        {
-            for (;;) {
-                std::scoped_lock lock(queueMutex(Queue::Graphics));
-                VkResult graphicsFenceStatus = vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, 0);
-
-                if (graphicsFenceStatus == VK_SUCCESS) {
-                    break;
-                }
-
-                std::this_thread::yield();
-            }
-        }
-        
-        // Transfer image to CPU
-        std::vector<uint16_t> imageData((size_t)_processedImageLDR->width() * _processedImageLDR->height() * 4);
-
-        {
-            std::scoped_lock lock(queueMutex(Queue::Transfer));
-
-            vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
-            vkResetFences(device().device(), 1, &_fences[Queue::Transfer]);
-
-            _processedImageLDR->resetImageAccess();
-
-            GPU::Buffer transferBuffer(
-                device(),
-                imageData.size() * sizeof(uint16_t),
-                VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-            );
-
-            const VkCommandBufferBeginInfo beginInfo = {
-                VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
-                VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr
-            };
-
-            vkBeginCommandBuffer(_commandBuffers[Queue::Transfer], &beginInfo);
-
-            const VkBufferImageCopy copyRegion = {
-                0, 0, 0,                                                            // bufferOffset, bufferRowLength, bufferImageHeight
-                { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },                             // imageSubresource
-                { 0, 0, 0 },                                                        // imageOffset
-                { _processedImageLDR->width(), _processedImageLDR->height(), 1 }    // imageExtent
-            };
-
-            _processedImageLDR->cmdBarrierTransition(
-                _commandBuffers[Queue::Transfer],
-                VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_ACCESS_TRANSFER_READ_BIT,
-                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
-            );
-
-            vkCmdCopyImageToBuffer(
-                _commandBuffers[Queue::Transfer],
-                _processedImageLDR->image(),
-                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                transferBuffer.buffer(),
-                1, &copyRegion
-            );
-
-            vkEndCommandBuffer(_commandBuffers[Queue::Transfer]);
-
-            const VkSubmitInfo submitInfo = {
-                VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,
-                0, nullptr, nullptr,                                                // waitSemaphoreCount, pWaitSemaphores, pWaitDstStageMask
-                1, &_commandBuffers[Queue::Transfer],                               // commandBufferCount, pCommandBuffers
-                0, nullptr                                                          // signalSemaphoreCount, pSignalSemaphores
-            };
-
-            vkQueueSubmit(device().queue(Queue::Transfer), 1, &submitInfo, _fences[Queue::Transfer]);
-
-            vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
-
-            transferBuffer.bind();
-            std::memcpy(imageData.data(), transferBuffer.mappedMemory(), imageData.size() * sizeof(uint16_t));
-        }
-
-        unsigned int outWidth  = _processedImageLDR->width();
-        unsigned int outHeight = _processedImageLDR->height();
-
-        // The copy left the image in a transfer layout: render it again.
-        _imageProcessingRenderer->invalidate();
-
-        // The document is not needed anymore: don't block the viewer while
-        // writing the file.
-        lockDocument.unlock();
-
-        // Save image to disk
         try {
+            // Wait for the graphics queue to finish
+            {
+                for (;;) {
+                    std::scoped_lock lock(queueMutex(Queue::Graphics));
+                    VkResult graphicsFenceStatus = vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, 0);
+
+                    if (graphicsFenceStatus == VK_SUCCESS) {
+                        break;
+                    }
+
+                    std::this_thread::yield();
+                }
+            }
+
+            // Transfer image to CPU
+            std::vector<uint16_t> imageData((size_t)_processedImageLDR->width() * _processedImageLDR->height() * 4);
+
+            {
+                std::scoped_lock lock(queueMutex(Queue::Transfer));
+
+                VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX));
+
+                _processedImageLDR->resetImageAccess();
+
+                GPU::Buffer transferBuffer(
+                    device(),
+                    imageData.size() * sizeof(uint16_t),
+                    VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+                );
+
+                const VkCommandBufferBeginInfo beginInfo = {
+                    VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
+                    VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr
+                };
+
+                VK_THROW_IF_FAILED(vkBeginCommandBuffer(_commandBuffers[Queue::Transfer], &beginInfo));
+
+                const VkBufferImageCopy copyRegion = {
+                    0, 0, 0,                                                            // bufferOffset, bufferRowLength, bufferImageHeight
+                    { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },                             // imageSubresource
+                    { 0, 0, 0 },                                                        // imageOffset
+                    { _processedImageLDR->width(), _processedImageLDR->height(), 1 }    // imageExtent
+                };
+
+                _processedImageLDR->cmdBarrierTransition(
+                    _commandBuffers[Queue::Transfer],
+                    VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_ACCESS_TRANSFER_READ_BIT,
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+                );
+
+                vkCmdCopyImageToBuffer(
+                    _commandBuffers[Queue::Transfer],
+                    _processedImageLDR->image(),
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    transferBuffer.buffer(),
+                    1, &copyRegion
+                );
+
+                VK_THROW_IF_FAILED(vkEndCommandBuffer(_commandBuffers[Queue::Transfer]));
+
+                const VkSubmitInfo submitInfo = {
+                    VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,
+                    0, nullptr, nullptr,                                                // waitSemaphoreCount, pWaitSemaphores, pWaitDstStageMask
+                    1, &_commandBuffers[Queue::Transfer],                               // commandBufferCount, pCommandBuffers
+                    0, nullptr                                                          // signalSemaphoreCount, pSignalSemaphores
+                };
+
+                // Reset right before the submission: if anything failed before, the
+                // fence is still signaled for the next wait on it.
+                VK_THROW_IF_FAILED(vkResetFences(device().device(), 1, &_fences[Queue::Transfer]));
+                VK_THROW_IF_FAILED(vkQueueSubmit(device().queue(Queue::Transfer), 1, &submitInfo, _fences[Queue::Transfer]));
+
+                VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX));
+
+                transferBuffer.bind();
+                std::memcpy(imageData.data(), transferBuffer.mappedMemory(), imageData.size() * sizeof(uint16_t));
+            }
+
+            unsigned int outWidth  = _processedImageLDR->width();
+            unsigned int outHeight = _processedImageLDR->height();
+
+            // The copy left the image in a transfer layout: render it again.
+            _imageProcessingRenderer->invalidate();
+
+            // The document is not needed anymore: don't block the viewer while
+            // writing the file.
+            lockDocument.unlock();
+
+            // Save image to disk
             const std::vector<float> rgb = applyCrop(io::decodeSRGB(imageData), outWidth, outHeight, 3, crop);
 
             io::exportImage(
@@ -1703,83 +1705,58 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
             return;
         }
 
-        // Wait for the graphics queue to finish
-        {
-            for (;;) {
-                std::scoped_lock lock(queueMutex(Queue::Graphics));
-                VkResult graphicsFenceStatus = vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, 0);
+        try {
+            // Wait for the graphics queue to finish
+            {
+                for (;;) {
+                    std::scoped_lock lock(queueMutex(Queue::Graphics));
+                    VkResult graphicsFenceStatus = vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, 0);
 
-                if (graphicsFenceStatus == VK_SUCCESS) {
-                    break;
+                    if (graphicsFenceStatus == VK_SUCCESS) {
+                        break;
+                    }
+
+                    std::this_thread::yield();
                 }
-
-                std::this_thread::yield();
             }
-        }
 
-        // Transfer image to CPU, with the original depth buffer if any: one
-        // buffer holds the RGBA image followed by the depth.
-        const size_t nPixels = (size_t)_processedImageHDR->width() * _processedImageHDR->height();
-        const bool hasZBuffer = _pDocument->hasZBuffer();
+            // Transfer image to CPU, with the original depth buffer if any: one
+            // buffer holds the RGBA image followed by the depth.
+            const size_t nPixels = (size_t)_processedImageHDR->width() * _processedImageHDR->height();
+            const bool hasZBuffer = _pDocument->hasZBuffer();
 
-        std::vector<float> imageDataRGB(nPixels * 4);
-        std::vector<float> imageDataZ  (hasZBuffer ? nPixels : 0);
+            std::vector<float> imageDataRGB(nPixels * 4);
+            std::vector<float> imageDataZ  (hasZBuffer ? nPixels : 0);
 
-        {
-            std::scoped_lock lock(queueMutex(Queue::Transfer));
+            {
+                std::scoped_lock lock(queueMutex(Queue::Transfer));
 
-            vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
-            vkResetFences(device().device(), 1, &_fences[Queue::Transfer]);
+                VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX));
 
-            _processedImageHDR->resetImageAccess();
+                _processedImageHDR->resetImageAccess();
 
-            GPU::Buffer transferBuffer(
-                device(),
-                (imageDataRGB.size() + imageDataZ.size()) * sizeof(float),
-                VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-            );
+                GPU::Buffer transferBuffer(
+                    device(),
+                    (imageDataRGB.size() + imageDataZ.size()) * sizeof(float),
+                    VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+                );
 
-            const VkCommandBufferBeginInfo beginInfo = {
-                VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
-                VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr
-            };
-
-            vkBeginCommandBuffer(_commandBuffers[Queue::Transfer], &beginInfo);
-
-            const VkBufferImageCopy copyRegion = {
-                0, 0, 0,                                                            // bufferOffset, bufferRowLength, bufferImageHeight
-                { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },                             // imageSubresource
-                { 0, 0, 0 },                                                        // imageOffset
-                { _processedImageHDR->width(), _processedImageHDR->height(), 1 }    // imageExtent
-            };
-
-            _processedImageHDR->cmdBarrierTransition(
-                _commandBuffers[Queue::Transfer],
-                VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_ACCESS_TRANSFER_READ_BIT,
-                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
-            );
-
-            vkCmdCopyImageToBuffer(
-                _commandBuffers[Queue::Transfer],
-                _processedImageHDR->image(),
-                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                transferBuffer.buffer(),
-                1, &copyRegion
-            );
-
-            if (hasZBuffer) {
-                GPU::Image& imageZ = _pDocument->imageZ();
-
-                const VkBufferImageCopy copyRegionZ = {
-                    imageDataRGB.size() * sizeof(float), 0, 0,                      // bufferOffset, bufferRowLength, bufferImageHeight
-                    { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },                         // imageSubresource
-                    { 0, 0, 0 },                                                    // imageOffset
-                    { imageZ.width(), imageZ.height(), 1 }                          // imageExtent
+                const VkCommandBufferBeginInfo beginInfo = {
+                    VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
+                    VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr
                 };
 
-                imageZ.cmdBarrierTransition(
+                VK_THROW_IF_FAILED(vkBeginCommandBuffer(_commandBuffers[Queue::Transfer], &beginInfo));
+
+                const VkBufferImageCopy copyRegion = {
+                    0, 0, 0,                                                            // bufferOffset, bufferRowLength, bufferImageHeight
+                    { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },                             // imageSubresource
+                    { 0, 0, 0 },                                                        // imageOffset
+                    { _processedImageHDR->width(), _processedImageHDR->height(), 1 }    // imageExtent
+                };
+
+                _processedImageHDR->cmdBarrierTransition(
                     _commandBuffers[Queue::Transfer],
                     VK_PIPELINE_STAGE_TRANSFER_BIT,
                     VK_ACCESS_TRANSFER_READ_BIT,
@@ -1788,46 +1765,73 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
 
                 vkCmdCopyImageToBuffer(
                     _commandBuffers[Queue::Transfer],
-                    imageZ.image(),
+                    _processedImageHDR->image(),
                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     transferBuffer.buffer(),
-                    1, &copyRegionZ
+                    1, &copyRegion
                 );
+
+                if (hasZBuffer) {
+                    GPU::Image& imageZ = _pDocument->imageZ();
+
+                    const VkBufferImageCopy copyRegionZ = {
+                        imageDataRGB.size() * sizeof(float), 0, 0,                      // bufferOffset, bufferRowLength, bufferImageHeight
+                        { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },                         // imageSubresource
+                        { 0, 0, 0 },                                                    // imageOffset
+                        { imageZ.width(), imageZ.height(), 1 }                          // imageExtent
+                    };
+
+                    imageZ.cmdBarrierTransition(
+                        _commandBuffers[Queue::Transfer],
+                        VK_PIPELINE_STAGE_TRANSFER_BIT,
+                        VK_ACCESS_TRANSFER_READ_BIT,
+                        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+                    );
+
+                    vkCmdCopyImageToBuffer(
+                        _commandBuffers[Queue::Transfer],
+                        imageZ.image(),
+                        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        transferBuffer.buffer(),
+                        1, &copyRegionZ
+                    );
+                }
+
+                VK_THROW_IF_FAILED(vkEndCommandBuffer(_commandBuffers[Queue::Transfer]));
+
+                const VkSubmitInfo submitInfo = {
+                    VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,
+                    0, nullptr, nullptr,                                                // waitSemaphoreCount, pWaitSemaphores, pWaitDstStageMask
+                    1, &_commandBuffers[Queue::Transfer],                               // commandBufferCount, pCommandBuffers
+                    0, nullptr                                                          // signalSemaphoreCount, pSignalSemaphores
+                };
+
+                // Reset right before the submission: if anything failed before, the
+                // fence is still signaled for the next wait on it.
+                VK_THROW_IF_FAILED(vkResetFences(device().device(), 1, &_fences[Queue::Transfer]));
+                VK_THROW_IF_FAILED(vkQueueSubmit(device().queue(Queue::Transfer), 1, &submitInfo, _fences[Queue::Transfer]));
+
+                VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX));
+
+                transferBuffer.bind();
+                const uint8_t* mappedData = static_cast<const uint8_t*>(transferBuffer.mappedMemory());
+                std::memcpy(imageDataRGB.data(), mappedData, imageDataRGB.size() * sizeof(float));
+                if (hasZBuffer) {
+                    std::memcpy(imageDataZ.data(), mappedData + imageDataRGB.size() * sizeof(float), imageDataZ.size() * sizeof(float));
+                }
             }
 
-            vkEndCommandBuffer(_commandBuffers[Queue::Transfer]);
+            unsigned int outWidth  = _processedImageHDR->width();
+            unsigned int outHeight = _processedImageHDR->height();
 
-            const VkSubmitInfo submitInfo = {
-                VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,
-                0, nullptr, nullptr,                                                // waitSemaphoreCount, pWaitSemaphores, pWaitDstStageMask
-                1, &_commandBuffers[Queue::Transfer],                               // commandBufferCount, pCommandBuffers
-                0, nullptr                                                          // signalSemaphoreCount, pSignalSemaphores
-            };
+            // The copy left the image in a transfer layout: render it again.
+            _imageProcessingRenderer->invalidate();
 
-            vkQueueSubmit(device().queue(Queue::Transfer), 1, &submitInfo, _fences[Queue::Transfer]);
+            // The document is not needed anymore: don't block the viewer while
+            // writing the file.
+            lockDocument.unlock();
 
-            vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX);
-
-            transferBuffer.bind();
-            const uint8_t* mappedData = static_cast<const uint8_t*>(transferBuffer.mappedMemory());
-            std::memcpy(imageDataRGB.data(), mappedData, imageDataRGB.size() * sizeof(float));
-            if (hasZBuffer) {
-                std::memcpy(imageDataZ.data(), mappedData + imageDataRGB.size() * sizeof(float), imageDataZ.size() * sizeof(float));
-            }
-        }
-
-        unsigned int outWidth  = _processedImageHDR->width();
-        unsigned int outHeight = _processedImageHDR->height();
-
-        // The copy left the image in a transfer layout: render it again.
-        _imageProcessingRenderer->invalidate();
-
-        // The document is not needed anymore: don't block the viewer while
-        // writing the file.
-        lockDocument.unlock();
-
-        // Save image to disk
-        try {
+            // Save image to disk
             const std::string ext = io::lowercaseExtension(filepath);
 
             // The depth follows the same crop / rotation as the color. Without

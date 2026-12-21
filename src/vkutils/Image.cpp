@@ -67,9 +67,7 @@ Image::Image(
 
 Image::~Image()
 {
-    if (_imageView)     vkDestroyImageView(_device.device(), _imageView, nullptr);
-    if (_image)         vkDestroyImage(_device.device(), _image, nullptr);
-    if (_imageMemory)   vkFreeMemory(_device.device(), _imageMemory, nullptr);
+    destroyImage();
 }
 
 
@@ -169,6 +167,14 @@ void Image::cmdBarrierTransition(
 }
 
 
+void Image::destroyImage()
+{
+    if (_imageView)     vkDestroyImageView(_device.device(), _imageView, nullptr);
+    if (_image)         vkDestroyImage(_device.device(), _image, nullptr);
+    if (_imageMemory)   vkFreeMemory(_device.device(), _imageMemory, nullptr);
+}
+
+
 void Image::initImage(
     VkImageUsageFlags usage,
     uint32_t mips,
@@ -177,7 +183,7 @@ void Image::initImage(
     VkSampleCountFlagBits samples,
     VkSharingMode sharingMode,
     std::vector<uint32_t> iQueueFamilyIdx)
-{
+try {
     // Create the image & allocate its memory
     const VkImageCreateInfo imageCreateInfo = {
         VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, nullptr,               // sType, pNext
@@ -277,4 +283,9 @@ void Image::initImage(
            _image,                                              // image
            _wholeRange
     };
+}
+catch (...) {
+    // Called by the constructors: the destructor will not run.
+    destroyImage();
+    throw;
 }

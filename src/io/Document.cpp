@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <memory>
 
 
 Document::Document(
@@ -95,7 +94,7 @@ Document::Document(
     }
 
     // Create GPU images for RGB and Z
-    _pImageRGB = new GPU::Image(
+    _pImageRGB = std::make_unique<GPU::Image>(
         _device,
         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
         VK_FORMAT_R32G32B32A32_SFLOAT,
@@ -103,7 +102,7 @@ Document::Document(
     );
 
     if (_hasZBuffer) {
-        _pImageZ = new GPU::Image(
+        _pImageZ = std::make_unique<GPU::Image>(
             _device,
             VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
             VK_FORMAT_R32_SFLOAT,
@@ -116,7 +115,6 @@ Document::Document(
     std::scoped_lock lock(queueMutex);
 
     VK_THROW_IF_FAILED(vkWaitForFences(_device.device(), 1, &fenceStaging, VK_TRUE, UINT64_MAX));
-    VK_THROW_IF_FAILED(vkResetFences(_device.device(), 1, &fenceStaging));
 
     const VkCommandBufferBeginInfo beginInfo = {
         VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -125,7 +123,7 @@ Document::Document(
         nullptr
     };
 
-    vkBeginCommandBuffer(commandBuffer, &beginInfo);
+    VK_THROW_IF_FAILED(vkBeginCommandBuffer(commandBuffer, &beginInfo));
 
     // Copy RGB
     _pImageRGB->cmdBarrierTransition(
@@ -177,7 +175,7 @@ Document::Document(
         );
     }
 
-    vkEndCommandBuffer(commandBuffer);
+    VK_THROW_IF_FAILED(vkEndCommandBuffer(commandBuffer));
 
     const VkSubmitInfo submitInfo = {
         VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,     // sType, pNext
@@ -186,10 +184,13 @@ Document::Document(
         0, nullptr                                  // signalSemaphoreCount, pSignalSemaphores
     };
 
-    vkQueueSubmit(queue, 1, &submitInfo, fenceStaging);
+    // Reset right before the submission: if anything failed before, the fence
+    // is still signaled and the next wait on it does not block forever.
+    VK_THROW_IF_FAILED(vkResetFences(_device.device(), 1, &fenceStaging));
+    VK_THROW_IF_FAILED(vkQueueSubmit(queue, 1, &submitInfo, fenceStaging));
 
     // Wait for the transfer to complete before deleting the staging buffers
-    vkWaitForFences(_device.device(), 1, &fenceStaging, VK_TRUE, UINT64_MAX);
+    VK_THROW_IF_FAILED(vkWaitForFences(_device.device(), 1, &fenceStaging, VK_TRUE, UINT64_MAX));
 
     // Keep the depth for focus picking
     if (_hasZBuffer) {
@@ -232,11 +233,4 @@ float Document::focusDepthAt(float x, float y) const
     }
 
     return (closest > 0.0f) ? closest : _farthestDepth;
-}
-
-
-Document::~Document()
-{
-    delete _pImageRGB;
-    delete _pImageZ;
 }

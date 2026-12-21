@@ -4,6 +4,7 @@
 #include <vkutils/Image.h>
 
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -18,8 +19,6 @@ public:
         std::mutex& queueMutex,
         const std::filesystem::path& filepath
     );
-
-    ~Document();
 
     uint32_t width() const { return _pImageRGB->width(); }
     uint32_t height() const { return _pImageRGB->height(); }
@@ -40,8 +39,8 @@ public:
 private:
     const GPU::Device& _device;
 
-    GPU::Image* _pImageRGB  = nullptr;
-    GPU::Image* _pImageZ    = nullptr;
+    std::unique_ptr<GPU::Image> _pImageRGB;
+    std::unique_ptr<GPU::Image> _pImageZ;
 
     bool _hasZBuffer = false;
 

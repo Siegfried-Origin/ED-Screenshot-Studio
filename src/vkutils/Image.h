@@ -84,6 +84,8 @@ namespace GPU
             std::vector<uint32_t> iQueueFamilyIdx
         );
 
+        void destroyImage();
+
         const Device& _device;
 
         VkImage _image = VK_NULL_HANDLE;

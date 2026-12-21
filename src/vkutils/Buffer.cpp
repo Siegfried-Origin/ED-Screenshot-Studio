@@ -37,9 +37,7 @@ Buffer::Buffer(
 
 Buffer::~Buffer()
 {
-    if (_bindedMemory)  unbind();
-    if (_buffer)        vkDestroyBuffer(_device.device(), _buffer, nullptr);
-    if (_bufferMemory)  vkFreeMemory(_device.device(), _bufferMemory, nullptr);
+    destroyBuffer();
 }
 
 
@@ -78,12 +76,20 @@ void Buffer::refreshHostToDeviceMemory()
 }
 
 
+void Buffer::destroyBuffer()
+{
+    if (_bindedMemory)  unbind();
+    if (_buffer)        vkDestroyBuffer(_device.device(), _buffer, nullptr);
+    if (_bufferMemory)  vkFreeMemory(_device.device(), _bufferMemory, nullptr);
+}
+
+
 void Buffer::initBuffer(
     VkBufferUsageFlags usage,
     VkMemoryPropertyFlags memoryPropertyFlags,
     const std::vector<uint32_t>& iQueueFamilies,
     VkSharingMode sharingMode)
-{
+try {
     const VkBufferCreateInfo bufferCreateInfo = {
         VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, nullptr, 0,       // sType, pNext, flags
         _size,                                                  // size
@@ -105,4 +111,9 @@ void Buffer::initBuffer(
 
     VK_THROW_IF_FAILED(vkAllocateMemory(_device.device(), &memoryAllocateInfo, nullptr, &_bufferMemory));
     VK_THROW_IF_FAILED(vkBindBufferMemory(_device.device(), _buffer, _bufferMemory, 0));
+}
+catch (...) {
+    // Called by the constructors: the destructor will not run.
+    destroyBuffer();
+    throw;
 }

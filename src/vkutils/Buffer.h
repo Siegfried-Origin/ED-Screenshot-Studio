@@ -47,6 +47,8 @@ namespace GPU
             VkSharingMode sharingMode
         );
 
+        void destroyBuffer();
+
         const Device& _device;
 
         VkBuffer _buffer                = VK_NULL_HANDLE;
