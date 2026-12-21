@@ -350,6 +350,7 @@ void Image::save_tiff(
     TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, extraSamples);
     TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
     TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_ADOBE_DEFLATE);
+    TIFFSetField(tif, TIFFTAG_PREDICTOR, PREDICTOR_FLOATINGPOINT);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tif, 0));
 
     if (hasZBuffer) {
@@ -366,12 +367,20 @@ void Image::save_tiff(
         throw std::runtime_error("Failed to write TIFF file: " + filepath.u8string());
     };
 
-    for (uint32_t y = 0; y < height; y++) {
-        const float* row = &rgb[static_cast<size_t>(y) * width * 4];
+    // The predictor works in place in the buffer it is given: write a copy of
+    // each row.
+    std::vector<float> scanline;
 
-        if (TIFFWriteScanline(tif, const_cast<float*>(row), y, 0) < 0) {
+    const auto writeScanline = [&](const float* row, size_t nValues, uint32_t y) {
+        scanline.assign(row, row + nValues);
+
+        if (TIFFWriteScanline(tif, scanline.data(), y, 0) < 0) {
             throwWriteError();
         }
+    };
+
+    for (uint32_t y = 0; y < height; y++) {
+        writeScanline(&rgb[static_cast<size_t>(y) * width * 4], static_cast<size_t>(width) * 4, y);
     }
 
     if (hasZBuffer) {
@@ -390,17 +399,14 @@ void Image::save_tiff(
         TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK);
         TIFFSetField(tif, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
         TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_ADOBE_DEFLATE);
+        TIFFSetField(tif, TIFFTAG_PREDICTOR, PREDICTOR_FLOATINGPOINT);
         TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tif, 0));
         TIFFSetField(tif, TIFFTAG_SUBFILETYPE, FILETYPE_PAGE);
         TIFFSetField(tif, TIFFTAG_PAGENUMBER, 1, 2);
         TIFFSetField(tif, TIFFTAG_PAGENAME, "ZBuffer");
 
         for (uint32_t y = 0; y < height; y++) {
-            const float* row = &z[static_cast<size_t>(y) * width];
-
-            if (TIFFWriteScanline(tif, const_cast<float*>(row), y, 0) < 0) {
-                throwWriteError();
-            }
+            writeScanline(&z[static_cast<size_t>(y) * width], width, y);
         }
     }
 
