@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstring>
 #include <cstdlib>
+#include <stdexcept>
 #include <string>
 
 #include <tiffio.h>
@@ -193,17 +194,28 @@ void Image::save_tiff(
         TIFFSetField(tif, TIFFTAG_PAGENUMBER, 0, 2);
     }
 
+    // A failed write (e.g. a full disk) must not go unnoticed: the file would
+    // be truncated.
+    const auto throwWriteError = [&]() {
+        TIFFClose(tif);
+        throw std::runtime_error("Failed to write TIFF file: " + filepath.u8string());
+    };
+
     for (uint32_t y = 0; y < height; y++) {
         const float* row = &rgb[static_cast<size_t>(y) * width * 4];
 
-        TIFFWriteScanline(tif, const_cast<float*>(row), y, 0);
+        if (TIFFWriteScanline(tif, const_cast<float*>(row), y, 0) < 0) {
+            throwWriteError();
+        }
     }
 
     if (hasZBuffer) {
         // Append the depth buffer as a second directory. Readers that only
         // look at the first page ignore it, keeping the file compatible with
         // common software.
-        TIFFWriteDirectory(tif);
+        if (!TIFFWriteDirectory(tif)) {
+            throwWriteError();
+        }
 
         TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
         TIFFSetField(tif, TIFFTAG_IMAGELENGTH, height);
@@ -221,8 +233,15 @@ void Image::save_tiff(
         for (uint32_t y = 0; y < height; y++) {
             const float* row = &z[static_cast<size_t>(y) * width];
 
-            TIFFWriteScanline(tif, const_cast<float*>(row), y, 0);
+            if (TIFFWriteScanline(tif, const_cast<float*>(row), y, 0) < 0) {
+                throwWriteError();
+            }
         }
+    }
+
+    // Writes the last directory
+    if (!TIFFFlush(tif)) {
+        throwWriteError();
     }
 
     TIFFClose(tif);
@@ -397,6 +416,9 @@ void Image::save_exr(
     image.images = reinterpret_cast<unsigned char**>(image_ptr);
 
     header.num_channels = numChannels;
+
+    // Lossless: much smaller files than uncompressed ones.
+    header.compression_type = TINYEXR_COMPRESSIONTYPE_ZIP;
 
     header.channels =
         static_cast<EXRChannelInfo*>(
