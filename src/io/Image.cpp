@@ -22,9 +22,33 @@ using namespace io;
 
 namespace {
 
+// Private TIFF tag (in the range free to use) and EXR attribute holding the
+// settings of the image. Unlike a standard description tag, other programs
+// drop them when they save an image they modified.
+constexpr uint32_t TiffTagSettings = 65210;
+constexpr const char* ExrAttributeSettings = "edScreenshotStudioSettings";
+
+
+// Declares the private tags to libtiff, for every file it opens.
+void registerTiffTags(TIFF* tif)
+{
+    static const TIFFFieldInfo fields[] = {
+        {
+            TiffTagSettings, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_ASCII,
+            FIELD_CUSTOM, 1, 0, const_cast<char*>("EDScreenshotStudioSettings")
+        }
+    };
+
+    TIFFMergeFieldInfo(tif, fields, 1);
+}
+
+
 // Opens a TIFF file, with Unicode path support on Windows.
 TIFF* openTiff(const std::filesystem::path& filepath, const char* mode)
 {
+    static const TIFFExtendProc previousExtender = TIFFSetTagExtender(registerTiffTags);
+    (void)previousExtender;
+
 #ifdef _WIN32
     return TIFFOpenW(filepath.c_str(), mode);
 #else
@@ -329,7 +353,8 @@ void Image::save_tiff(
     const std::filesystem::path& filepath,
     const std::vector<float>& rgb,
     const std::vector<float>& z,
-    uint32_t width, uint32_t height)
+    uint32_t width, uint32_t height,
+    const std::string& settings)
 {
     TIFF* tif = openTiff(filepath, "w");
 
@@ -352,6 +377,10 @@ void Image::save_tiff(
     TIFFSetField(tif, TIFFTAG_COMPRESSION, COMPRESSION_ADOBE_DEFLATE);
     TIFFSetField(tif, TIFFTAG_PREDICTOR, PREDICTOR_FLOATINGPOINT);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tif, 0));
+
+    if (!settings.empty()) {
+        TIFFSetField(tif, TiffTagSettings, settings.c_str());
+    }
 
     if (hasZBuffer) {
         // Mark the color image as the first page of a multi-page document so
@@ -545,7 +574,8 @@ void Image::save_exr(
     const std::filesystem::path& filepath,
     const std::vector<float>& rgb,
     const std::vector<float>& z,
-    uint32_t width, uint32_t height)
+    uint32_t width, uint32_t height,
+    const std::string& settings)
 {
     const bool hasZBuffer = !z.empty();
     const int numChannels = hasZBuffer ? 5 : 4;
@@ -612,13 +642,25 @@ void Image::save_exr(
 
     for (int i = 0; i < 4; i++) {
         header.pixel_types[i]           = TINYEXR_PIXELTYPE_FLOAT;
-        header.requested_pixel_types[i] = TINYEXR_PIXELTYPE_HALF;
+        header.requested_pixel_types[i] = settings.empty() ? TINYEXR_PIXELTYPE_HALF : TINYEXR_PIXELTYPE_FLOAT;
     }
 
     if (hasZBuffer) {
         // Keep depth at full float precision.
         header.pixel_types[4]           = TINYEXR_PIXELTYPE_FLOAT;
         header.requested_pixel_types[4] = TINYEXR_PIXELTYPE_FLOAT;
+    }
+
+    EXRAttribute settingsAttribute = {};
+
+    if (!settings.empty()) {
+        strcpy(settingsAttribute.name, ExrAttributeSettings);
+        strcpy(settingsAttribute.type, "string");
+        settingsAttribute.value = reinterpret_cast<unsigned char*>(const_cast<char*>(settings.data()));
+        settingsAttribute.size = static_cast<int>(settings.size());
+
+        header.custom_attributes = &settingsAttribute;
+        header.num_custom_attributes = 1;
     }
 
     const char* err = nullptr;
@@ -643,6 +685,55 @@ void Image::save_exr(
 
         throw std::runtime_error("Failed to save EXR image: " + filepath.u8string() + " Error: " + errorMessage);
     }
+}
+
+
+std::string Image::load_settings(const std::filesystem::path& filepath)
+{
+    const std::string ext = lowercaseExtension(filepath);
+    std::string settings;
+
+    if (ext == ".tiff" || ext == ".tif") {
+        if (TIFF* tif = openTiff(filepath, "r")) {
+            const char* value = nullptr;
+
+            if (TIFFGetField(tif, TiffTagSettings, &value) && value) {
+                settings = value;
+            }
+
+            TIFFClose(tif);
+        }
+    }
+    else if (ext == ".exr") {
+        const std::string filename = filepath.u8string();
+
+        EXRVersion version;
+        EXRHeader header;
+        InitEXRHeader(&header);
+
+        const char* err = nullptr;
+
+        if (ParseEXRVersionFromFile(&version, filename.c_str()) != TINYEXR_SUCCESS || version.multipart) {
+            return settings;
+        }
+
+        if (ParseEXRHeaderFromFile(&header, &version, filename.c_str(), &err) != TINYEXR_SUCCESS) {
+            FreeEXRErrorMessage(err);
+            return settings;
+        }
+
+        for (int i = 0; i < header.num_custom_attributes; i++) {
+            const EXRAttribute& attribute = header.custom_attributes[i];
+
+            if (strcmp(attribute.name, ExrAttributeSettings) == 0) {
+                settings.assign(reinterpret_cast<const char*>(attribute.value), attribute.size);
+            }
+        }
+
+        FreeEXRHeader(&header);
+    }
+
+    return settings;
 }
 
 

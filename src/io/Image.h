@@ -24,12 +24,14 @@ namespace io
             bool& hasZBuffer
         );
 
-        // Write a TIFF file with the ZBuffer if present.
+        // Write a TIFF file with the ZBuffer if present. settings, if any, is
+        // stored in the metadata (see load_settings()).
         static void save_tiff(
             const std::filesystem::path& filepath,
             const std::vector<float>& rgb,
             const std::vector<float>& z,
-            uint32_t width, uint32_t height
+            uint32_t width, uint32_t height,
+            const std::string& settings = {}
         );
 
         // Reads a screenshot taken with ED Screenshot or saved from this program
@@ -42,13 +44,20 @@ namespace io
             bool& hasZBuffer
         );
 
-        // Write a EXR file with the ZBuffer if present.
+        // Write a EXR file with the ZBuffer if present. With settings, stored
+        // in the metadata (see load_settings()), the image is an original to
+        // edit again: it is kept at full precision.
         static void save_exr(
             const std::filesystem::path& filepath,
             const std::vector<float>& rgb,
             const std::vector<float>& z,
-            uint32_t width, uint32_t height
+            uint32_t width, uint32_t height,
+            const std::string& settings = {}
         );
+
+        // Reads the settings stored in the metadata of a TIFF or EXR file
+        // saved from this program. Empty when there is none.
+        static std::string load_settings(const std::filesystem::path& filepath);
 
         // Write a sRGB encoded RGB image with 8 bits per channel, in PNG,
         // JPEG, BMP, TGA or TIFF format depending on the file extension.

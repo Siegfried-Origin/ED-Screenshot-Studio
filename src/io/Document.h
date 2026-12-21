@@ -29,6 +29,9 @@ public:
     GPU::Image& imageZ() const { return *_pImageZ; }
     bool hasZBuffer() const { return _hasZBuffer; }
 
+    // CPU copy of the ZBuffer, empty without one.
+    const std::vector<float>& zbuffer() const { return _z; }
+
     // Raw ZBuffer depth to focus on when the user picks the given image
     // position (pixels). The closest depth within a few pixels is used so a
     // click on a thin or small object, or next to its edge, focuses on it.
