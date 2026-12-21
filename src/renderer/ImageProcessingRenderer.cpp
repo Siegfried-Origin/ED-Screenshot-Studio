@@ -592,6 +592,12 @@ bool ImageProcessingRenderer::depthOfFieldEnabled() const
 }
 
 
+bool ImageProcessingRenderer::bloomEnabled() const
+{
+    return _mixParams.mixFactor > 0.0f;
+}
+
+
 void ImageProcessingRenderer::uploadExposureParams()
 {
     std::memcpy(_mappedExposureParams, &_exposureParams, sizeof(ExposureParams));
@@ -667,17 +673,19 @@ void ImageProcessingRenderer::cmdRender(
         _imageProcessed[i]->resetImageAccess();
     }
 
+    // Output of the last pass: the input of the next one.
+    GPU::Image* src = _inputImage;
+    DescriptorSetCombinedImageSampler* srcDescriptor = _imageInputDescriptor;
+
     // Depth of field pass. First, like the lens it simulates, on the original
     // image.
-    const bool depthOfField = depthOfFieldEnabled();
-
-    if (depthOfField) {
+    if (depthOfFieldEnabled()) {
         GPU::Image& dst = *_imageProcessed[1 - iPingPong];
 
         iPingPong = 1 - iPingPong;
 
-        for (GPU::Image* src : { _inputImage, _inputZbuffer }) {
-            src->cmdBarrierTransition(
+        for (GPU::Image* input : { _inputImage, _inputZbuffer }) {
+            input->cmdBarrierTransition(
                 commandBuffer,
                 DepthOfField::inputStageMask(),
                 DepthOfField::inputAccessMask(),
@@ -700,21 +708,23 @@ void ImageProcessingRenderer::cmdRender(
             *_depthOfFieldResources,
             dst.imageView()
         );
+
+        src = _imageProcessed[iPingPong];
+        srcDescriptor = _imageProcessedDescriptor[iPingPong];
     }
 
-    // Bloom pass
-    {
-        DescriptorSetCombinedImageSampler& srcDescriptor        = depthOfField ? *_imageProcessedDescriptor[iPingPong] : *_imageInputDescriptor;
+    // Bloom pass. Skipped when it is not mixed in: it would leave the image
+    // unchanged.
+    if (bloomEnabled()) {
         DescriptorSetCombinedImageSampler& bloomSrcDescriptor   = *_imageProcessedDescriptor[2];
 
-        GPU::Image& src         = depthOfField ? *_imageProcessed[iPingPong] : *_inputImage;
         GPU::Image& bloomSrc    = *_imageProcessed[2];
 
         GPU::Image& dst         = *_imageProcessed[1 - iPingPong];
 
         iPingPong = 1 - iPingPong;
 
-        src.cmdBarrierTransition(
+        src->cmdBarrierTransition(
             commandBuffer,
             Bloom::inputStageMask(),
             Bloom::inputAccessMask(),
@@ -730,13 +740,13 @@ void ImageProcessingRenderer::cmdRender(
 
         _pipelineBloom->cmdRender(
             commandBuffer,
-            srcDescriptor,
+            *srcDescriptor,
             *_bloomResources,
             bloomSrc.imageView()
         );
 
         // Mix bloom
-        src.cmdBarrierTransition(
+        src->cmdBarrierTransition(
             commandBuffer,
             PipelineMix::inputStageMask(),
             PipelineMix::inputAccessMask(),
@@ -759,22 +769,23 @@ void ImageProcessingRenderer::cmdRender(
 
         _pipelineMix->cmdRender(
             commandBuffer,
-            srcDescriptor,
+            *srcDescriptor,
             bloomSrcDescriptor,
             *_mixParamsDescriptor,
             dst.imageView()
         );
+
+        src = _imageProcessed[iPingPong];
+        srcDescriptor = _imageProcessedDescriptor[iPingPong];
     }
 
     // Exposure pass
     {
-        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
-        GPU::Image& src = *_imageProcessed[iPingPong];
         GPU::Image& dst = *_imageProcessed[1 - iPingPong];
 
         iPingPong = 1 - iPingPong;
 
-        src.cmdBarrierTransition(
+        src->cmdBarrierTransition(
             commandBuffer,
             PipelineExposure::inputStageMask(),
             PipelineExposure::inputAccessMask(),
@@ -790,7 +801,7 @@ void ImageProcessingRenderer::cmdRender(
 
         _pipelineExposure->cmdRender(
             commandBuffer,
-            srcDescriptor,
+            *srcDescriptor,
             *_exposureParamsDescriptor,
             dst.imageView()
         );

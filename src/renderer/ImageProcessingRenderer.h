@@ -133,6 +133,9 @@ private:
     // True when the depth of field pass has something to do.
     bool depthOfFieldEnabled() const;
 
+    // True when the bloom is mixed in the image.
+    bool bloomEnabled() const;
+
     void createImages(uint32_t width, uint32_t height, VkFormat srcImageFormat);
     void destroyImages();
 
