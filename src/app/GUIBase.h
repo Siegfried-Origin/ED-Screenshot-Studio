@@ -54,7 +54,16 @@ public:
     // being recorded.
     virtual void eventBeforeFrame() {}
 
+    // True while something can change without any event of the window, such as
+    // a background task: frames are then rendered continuously. Otherwise,
+    // the main loop sleeps when the application is idle.
+    virtual bool isBusy() const { return false; }
+
 protected:
+    // Wakes up the main loop when it is idle, to render the next frame right
+    // away. Safe to call from any thread.
+    void wakeUp();
+
     const GPU::Device& device() const { return *_pDevice; }
     GPU::PipelineCache* pipelineCache() const { return _pPipelineCache; }
     std::string& gpuName() { return _gpuName; }
@@ -76,6 +85,9 @@ protected:
 private:
     void createSDL();
     void destroySDL();
+
+    // Sleeps until the next event when nothing happened for a while.
+    void waitWhileIdle();
 
     // Records, submits and presents one frame.
     void renderFrame();
@@ -176,6 +188,18 @@ private:
 
     // True while renderFrame() runs, so a live resize redraw never re-enters it.
     bool _inFrame = false;
+
+    // The main loop is idle when there was no event since IdleDelayNS. This
+    // leaves time for the interface to settle: tooltips appear after a delay
+    // without any event.
+    Uint64 _lastActivityNS = 0;
+    static constexpr Uint64 IdleDelayNS = SDL_NS_PER_SECOND / 2;
+
+    // Longest time without a frame, in ms, as a safety net.
+    static constexpr Sint32 IdleFrameIntervalMS = 1000;
+
+    // SDL event sent by wakeUp().
+    Uint32 _wakeUpEvent = 0;
 
     // Live resize redraws are throttled to keep resizing responsive.
     Uint64 _lastLiveResizeFrameNS = 0;

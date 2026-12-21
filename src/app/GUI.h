@@ -92,6 +92,7 @@ private:
     virtual void eventSaveAsFile(SDL_Window* parent) override;
     virtual void eventExportFile(SDL_Window* parent) override;
     virtual void eventBeforeFrame() override;
+    virtual bool isBusy() const override;
 
     static void SDLCALL onFileOpen(
         void* userdata,

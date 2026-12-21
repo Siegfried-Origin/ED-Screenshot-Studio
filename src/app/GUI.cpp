@@ -1187,6 +1187,7 @@ void SDLCALL GUI::onFileOpen(
     // SDL strings are UTF-8
     std::scoped_lock lock(pGUI->_dialogMutex);
     pGUI->_dialogOpenPath = std::filesystem::u8path(filelist[0]);
+    pGUI->wakeUp();
 }
 
 
@@ -1213,6 +1214,7 @@ void SDLCALL GUI::onFileSave(
 
     std::scoped_lock lock(pGUI->_dialogMutex);
     pGUI->_dialogSavePath = filepath;
+    pGUI->wakeUp();
 }
 
 
@@ -1230,6 +1232,7 @@ void SDLCALL GUI::onFileExport(
     // SDL strings are UTF-8
     std::scoped_lock lock(pGUI->_dialogMutex);
     pGUI->_dialogExportPath = std::filesystem::u8path(filelist[0]);
+    pGUI->wakeUp();
 }
 
 
@@ -1365,6 +1368,15 @@ void GUI::exportPopup()
 
         ImGui::EndPopup();
     }
+}
+
+
+bool GUI::isBusy() const
+{
+    // Loading or exporting, or an image still to render, such as after an
+    // export.
+    return _backgroundTasks > 0
+        || (_documentLoaded && _imageProcessingRenderer->needsRender());
 }
 
 

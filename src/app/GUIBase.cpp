@@ -49,6 +49,9 @@ void GUIBase::run()
         if (SDL_GetWindowFlags(_window) & SDL_WINDOW_MINIMIZED) {
             SDL_WaitEvent(nullptr);
         }
+        else {
+            waitWhileIdle();
+        }
 
         if (_requestResize) {
             onWindowResized();
@@ -56,6 +59,8 @@ void GUIBase::run()
         }
 
         while (SDL_PollEvent(&event)) {
+            _lastActivityNS = SDL_GetTicksNS();
+
             switch (event.type) {
                 case SDL_EVENT_QUIT:
                     _quit = true;
@@ -127,6 +132,31 @@ void GUIBase::run()
     }
 
     SDL_RemoveEventWatch(sdlEventWatch, this);
+}
+
+
+void GUIBase::waitWhileIdle()
+{
+    const Uint64 now = SDL_GetTicksNS();
+
+    // The cursor of a text field blinks.
+    if (_requestResize || isBusy() || ImGui::GetIO().WantTextInput) {
+        _lastActivityNS = now;
+    }
+
+    if (now - _lastActivityNS >= IdleDelayNS) {
+        SDL_WaitEventTimeout(nullptr, IdleFrameIntervalMS);
+    }
+}
+
+
+void GUIBase::wakeUp()
+{
+    SDL_Event event;
+    SDL_zero(event);
+    event.type = _wakeUpEvent;
+
+    SDL_PushEvent(&event);
 }
 
 
@@ -296,6 +326,12 @@ void GUIBase::createSDL()
         std::stringstream ss;
         ss << "Could not initialize SDL: " << SDL_GetError();
         throw std::runtime_error(ss.str());
+    }
+
+    _wakeUpEvent = SDL_RegisterEvents(1);
+
+    if (_wakeUpEvent == 0) {
+        throw std::runtime_error("Could not register an SDL event");
     }
 
     SDL_SetAppMetadata(APP_NAME_STR, APP_VERSION_STR, APP_IDENTIFIER_STR);
