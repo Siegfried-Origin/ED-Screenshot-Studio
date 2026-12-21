@@ -1,5 +1,7 @@
 #pragma once
 
+#include <app/ViewerTool.h>
+
 #include <imgui.h>
 
 
@@ -112,6 +114,10 @@ public:
     // Focus point (image space), shown on the image while picking.
     void setFocusPoint(const ImVec2& imagePoint) { _focusPoint = imagePoint; }
 
+    // Tool edited on the image outside of the crop and focus picking modes,
+    // nullptr for none. It must stay valid until another one is set.
+    void setTool(ViewerTool* tool);
+
     // Resets crop, rotation and orientation.
     void resetCrop();
 
@@ -136,7 +142,8 @@ private:
         Move,
         Resize,
         Rotate,
-        Pick
+        Pick,
+        Tool
     };
 
     enum HandleBits
@@ -212,6 +219,8 @@ private:
     bool _hasFocusPick = false;
     ImVec2 _focusPick = ImVec2(0.0f, 0.0f);
     ImVec2 _focusPoint = ImVec2(0.0f, 0.0f);
+
+    ViewerTool* _tool = nullptr;
 
     // Aspect ratio selection (index into the presets, see ImageViewer.cpp).
     int _ratioPreset = 0;

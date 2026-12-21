@@ -5,16 +5,20 @@
 #include <io/Document.h>
 
 #include <pipeline/PipelineColorGrading.h>
+#include <pipeline/PipelineDepthFog.h>
 #include <pipeline/PipelineLuminanceLayers.h>
 #include <pipeline/PipelineMix.h>
 #include <pipeline/PipelineStandardAdjustments.h>
 #include <pipeline/PipelineToHDR.h>
 #include <pipeline/PipelineToSRGB.h>
 #include <pipeline/lens/PipelineLensComposite.h>
+#include <pipeline/masks/PipelineMaskOverlay.h>
 
+#include <renderer/LocalMask.h>
 #include <renderer/ToneCurve.h>
 
 #include <renderpass/Bloom.h>
+#include <renderpass/BrushMasks.h>
 #include <renderpass/DepthOfField.h>
 #include <renderpass/Glare.h>
 
@@ -28,6 +32,7 @@
 
 #include <array>
 #include <atomic>
+#include <vector>
 
 #define COMPOSITING_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT
 #define LUMINANCE_LAYERS_FORMAT VK_FORMAT_R16G16_SFLOAT
@@ -129,6 +134,25 @@ public:
     // highlights, default) or layered (better occlusions, slower).
     void setDepthOfFieldLayered(bool layered);
 
+    // Fog between the camera and the geometry, available when the document has
+    // a ZBuffer.
+    // amount: opacity of the thickest fog, in [0, 1] (0 disables the effect).
+    // distance: where the fog gets thick, as a position in the depth range of
+    // the document (see DepthRange).
+    // softness: spread of the fog over the depth range, in [0, 1] (0.25 is a
+    // uniform fog).
+    // color: sRGB encoded.
+    // sky: fog in front of the sky, in [0, 1].
+    void setFogAmount(float amount);
+    void setFogDistance(float distance);
+    void setFogSoftness(float softness);
+    void setFogColor(const glm::vec3& color);
+    void setFogSky(float sky);
+
+    // Masks with their own adjustments, added to the ones above. overlay is
+    // the index of the mask shown over the LDR target, -1 for none.
+    void setLocalMasks(const std::vector<LocalMask>& masks, int overlay = -1);
+
     void setDefaultParameters();
 
     float temperature() const { return _standardAdjustmentsParams.temperature; }
@@ -180,6 +204,13 @@ private:
     void uploadLensParams();
     void uploadColorGradingParams();
     void uploadFinishingParams();
+    void uploadDepthFogParams();
+
+    // Converts a mask for the shaders. channel: channel of a painted mask.
+    LocalMaskParams localMaskParams(const LocalMask& mask, int channel) const;
+
+    // True when the fog pass has something to do.
+    bool depthFogEnabled() const;
 
     // True when the depth of field pass has something to do.
     bool depthOfFieldEnabled() const;
@@ -225,6 +256,11 @@ private:
     DescriptorSetUniformBuffer* _lensParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _colorGradingParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _finishingParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _depthFogParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _localMasksParamsDescriptor = nullptr;
+
+    // Painted masks
+    DescriptorSetCombinedImageSampler* _brushMasksDescriptor = nullptr;
 
     PipelineLuminanceLayers*        _pipelineLuminanceLayers        = nullptr;
     PipelineStandardAdjustments*    _pipelineStandardAdjustments    = nullptr;
@@ -236,6 +272,9 @@ private:
     Glare*                          _pipelineGlare                  = nullptr;
     PipelineLensComposite*          _pipelineLensComposite          = nullptr;
     PipelineColorGrading*           _pipelineColorGrading           = nullptr;
+    PipelineDepthFog*               _pipelineDepthFog               = nullptr;
+    PipelineMaskOverlay*            _pipelineMaskOverlay            = nullptr;
+    BrushMasks*                     _brushMasks                     = nullptr;
 
     // Original image and its depth, owned by the document (no depth: nullptr)
     GPU::Image* _inputImage     = nullptr;
@@ -301,9 +340,32 @@ private:
     // Aperture rotation requested through setApertureRotation(), in degrees.
     float _apertureRotation = 0.0f;
 
+    // Fog resources
+    DepthFogParams _depthFogParams = {};
+    GPU::Buffer* _depthFogParamsBuffer = nullptr;
+    DepthFogParams* _mappedDepthFogParams = nullptr;
+
+    // Local masks resources
+    LocalMasksParams _localMasksParams = {};
+    GPU::Buffer* _localMasksParamsBuffer = nullptr;
+    LocalMasksParams* _mappedLocalMasksParams = nullptr;
+
+    // True when a mask uses the luminance layers.
+    bool _localMasksUseLayers = false;
+
+    // True when a mask is shown over the LDR target.
+    bool _maskOverlayEnabled = false;
+
+    // Depths and size of the document
+    DepthRange _depthRange;
+    uint32_t _width = 0;
+    uint32_t _height = 0;
+
     std::atomic<bool> _needsRender = true;
 
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
+        PipelineDepthFog::  stageFlagsForParam(PipelineDepthFog::   INPUT_RENDER)   |
+        PipelineDepthFog::  stageFlagsForParam(PipelineDepthFog::   INPUT_ZBUFFER)  |
         DepthOfField::      stageFlagsForParam(DepthOfField::       INPUT_IMAGE)    |
         DepthOfField::      stageFlagsForParam(DepthOfField::       INPUT_ZBUFFER)  |
         Glare::             stageFlagsForParam(Glare::              INPUT_IMAGE)    |
@@ -315,6 +377,10 @@ private:
         PipelineLuminanceLayers::    stageFlagsForParam(PipelineLuminanceLayers::    INPUT_RENDER) |
         PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::INPUT_RENDER) |
         PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::INPUT_LAYERS) |
+        PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::LOCAL_MASKS_ZBUFFER) |
+        PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::LOCAL_MASKS_BRUSH) |
+        PipelineMaskOverlay::stageFlagsForParam(PipelineMaskOverlay::LOCAL_MASKS_ZBUFFER) |
+        PipelineMaskOverlay::stageFlagsForParam(PipelineMaskOverlay::LOCAL_MASKS_BRUSH) |
         PipelineToHDR::     stageFlagsForParam(PipelineToHDR::      INPUT_RENDER)   |
         PipelineToSRGB::    stageFlagsForParam(PipelineToSRGB::     INPUT_RENDER);
 
@@ -340,4 +406,11 @@ private:
     const VkShaderStageFlags FINISHING_PARAMS_STAGE_FLAGS =
         PipelineToHDR:: stageFlagsForParam(PipelineToHDR:: FINISHING_PARAMS) |
         PipelineToSRGB::stageFlagsForParam(PipelineToSRGB::FINISHING_PARAMS);
+
+    const VkShaderStageFlags DEPTH_FOG_PARAMS_STAGE_FLAGS =
+        PipelineDepthFog::stageFlagsForParam(PipelineDepthFog::DEPTH_FOG_PARAMS);
+
+    const VkShaderStageFlags LOCAL_MASKS_PARAMS_STAGE_FLAGS =
+        PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::LOCAL_MASKS_PARAMS) |
+        PipelineMaskOverlay::stageFlagsForParam(PipelineMaskOverlay::LOCAL_MASKS_PARAMS);
 };

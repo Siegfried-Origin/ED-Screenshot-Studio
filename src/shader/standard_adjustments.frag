@@ -5,6 +5,7 @@ layout(location = 0) out vec4 o_color;
 
 #include "bindings/standard_adjustments.h"
 #include "common/color_transform.glsl"
+#include "masks/local_masks.glsl"
 
 
 // Adjustments of the Basic panel of Lightroom / Camera Raw, applied in the same
@@ -32,6 +33,8 @@ layout(location = 0) out vec4 o_color;
 // layers are recombined. Whites works in stops, Blacks on display encoded
 // values, where the deep shadows are not squeezed against 0: it moves the
 // black point, lifting the blacks to a neutral grey or crushing them to 0.
+//
+// The local masks (see local_masks.glsl) change the adjustments per pixel.
 
 
 // Tone ranges, in stops
@@ -180,17 +183,64 @@ vec3 applyVibrance(vec3 rgb, float vibrance)
 }
 
 
+// Adjustments of the pixel: the ones of the whole image plus the ones of the
+// masks covering it. Everything is then done in a single pass, whatever the
+// number of masks.
+StandardAdjustmentsParams applyLocalMasks(StandardAdjustmentsParams params)
+{
+    if (_localMasks.params.count == 0) {
+        return params;
+    }
+
+    vec4 tone   = vec4(params.exposure, params.contrast, params.highlights, params.shadows);
+    vec4 detail = vec4(params.whites, params.blacks, params.texture, params.clarity);
+    vec4 color  = vec4(params.temperature, params.tint, params.vibrance, params.saturation);
+
+    for (int i = 0; i < _localMasks.params.count; ++i) {
+        const LocalMaskParams mask = _localMasks.params.masks[i];
+        const float weight = localMaskWeight(mask, gl_FragCoord.xy);
+
+        tone   += weight * mask.tone;
+        detail += weight * mask.detail;
+        color  += weight * mask.color;
+    }
+
+    // The exposure has no limit, the other adjustments stay in the range they
+    // are designed for.
+    tone.yzw = clamp(tone.yzw, -1.0, 1.0);
+    detail   = clamp(detail,   -1.0, 1.0);
+    color    = clamp(color,    -1.0, 1.0);
+
+    params.exposure    = tone.x;
+    params.contrast    = tone.y;
+    params.highlights  = tone.z;
+    params.shadows     = tone.w;
+    params.whites      = detail.x;
+    params.blacks      = detail.y;
+    params.texture     = detail.z;
+    params.clarity     = detail.w;
+    params.temperature = color.x;
+    params.tint        = color.y;
+    params.vibrance    = color.z;
+    params.saturation  = color.w;
+
+    return params;
+}
+
+
 void main()
 {
-    const float exposure = _standardAdjustments.params.exposure;
+    const StandardAdjustmentsParams params = applyLocalMasks(_standardAdjustments.params);
+
+    const float exposure = params.exposure;
 
     const vec3 source = exp2(exposure) * max(texture(i_image, i_uv).rgb, vec3(0.0));
 
     // --- White balance -------------------------------------------------------
     vec3 color = applyWhiteBalance(
         source,
-        _standardAdjustments.params.temperature,
-        _standardAdjustments.params.tint
+        params.temperature,
+        params.tint
     );
 
     // --- Luminance layers ----------------------------------------------------
@@ -203,13 +253,14 @@ void main()
 
     // The layers are only needed by the local adjustments, and only computed
     // then: they would add up to the source unchanged. Keep this condition in
-    // sync with ImageProcessingRenderer::localAdjustmentsEnabled().
+    // sync with ImageProcessingRenderer::localAdjustmentsEnabled(), which also
+    // looks at the adjustments of the masks.
     const bool localAdjustments =
-        _standardAdjustments.params.contrast   != 0.0 ||
-        _standardAdjustments.params.highlights != 0.0 ||
-        _standardAdjustments.params.shadows    != 0.0 ||
-        _standardAdjustments.params.texture    != 0.0 ||
-        _standardAdjustments.params.clarity    != 0.0;
+        params.contrast   != 0.0 ||
+        params.highlights != 0.0 ||
+        params.shadows    != 0.0 ||
+        params.texture    != 0.0 ||
+        params.clarity    != 0.0;
 
     if (localAdjustments) {
         const vec2 layers = texture(i_layers, i_uv).xy + exposure;
@@ -221,24 +272,24 @@ void main()
         const float mid  = eSmall - eBase;
 
         // --- Tone (base layer) -----------------------------------------------
-        float base = contrastCurve(eBase, _standardAdjustments.params.contrast);
+        float base = contrastCurve(eBase, params.contrast);
 
         const float highlightMask = smoothstep(0.0, 4.0, base);
         const float shadowMask    = 1.0 - smoothstep(-5.0, 0.0, base);
 
-        base += _standardAdjustments.params.highlights * HIGHLIGHTS_RANGE * highlightMask;
-        base += _standardAdjustments.params.shadows    * SHADOWS_RANGE    * shadowMask;
+        base += params.highlights * HIGHLIGHTS_RANGE * highlightMask;
+        base += params.shadows    * SHADOWS_RANGE    * shadowMask;
 
         // --- Texture / Clarity (detail layers) -------------------------------
         // Clarity: medium scale local contrast, mostly in the midtones.
         const float midMask     = exp(-0.5 * (base / 2.0) * (base / 2.0));
-        const float clarityGain = _standardAdjustments.params.clarity * midMask * mid;
+        const float clarityGain = params.clarity * midMask * mid;
 
         // Texture: small, low contrast details only. Strong edges would ring,
         // and in the deep shadows the log luminance details are mostly noise.
         const float textureMask = (1.0 - smoothstep(0.25, 1.0, abs(fine)))
                                 * smoothstep(E_BLACK, E_BLACK + 3.0, eSmall);
-        const float textureGain = _standardAdjustments.params.texture * textureMask * fine;
+        const float textureGain = params.texture * textureMask * fine;
 
         const float detail = mid + fine + DETAIL_LIMIT * tanh((clarityGain + textureGain) / DETAIL_LIMIT);
 
@@ -247,23 +298,23 @@ void main()
 
     // --- Whites / Blacks (global) --------------------------------------------
     // Whites: the two stops below display white and everything above it.
-    e += _standardAdjustments.params.whites * WHITES_RANGE * smoothstep(E_WHITE - 2.0, E_WHITE, e);
+    e += params.whites * WHITES_RANGE * smoothstep(E_WHITE - 2.0, E_WHITE, e);
 
     const float Y = Yg * exp2(e);
     color = scaleToLuminance(color, Ysrc, Y);
 
     // Blacks: a lift is added as neutral grey, since black has no color to
     // scale, a crush scales the color down.
-    const float Yb = applyBlacks(Y, _standardAdjustments.params.blacks);
+    const float Yb = applyBlacks(Y, params.blacks);
     color = (Yb >= Y) ? color + vec3(Yb - Y) : scaleToLuminance(color, Y, Yb);
 
     // --- Color ---------------------------------------------------------------
-    color = applyVibrance  (color, _standardAdjustments.params.vibrance);
-    color = applySaturation(color, _standardAdjustments.params.saturation);
+    color = applyVibrance  (color, params.vibrance);
+    color = applySaturation(color, params.saturation);
 
     // --- Gamma (on luminance, hue preserving) --------------------------------
     const float Yc = calc_Y(color);
-    color = scaleToLuminance(color, Yc, pow(max(Yc, 0.0), 1.0 / _standardAdjustments.params.gamma));
+    color = scaleToLuminance(color, Yc, pow(max(Yc, 0.0), 1.0 / params.gamma));
 
     o_color = vec4(color, 1.0);
 }

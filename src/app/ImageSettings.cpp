@@ -97,6 +97,50 @@ void visitAdjustments(Visitor&& visit)
     visit("aperture.count",     "Blades",           [](auto& s) -> auto& { return s.apertureBladeCount; },   3, 16);
     visit("aperture.rotation",  "Blade Rotation",   [](auto& s) -> auto& { return s.apertureRotation; },     0.0f, 180.0f);
     visit("aperture.curvature", "Blade Curvature",  [](auto& s) -> auto& { return s.apertureCurvature; },    0.0f, 1.0f);
+
+    visit("fog.amount",         "Fog Amount",       [](auto& s) -> auto& { return s.fogAmount; },            0.0f, 1.0f);
+    visit("fog.distance",       "Fog Distance",     [](auto& s) -> auto& { return s.fogDistance; },          0.0f, 1.0f);
+    visit("fog.softness",       "Fog Softness",     [](auto& s) -> auto& { return s.fogSoftness; },          0.0f, 1.0f);
+    visit("fog.color",          "Fog Color",        [](auto& s) -> auto& { return s.fogColor; },             glm::vec3(0.0f), glm::vec3(1.0f));
+    visit("fog.sky",            "Fog over the Sky", [](auto& s) -> auto& { return s.fogSky; },               0.0f, 1.0f);
+}
+
+
+// Lists the settings of a mask, but its brush strokes, in the same way.
+template<typename Visitor>
+void visitMask(Visitor&& visit)
+{
+    // The geometry can be out of the image.
+    const glm::vec2 minPoint(-10.0f);
+    const glm::vec2 maxPoint( 10.0f);
+
+    visit("type",               "Type",             [](auto& m) -> auto& { return m.type; },                 0, LocalMaskTypeCount - 1);
+    visit("enabled",            "Visibility",       [](auto& m) -> auto& { return m.enabled; },              false, true);
+    visit("invert",             "Invert",           [](auto& m) -> auto& { return m.invert; },               false, true);
+    visit("amount",             "Amount",           [](auto& m) -> auto& { return m.amount; },               0.0f, 1.0f);
+
+    visit("depth.near",         "Range",            [](auto& m) -> auto& { return m.depthNear; },            0.0f, 1.0f);
+    visit("depth.far",          "Range",            [](auto& m) -> auto& { return m.depthFar; },             0.0f, 1.0f);
+    visit("depth.feather",      "Feather",          [](auto& m) -> auto& { return m.depthFeather; },         0.0f, 1.0f);
+    visit("linear.start",       "Position",         [](auto& m) -> auto& { return m.start; },                minPoint, maxPoint);
+    visit("linear.end",         "Position",         [](auto& m) -> auto& { return m.end; },                  minPoint, maxPoint);
+    visit("radial.center",      "Position",         [](auto& m) -> auto& { return m.center; },               minPoint, maxPoint);
+    visit("radial.radii",       "Size",             [](auto& m) -> auto& { return m.radii; },                glm::vec2(0.0f), maxPoint);
+    visit("radial.rotation",    "Rotation",         [](auto& m) -> auto& { return m.rotation; },             -180.0f, 180.0f);
+    visit("radial.feather",     "Feather",          [](auto& m) -> auto& { return m.radialFeather; },        0.0f, 1.0f);
+
+    visit("temperature",        "Temperature",      [](auto& m) -> auto& { return m.temperature; },         -1.0f, 1.0f);
+    visit("tint",               "Tint",             [](auto& m) -> auto& { return m.tint; },                -1.0f, 1.0f);
+    visit("exposure",           "Exposure",         [](auto& m) -> auto& { return m.exposure; },            -8.0f, 8.0f);
+    visit("contrast",           "Contrast",         [](auto& m) -> auto& { return m.contrast; },            -1.0f, 1.0f);
+    visit("highlights",         "Highlights",       [](auto& m) -> auto& { return m.highlights; },          -1.0f, 1.0f);
+    visit("shadows",            "Shadows",          [](auto& m) -> auto& { return m.shadows; },             -1.0f, 1.0f);
+    visit("whites",             "Whites",           [](auto& m) -> auto& { return m.whites; },              -1.0f, 1.0f);
+    visit("blacks",             "Blacks",           [](auto& m) -> auto& { return m.blacks; },              -1.0f, 1.0f);
+    visit("texture",            "Texture",          [](auto& m) -> auto& { return m.texture; },             -1.0f, 1.0f);
+    visit("clarity",            "Clarity",          [](auto& m) -> auto& { return m.clarity; },             -1.0f, 1.0f);
+    visit("vibrance",           "Vibrance",         [](auto& m) -> auto& { return m.vibrance; },            -1.0f, 1.0f);
+    visit("saturation",         "Saturation",       [](auto& m) -> auto& { return m.saturation; },          -1.0f, 1.0f);
 }
 
 
@@ -154,6 +198,18 @@ std::string toText(const ToneCurve& value)
 
     for (const ToneCurve::Point& point : value.points()) {
         text += (text.empty() ? "" : " ") + toText(point.x) + " " + toText(point.y);
+    }
+
+    return text;
+}
+
+template<glm::length_t N>
+std::string toText(const glm::vec<N, float>& value)
+{
+    std::string text = toText(value[0]);
+
+    for (glm::length_t i = 1; i < N; ++i) {
+        text += " " + toText(value[i]);
     }
 
     return text;
@@ -231,7 +287,183 @@ bool fromText(const std::string& text, ToneCurve& value, const ToneCurve&, const
     return true;
 }
 
+
+// Numbers separated by spaces. Returns an empty list when one is invalid.
+std::vector<float> numbersFromText(const std::string& text)
+{
+    std::vector<float> numbers;
+
+    const char* position = text.data();
+    const char* const end = position + text.size();
+
+    while (position != end) {
+        float number = 0.0f;
+        const std::from_chars_result result = std::from_chars(position, end, number);
+
+        if (result.ec != std::errc() || !std::isfinite(number) || (result.ptr != end && *result.ptr != ' ')) {
+            return {};
+        }
+
+        numbers.push_back(number);
+        position = (result.ptr != end) ? result.ptr + 1 : end;
+    }
+
+    return numbers;
+}
+
+
+template<glm::length_t N>
+bool fromText(const std::string& text, glm::vec<N, float>& value, const glm::vec<N, float>& minValue, const glm::vec<N, float>& maxValue)
+{
+    const std::vector<float> numbers = numbersFromText(text);
+
+    if (numbers.size() != (size_t)N) {
+        return false;
+    }
+
+    for (glm::length_t i = 0; i < N; ++i) {
+        value[i] = std::clamp(numbers[i], minValue[i], maxValue[i]);
+    }
+
+    return true;
+}
+
+
+// A brush stroke is a list of numbers: erase, radius, feather, flow, then the
+// coordinates of its points.
+std::string toText(const BrushStroke& stroke)
+{
+    std::string text = toText(stroke.erase) + " " + toText(stroke.radius) + " " + toText(stroke.feather) + " " + toText(stroke.flow);
+
+    for (const glm::vec2& point : stroke.points) {
+        text += " " + toText(point);
+    }
+
+    return text;
+}
+
+
+bool fromText(const std::string& text, BrushStroke& stroke)
+{
+    constexpr size_t HeaderSize = 4;
+
+    const std::vector<float> numbers = numbersFromText(text);
+
+    if (numbers.size() < HeaderSize + 2 || numbers.size() % 2 != 0) {
+        return false;
+    }
+
+    stroke.erase   = numbers[0] != 0.0f;
+    stroke.radius  = std::clamp(numbers[1], 0.0f, 10.0f);
+    stroke.feather = std::clamp(numbers[2], 0.0f, 1.0f);
+    stroke.flow    = std::clamp(numbers[3], 0.0f, 1.0f);
+    stroke.points.clear();
+
+    for (size_t i = HeaderSize; i < numbers.size(); i += 2) {
+        stroke.points.push_back(glm::clamp(glm::vec2(numbers[i], numbers[i + 1]), -10.0f, 10.0f));
+    }
+
+    return true;
+}
+
+
+// Name, for the user, of the first setting which differs between two masks.
+// Empty when they are the same.
+std::string changedMaskSettingName(const LocalMask& a, const LocalMask& b)
+{
+    std::string name;
+
+    visitMask([&](const char*, const char* label, auto field, const auto&, const auto&) {
+        if (name.empty() && !sameValue(field(a), field(b))) {
+            name = label;
+        }
+    });
+
+    if (name.empty() && a.strokes != b.strokes) {
+        name = "Brush Stroke";
+    }
+
+    return name;
+}
+
+
+std::string maskPrefix(size_t index)
+{
+    return "mask." + std::to_string(index) + ".";
+}
+
+
+std::string serializeMasks(const std::vector<LocalMask>& masks)
+{
+    std::string text = "mask.count = " + std::to_string(masks.size()) + "\n";
+
+    for (size_t i = 0; i < masks.size(); ++i) {
+        const LocalMask& mask = masks[i];
+        const std::string prefix = maskPrefix(i);
+
+        visitMask([&](const char* name, const char*, auto field, const auto&, const auto&) {
+            text += prefix + name + " = " + toText(field(mask)) + "\n";
+        });
+
+        for (size_t j = 0; j < mask.strokes.size(); ++j) {
+            text += prefix + "stroke." + std::to_string(j) + " = " + toText(mask.strokes[j]) + "\n";
+        }
+    }
+
+    return text;
+}
+
+
+void parseMasks(const std::unordered_map<std::string, std::string>& values, std::vector<LocalMask>& masks)
+{
+    const auto countText = values.find("mask.count");
+    int count = 0;
+
+    if (countText == values.end() || !fromText(countText->second, count, 0, LOCAL_MASKS_MAX)) {
+        return;
+    }
+
+    masks.assign((size_t)count, LocalMask());
+
+    for (size_t i = 0; i < masks.size(); ++i) {
+        LocalMask& mask = masks[i];
+        const std::string prefix = maskPrefix(i);
+
+        visitMask([&](const char* name, const char*, auto field, const auto& minValue, const auto& maxValue) {
+            const auto value = values.find(prefix + name);
+
+            if (value != values.end()) {
+                fromText(value->second, field(mask), minValue, maxValue);
+            }
+        });
+
+        for (;;) {
+            const auto value = values.find(prefix + "stroke." + std::to_string(mask.strokes.size()));
+            BrushStroke stroke;
+
+            if (value == values.end() || !fromText(value->second, stroke)) {
+                break;
+            }
+
+            mask.strokes.push_back(std::move(stroke));
+        }
+    }
+}
+
 } // namespace
+
+
+const char* localMaskTypeName(LocalMaskType type)
+{
+    switch (type) {
+        case LocalMaskType::Space:  return "Space";
+        case LocalMaskType::Depth:  return "Depth Range";
+        case LocalMaskType::Linear: return "Linear Gradient";
+        case LocalMaskType::Radial: return "Radial Gradient";
+        case LocalMaskType::Brush:  return "Brush";
+        default:                    return "";
+    }
+}
 
 
 ImageSettings ImageSettings::withAdjustmentsOf(const ImageSettings& other) const
@@ -256,7 +488,10 @@ bool ImageSettings::operator==(const ImageSettings& other) const
     visitAdjustments(compare);
     visitImageSettings(compare);
 
-    return same;
+    return same && masks.size() == other.masks.size()
+        && std::equal(masks.begin(), masks.end(), other.masks.begin(), [](const LocalMask& a, const LocalMask& b) {
+            return changedMaskSettingName(a, b).empty();
+        });
 }
 
 
@@ -273,6 +508,18 @@ std::string changedSettingName(const ImageSettings& a, const ImageSettings& b)
     visitAdjustments(compare);
     visitImageSettings(compare);
 
+    if (name.empty() && a.masks.size() != b.masks.size()) {
+        name = (a.masks.size() < b.masks.size()) ? "Add Mask" : "Delete Mask";
+    }
+
+    for (size_t i = 0; name.empty() && i < a.masks.size(); ++i) {
+        const std::string setting = changedMaskSettingName(a.masks[i], b.masks[i]);
+
+        if (!setting.empty()) {
+            name = std::string(localMaskTypeName((LocalMaskType)b.masks[i].type)) + ": " + setting;
+        }
+    }
+
     return name;
 }
 
@@ -286,6 +533,7 @@ std::string serializeSettings(const ImageSettings& settings, SettingsScope scope
     };
 
     visitAdjustments(write);
+    text += serializeMasks(settings.masks);
 
     if (scope == SettingsScope::All) {
         visitImageSettings(write);
@@ -338,6 +586,7 @@ bool parseSettings(const std::string& text, ImageSettings& settings)
 
     visitAdjustments(read);
     visitImageSettings(read);
+    parseMasks(values, settings.masks);
 
     return true;
 }

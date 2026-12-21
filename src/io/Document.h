@@ -1,5 +1,7 @@
 #pragma once
 
+#include <io/DepthRange.h>
+
 #include <vkutils/Device.h>
 #include <vkutils/Image.h>
 
@@ -39,6 +41,13 @@ public:
     // without a ZBuffer.
     float focusDepthAt(float x, float y) const;
 
+    // Raw ZBuffer depth of a pixel, 0 for the sky, out of the image or without
+    // a ZBuffer.
+    float depthAt(float x, float y) const;
+
+    // Depths of the geometry of the image.
+    DepthRange depthRange() const;
+
 private:
     const GPU::Device& _device;
 
@@ -54,4 +63,7 @@ private:
 
     // Smallest non zero depth: the farthest geometry.
     float _farthestDepth = 0.0f;
+
+    // Largest depth: the nearest geometry.
+    float _nearestDepth = 0.0f;
 };

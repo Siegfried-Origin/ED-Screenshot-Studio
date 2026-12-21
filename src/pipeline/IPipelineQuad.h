@@ -74,6 +74,9 @@ protected:
 
     virtual void destroyPipelineLayout();
 
+    // Blending of the output with the target: none by default.
+    virtual VkPipelineColorBlendAttachmentState colorBlendAttachmentState() const;
+
     virtual void createPipeline();
     virtual void destroyPipeline();
 

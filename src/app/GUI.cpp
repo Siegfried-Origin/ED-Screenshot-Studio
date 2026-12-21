@@ -18,6 +18,7 @@
 #include <backends/imgui_impl_vulkan.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <sstream>
@@ -450,10 +451,16 @@ void GUI::render(
 
     histogramPanel();
     controlsPanel();
+    masksPanel();
     historyPanel();
 
     if (hasImage) {
         imageViewer();
+
+        if (_maskTool.takeChange() || maskOverlay() != _renderedMaskOverlay) {
+            applyMasks();
+        }
+
         trackEdits();
     }
 
@@ -597,6 +604,7 @@ void GUI::initDocument()
 
     _hasZBuffer = _pDocument->hasZBuffer();
     _showOriginal = false;
+    _selectedMask = -1;
 
     ImageSettings settings = _defaultSettings;
     const bool hasSettings = parseSettings(_documentSettings, settings);
@@ -616,6 +624,12 @@ void GUI::cmdComputeHistogram(VkCommandBuffer commandBuffer)
     // The commands of the previous frame are complete (GUIBase waits for
     // them before rendering a frame): fetch its histogram, if any.
     _histogram->collect();
+
+    // The histogram ignores the overlay of the masks: it waits for the image
+    // without it.
+    if (_renderedMaskOverlay >= 0) {
+        return;
+    }
 
     const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
 
@@ -1004,6 +1018,14 @@ void GUI::shortcuts()
             _imageViewer.setCropMode(!_imageViewer.cropMode());
         }
 
+        if (selectedMask()) {
+            if (ImGui::Shortcut(ImGuiKey_O, global)) { _showMaskOverlay = !_showMaskOverlay; }
+
+            // Size of the brush, as in Lightroom
+            if (ImGui::Shortcut(ImGuiKey_LeftBracket,  repeat)) { _maskTool.resizeBrush(-1); }
+            if (ImGui::Shortcut(ImGuiKey_RightBracket, repeat)) { _maskTool.resizeBrush(1); }
+        }
+
         if (_hasZBuffer && ImGui::Shortcut(ImGuiKey_F, global)) {
             _imageViewer.setFocusPickMode(!_imageViewer.focusPickMode());
         }
@@ -1127,6 +1149,39 @@ void GUI::controlsPanel()
         ImGui::EndDisabled();
 
         apertureControls();
+
+        ImGui::SeparatorText("Fog");
+
+        if (_documentLoaded && !_hasZBuffer) {
+            ImGui::TextDisabled("No depth layer in this image");
+        }
+
+        ImGui::BeginDisabled(!_hasZBuffer);
+        ImGui::PushID("Fog");
+
+        if (sliderWithDefault("Amount",        &_settings.fogAmount,   0.0f, 0.0f, 1.0f))    { _imageProcessingRenderer->setFogAmount(_settings.fogAmount); }
+        if (sliderWithDefault("Distance",      &_settings.fogDistance, 0.5f, 0.0f, 1.0f))    { _imageProcessingRenderer->setFogDistance(_settings.fogDistance); }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("Where the fog gets thick, from the nearest object (0) to the farthest one (1)");
+        }
+
+        if (sliderWithDefault("Softness",      &_settings.fogSoftness, 0.25f, 0.0f, 1.0f))   { _imageProcessingRenderer->setFogSoftness(_settings.fogSoftness); }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("Spreads the fog over the whole scene: 0 for a wall of fog, 0.25 for a real, uniform fog");
+        }
+
+        if (sliderWithDefault("Sky",           &_settings.fogSky,      0.0f, 0.0f, 1.0f))    { _imageProcessingRenderer->setFogSky(_settings.fogSky); }
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("Fog in front of the stars: high values for an atmosphere, 0 for dust around the objects");
+        }
+
+        if (ImGui::ColorEdit3("Color", &_settings.fogColor.x, ImGuiColorEditFlags_NoInputs))  { _imageProcessingRenderer->setFogColor(_settings.fogColor); }
+
+        ImGui::PopID();
+        ImGui::EndDisabled();
 
         ImGui::EndDisabled();
     }
@@ -1298,6 +1353,299 @@ void GUI::apertureControls()
 }
 
 
+void GUI::masksPanel()
+{
+    // Next to the controls the first time, behind them, then where the user
+    // left it.
+    const ImGuiWindow* controls = ImGui::FindWindowByName("Controls");
+    const bool firstUse = ImGui::FindWindowSettingsByID(ImHashStr("Masks")) == nullptr && ImGui::FindWindowByName("Masks") == nullptr;
+
+    if (controls) {
+        ImGui::SetNextWindowDockID(controls->DockId, ImGuiCond_FirstUseEver);
+    }
+
+    _masksPanelVisible = ImGui::Begin("Masks") && documentReady();
+
+    if (_masksPanelVisible) {
+        ImGui::BeginDisabled(_showOriginal);
+
+        masksList();
+
+        if (LocalMask* mask = selectedMask()) {
+            maskShapeControls(*mask);
+            maskAdjustmentControls(*mask);
+        }
+
+        ImGui::EndDisabled();
+    }
+
+    ImGui::End();
+
+    // The tab of a new window is selected in the frame after it is added.
+    if (firstUse) {
+        _controlsFocusFrames = 2;
+    }
+
+    if (_controlsFocusFrames > 0) {
+        ImGui::SetWindowFocus("Controls");
+        --_controlsFocusFrames;
+        wakeUp();
+    }
+}
+
+
+void GUI::masksList()
+{
+    const std::vector<LocalMask>& masks = _settings.masks;
+
+    const size_t brushCount = std::count_if(masks.begin(), masks.end(), [](const LocalMask& mask) {
+        return mask.type == LOCAL_MASK_BRUSH;
+    });
+
+    ImGui::BeginDisabled(masks.size() >= LOCAL_MASKS_MAX);
+
+    if (ImGui::Button(ICON_MD_ADD " Add Mask")) {
+        ImGui::OpenPopup("Add Mask");
+    }
+
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!selectedMask());
+    ImGui::Checkbox("Show Overlay", &_showMaskOverlay);
+    ImGui::EndDisabled();
+
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Shows the selected mask in red over the image (O)");
+    }
+
+    if (ImGui::BeginPopup("Add Mask")) {
+        // The depth is only in the images of recent versions of ED Screenshot.
+        if (ImGui::MenuItem(ICON_MD_AUTO_AWESOME " Space",            nullptr, false, _hasZBuffer)) { addMask(LocalMaskType::Space); }
+        if (ImGui::MenuItem(ICON_MD_ROCKET       " Ships & Planets",  nullptr, false, _hasZBuffer)) { addMask(LocalMaskType::Space, true); }
+        if (ImGui::MenuItem(ICON_MD_LAYERS       " Depth Range",      nullptr, false, _hasZBuffer)) { addMask(LocalMaskType::Depth); }
+        ImGui::Separator();
+        if (ImGui::MenuItem(ICON_MD_GRADIENT     " Linear Gradient"))  { addMask(LocalMaskType::Linear); }
+        if (ImGui::MenuItem(ICON_MD_TONALITY     " Radial Gradient"))  { addMask(LocalMaskType::Radial); }
+        if (ImGui::MenuItem(ICON_MD_BRUSH        " Brush",            nullptr, false, brushCount < BRUSH_MASKS_MAX)) { addMask(LocalMaskType::Brush); }
+        ImGui::EndPopup();
+    }
+
+    if (masks.empty()) {
+        ImGui::TextDisabled("Adjust a part of the image only");
+        return;
+    }
+
+    ImGui::Separator();
+
+    // Deleted after the loop, which goes through the masks.
+    int deleted = -1;
+    std::array<int, LocalMaskTypeCount> numbers = {};
+
+    for (int i = 0; i < (int)masks.size(); ++i) {
+        LocalMask& mask = _settings.masks[i];
+        const bool space = mask.type == LOCAL_MASK_SPACE;
+
+        const std::string name =
+            std::string((space && mask.invert) ? "Ships & Planets" : localMaskTypeName((LocalMaskType)mask.type)) +
+            " " + std::to_string(++numbers[mask.type]);
+
+        ImGui::PushID(i);
+
+        if (ImGui::SmallButton(mask.enabled ? ICON_MD_VISIBILITY : ICON_MD_VISIBILITY_OFF)) {
+            mask.enabled = !mask.enabled;
+            applyMasks();
+        }
+
+        ImGui::SameLine();
+
+        if (ImGui::SmallButton(ICON_MD_DELETE)) {
+            deleted = i;
+        }
+
+        ImGui::SameLine();
+
+        // A click on the selected mask unselects it, and hides its tool.
+        if (ImGui::Selectable(name.c_str(), i == _selectedMask)) {
+            _selectedMask = (i == _selectedMask) ? -1 : i;
+            _maskTool.setMask(nullptr, nullptr);
+        }
+
+        ImGui::PopID();
+    }
+
+    if (deleted >= 0) {
+        _settings.masks.erase(_settings.masks.begin() + deleted);
+
+        if (_selectedMask >= deleted) {
+            _selectedMask = (_selectedMask == deleted) ? -1 : _selectedMask - 1;
+        }
+
+        _maskTool.setMask(nullptr, nullptr);
+        applyMasks();
+    }
+}
+
+
+void GUI::maskShapeControls(LocalMask& mask)
+{
+    ImGui::SeparatorText("Mask");
+
+    bool changed = false;
+
+    switch ((LocalMaskType)mask.type) {
+        case LocalMaskType::Depth:
+            if (sliderWithDefault("Near", &mask.depthNear, 0.0f, 0.0f, 1.0f)) {
+                mask.depthFar = std::max(mask.depthFar, mask.depthNear);
+                changed = true;
+            }
+
+            if (sliderWithDefault("Far", &mask.depthFar, 1.0f, 0.0f, 1.0f)) {
+                mask.depthNear = std::min(mask.depthNear, mask.depthFar);
+                changed = true;
+            }
+
+            changed |= sliderWithDefault("Feather", &mask.depthFeather, 0.05f, 0.0f, 0.5f);
+
+            ImGui::TextDisabled("Click on the image to pick a depth.");
+            break;
+
+        case LocalMaskType::Linear:
+            ImGui::TextDisabled("Drag on the image to move the gradient.");
+            break;
+
+        case LocalMaskType::Radial:
+            changed |= sliderWithDefault("Feather", &mask.radialFeather, 0.5f, 0.0f, 1.0f);
+            break;
+
+        case LocalMaskType::Brush: {
+            MaskTool::Brush& brush = _maskTool.brush();
+            int mode = brush.erase ? 1 : 0;
+
+            ImGui::RadioButton("Paint", &mode, 0);
+            ImGui::SameLine();
+            ImGui::RadioButton("Erase", &mode, 1);
+            ImGui::SameLine();
+            brush.erase = mode == 1;
+
+            ImGui::BeginDisabled(mask.strokes.empty());
+
+            if (ImGui::SmallButton("Clear")) {
+                mask.strokes.clear();
+                changed = true;
+            }
+
+            ImGui::EndDisabled();
+
+            float size = brush.radius * 100.0f;
+
+            if (sliderWithDefault("Size", &size, 5.0f, 100.0f * MaskTool::MinBrushRadius, 100.0f * MaskTool::MaxBrushRadius, "%.1f")) {
+                brush.radius = size / 100.0f;
+            }
+
+            sliderWithDefault("Feather", &brush.feather, 0.5f, 0.0f, 1.0f);
+            sliderWithDefault("Flow",    &brush.flow,    1.0f, 0.01f, 1.0f);
+
+            ImGui::TextDisabled("Alt to erase, Ctrl + wheel for the size.");
+            break;
+        }
+
+        default:
+            break;
+    }
+
+    changed |= ImGui::Checkbox("Invert", &mask.invert);
+
+    if (changed) {
+        // Show what the mask covers, until it changes the image.
+        _showMaskOverlay |= !mask.hasAdjustments();
+        applyMasks();
+    }
+}
+
+
+void GUI::maskAdjustmentControls(LocalMask& mask)
+{
+    // Same sections and order as the controls panel.
+    ImGui::SeparatorText("Adjustments");
+
+    bool changed = false;
+
+    changed |= sliderWithDefault("Amount",     &mask.amount, 1.0f, 0.0f, 1.0f);
+    ImGui::Separator();
+    changed |= adjustmentSlider("Temperature", &mask.temperature, &TEMPERATURE_GRADIENT);
+    changed |= adjustmentSlider("Tint",        &mask.tint,        &TINT_GRADIENT);
+    ImGui::Separator();
+    changed |= sliderWithDefault("Exposure",   &mask.exposure, 0.0f, -8.0f, 8.0f, "%+.2f");
+    changed |= adjustmentSlider("Contrast",    &mask.contrast);
+    changed |= adjustmentSlider("Highlights",  &mask.highlights);
+    changed |= adjustmentSlider("Shadows",     &mask.shadows);
+    changed |= adjustmentSlider("Whites",      &mask.whites);
+    changed |= adjustmentSlider("Blacks",      &mask.blacks);
+    ImGui::Separator();
+    changed |= adjustmentSlider("Texture",     &mask.texture);
+    changed |= adjustmentSlider("Clarity",     &mask.clarity);
+    changed |= adjustmentSlider("Vibrance",    &mask.vibrance);
+    changed |= adjustmentSlider("Saturation",  &mask.saturation);
+
+    if (changed) {
+        // The overlay would hide the result.
+        _showMaskOverlay = false;
+        applyMasks();
+    }
+}
+
+
+void GUI::addMask(LocalMaskType type, bool invert)
+{
+    LocalMask mask;
+    mask.type = (int)type;
+    mask.invert = invert;
+
+    _settings.masks.push_back(mask);
+    _selectedMask = (int)_settings.masks.size() - 1;
+
+    // Shows what is covered until an adjustment is changed.
+    _showMaskOverlay = true;
+
+    _imageViewer.setCropMode(false);
+    _imageViewer.setFocusPickMode(false);
+
+    _maskTool.setMask(nullptr, nullptr);
+
+    if (type == LocalMaskType::Linear || type == LocalMaskType::Radial) {
+        _maskTool.drawNewGradient();
+    }
+
+    applyMasks();
+}
+
+
+void GUI::applyMasks()
+{
+    _renderedMaskOverlay = maskOverlay();
+    _imageProcessingRenderer->setLocalMasks((_showOriginal ? _defaultSettings : _settings).masks, _renderedMaskOverlay);
+}
+
+
+int GUI::maskOverlay() const
+{
+    const bool shown =
+        _showMaskOverlay && _masksPanelVisible && !_showOriginal &&
+        _selectedMask < (int)_settings.masks.size();
+
+    return shown ? _selectedMask : -1;
+}
+
+
+LocalMask* GUI::selectedMask()
+{
+    const bool valid = _selectedMask >= 0 && _selectedMask < (int)_settings.masks.size();
+
+    return valid ? &_settings.masks[_selectedMask] : nullptr;
+}
+
+
 void GUI::histogramPanel()
 {
     if (ImGui::Begin("Histogram")) {
@@ -1364,6 +1712,12 @@ void GUI::imageViewer()
     ImGui::PopStyleVar();
 
     if (open) {
+        // The tool of the selected mask, while its panel is visible.
+        LocalMask* mask = (_masksPanelVisible && !_showOriginal) ? selectedMask() : nullptr;
+
+        _maskTool.setMask(mask, _pDocument);
+        _imageViewer.setTool(mask ? &_maskTool : nullptr);
+
         _imageViewer.draw(
             (ImTextureID)_imageDescriptorSet,
             (float)_pDocument->imageRGB().width(),
@@ -1621,6 +1975,14 @@ void GUI::applySettings()
     renderer.setApertureRotation(settings.apertureRotation);
     renderer.setApertureBladeCurvature(settings.apertureCurvature);
 
+    renderer.setFogAmount(settings.fogAmount);
+    renderer.setFogDistance(settings.fogDistance);
+    renderer.setFogSoftness(settings.fogSoftness);
+    renderer.setFogColor(settings.fogColor);
+    renderer.setFogSky(settings.fogSky);
+
+    applyMasks();
+
     setFocusPoint(_settings.focusPoint);
 }
 
@@ -1629,6 +1991,7 @@ void GUI::setSettings(const ImageSettings& settings)
 {
     _settings = settings;
     _showOriginal = false;
+    _selectedMask = std::min(_selectedMask, (int)_settings.masks.size() - 1);
 
     // The viewer has the last word on the crop: it ignores invalid ones.
     _imageViewer.setCropState(_settings.crop);
@@ -1927,6 +2290,10 @@ void GUI::eventBeforeFrame()
     if (!exportPath.empty()) {
         setShowOriginal(false);
         _pendingExportPath = exportPath;
+
+        // The overlay is drawn in the exported image.
+        _showMaskOverlay = false;
+        applyMasks();
     }
 
     // Exports the last changes too: wait for them to be rendered.

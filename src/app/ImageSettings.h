@@ -2,6 +2,7 @@
 
 #include <app/ImageViewer.h>
 
+#include <renderer/LocalMask.h>
 #include <renderer/ToneCurve.h>
 
 #include <shader/bindings/common/structs.h>
@@ -10,6 +11,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 
 // Complete description of the edits of an image: everything needed to get the
@@ -17,7 +19,8 @@
 //
 // A new setting needs a member here, a line in the field list of
 // ImageSettings.cpp (history, comparison, files, presets) and a line in
-// GUI::applySettings().
+// GUI::applySettings(). A new setting of the masks only needs a member in
+// LocalMask and a line in the field list of the masks.
 struct ImageSettings
 {
     // Image adjustments, see ImageProcessingRenderer for their meaning.
@@ -86,6 +89,16 @@ struct ImageSettings
     float apertureRotation  = 0.0f;
     float apertureCurvature = 0.0f;
 
+    // Fog, see ImageProcessingRenderer. The color is sRGB encoded.
+    float fogAmount     = 0.0f;
+    float fogDistance   = 0.5f;
+    float fogSoftness   = 0.25f;
+    glm::vec3 fogColor  = glm::vec3(0.75f, 0.8f, 0.85f);
+    float fogSky        = 0.0f;
+
+    // At most LOCAL_MASKS_MAX, of which BRUSH_MASKS_MAX painted ones.
+    std::vector<LocalMask> masks;
+
     // The settings below only make sense for a given image: they are neither
     // copied to other images nor saved in presets.
 
@@ -108,6 +121,9 @@ enum class SettingsScope
     All,            // Everything, to edit the same image again
     Adjustments     // Without the focus point and the crop
 };
+
+// Name of a type of mask for the user.
+const char* localMaskTypeName(LocalMaskType type);
 
 // Name, for the user, of the first setting which differs. Empty when the
 // settings are the same.

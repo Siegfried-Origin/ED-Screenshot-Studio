@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstring>
 
 
 namespace {
@@ -36,6 +37,12 @@ float apertureAreaRatio(float bladeCount, float bladeCurvature)
     }
 
     return (float)(area * bladeCount / PI);
+}
+
+
+float sRGBToLinear(float value)
+{
+    return (value <= 0.04045f) ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
 }
 
 } // namespace
@@ -86,7 +93,10 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         DescriptorSetUniformBuffer::layoutBindings(DEPTH_OF_FIELD_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(LENS_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(COLOR_GRADING_PARAMS_STAGE_FLAGS),
-        DescriptorSetUniformBuffer::layoutBindings(FINISHING_PARAMS_STAGE_FLAGS)
+        DescriptorSetUniformBuffer::layoutBindings(FINISHING_PARAMS_STAGE_FLAGS),
+        DescriptorSetUniformBuffer::layoutBindings(DEPTH_FOG_PARAMS_STAGE_FLAGS),
+        DescriptorSetUniformBuffer::layoutBindings(LOCAL_MASKS_PARAMS_STAGE_FLAGS),
+        DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS)  // Painted masks
     };
 
     std::vector<std::vector<VkDescriptorSetLayoutBinding>> bloomBindings = BloomResources::layoutBindings(BLOOM_MAX_STEPS);
@@ -128,6 +138,9 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _toneMappingParamsDescriptor            = new DescriptorSetUniformBuffer(device, *_descriptorPool, TONE_MAPPING_PARAMS_STAGE_FLAGS);
     _mixParamsDescriptor                    = new DescriptorSetUniformBuffer(device, *_descriptorPool, MIX_PARAMS_STAGE_FLAGS);
     _depthOfFieldParamsDescriptor           = new DescriptorSetUniformBuffer(device, *_descriptorPool, DEPTH_OF_FIELD_PARAMS_STAGE_FLAGS);
+    _depthFogParamsDescriptor               = new DescriptorSetUniformBuffer(device, *_descriptorPool, DEPTH_FOG_PARAMS_STAGE_FLAGS);
+    _localMasksParamsDescriptor             = new DescriptorSetUniformBuffer(device, *_descriptorPool, LOCAL_MASKS_PARAMS_STAGE_FLAGS);
+    _brushMasksDescriptor                   = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
 
     _lensParamsDescriptor                   = new DescriptorSetUniformBuffer(device, *_descriptorPool, LENS_PARAMS_STAGE_FLAGS);
     _colorGradingParamsDescriptor           = new DescriptorSetUniformBuffer(device, *_descriptorPool, COLOR_GRADING_PARAMS_STAGE_FLAGS);
@@ -155,6 +168,9 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         standardAdjustmentsStageFlags[PipelineStandardAdjustments::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
         standardAdjustmentsStageFlags[PipelineStandardAdjustments::INPUT_LAYERS] = IMAGE_PROCESSED_STAGE_FLAGS;
         standardAdjustmentsStageFlags[PipelineStandardAdjustments::STANDARD_ADJUSTMENTS_PARAMS] = STANDARD_ADJUSTMENTS_PARAMS_STAGE_FLAGS;
+        standardAdjustmentsStageFlags[PipelineStandardAdjustments::LOCAL_MASKS_PARAMS] = LOCAL_MASKS_PARAMS_STAGE_FLAGS;
+        standardAdjustmentsStageFlags[PipelineStandardAdjustments::LOCAL_MASKS_ZBUFFER] = IMAGE_PROCESSED_STAGE_FLAGS;
+        standardAdjustmentsStageFlags[PipelineStandardAdjustments::LOCAL_MASKS_BRUSH] = IMAGE_PROCESSED_STAGE_FLAGS;
 
         _pipelineStandardAdjustments = new PipelineStandardAdjustments(device, pipelineCache, COMPOSITING_FORMAT, standardAdjustmentsStageFlags);
     }
@@ -217,6 +233,26 @@ ImageProcessingRenderer::ImageProcessingRenderer(
 
         _pipelineColorGrading = new PipelineColorGrading(device, pipelineCache, COMPOSITING_FORMAT, colorGradingStageFlags);
     }
+
+    {
+        std::array<VkShaderStageFlags, PipelineDepthFog::N_PARAMS> depthFogStageFlags;
+        depthFogStageFlags[PipelineDepthFog::INPUT_RENDER] = IMAGE_PROCESSED_STAGE_FLAGS;
+        depthFogStageFlags[PipelineDepthFog::INPUT_ZBUFFER] = IMAGE_PROCESSED_STAGE_FLAGS;
+        depthFogStageFlags[PipelineDepthFog::DEPTH_FOG_PARAMS] = DEPTH_FOG_PARAMS_STAGE_FLAGS;
+
+        _pipelineDepthFog = new PipelineDepthFog(device, pipelineCache, COMPOSITING_FORMAT, depthFogStageFlags);
+    }
+
+    {
+        std::array<VkShaderStageFlags, PipelineMaskOverlay::N_PARAMS> maskOverlayStageFlags;
+        maskOverlayStageFlags[PipelineMaskOverlay::LOCAL_MASKS_PARAMS] = LOCAL_MASKS_PARAMS_STAGE_FLAGS;
+        maskOverlayStageFlags[PipelineMaskOverlay::LOCAL_MASKS_ZBUFFER] = IMAGE_PROCESSED_STAGE_FLAGS;
+        maskOverlayStageFlags[PipelineMaskOverlay::LOCAL_MASKS_BRUSH] = IMAGE_PROCESSED_STAGE_FLAGS;
+
+        _pipelineMaskOverlay = new PipelineMaskOverlay(device, pipelineCache, LDR_FORMAT, maskOverlayStageFlags);
+    }
+
+    _brushMasks = new BrushMasks(device, pipelineCache);
 
     // Create standard adjustments parameters buffer
     _standardAdjustmentsParamsBuffer = new GPU::Buffer(
@@ -318,6 +354,32 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     // Create depth of field resources
     _depthOfFieldResources = new DepthOfFieldResources(device, *_descriptorPool, COMPOSITING_FORMAT);
 
+    // Create fog parameters buffer
+    _depthFogParamsBuffer = new GPU::Buffer(
+        device,
+        sizeof(DepthFogParams),
+        _depthFogParamsDescriptor->bufferUsage(),
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    );
+
+    _depthFogParamsDescriptor->update(*_depthFogParamsBuffer);
+
+    _depthFogParamsBuffer->bind();
+    _mappedDepthFogParams = (DepthFogParams*)(_depthFogParamsBuffer->mappedMemory());
+
+    // Create local masks parameters buffer
+    _localMasksParamsBuffer = new GPU::Buffer(
+        device,
+        sizeof(LocalMasksParams),
+        _localMasksParamsDescriptor->bufferUsage(),
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    );
+
+    _localMasksParamsDescriptor->update(*_localMasksParamsBuffer);
+
+    _localMasksParamsBuffer->bind();
+    _mappedLocalMasksParams = (LocalMasksParams*)(_localMasksParamsBuffer->mappedMemory());
+
     _depthOfFieldParams.focusDepth = 1.0f;
     _depthOfFieldParams.blurRadius = 0.0f;
     _depthOfFieldParams.focusRange = 0.0f;
@@ -346,6 +408,9 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _lensParamsDescriptor;
     delete _colorGradingParamsDescriptor;
     delete _finishingParamsDescriptor;
+    delete _depthFogParamsDescriptor;
+    delete _localMasksParamsDescriptor;
+    delete _brushMasksDescriptor;
 
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         delete _imageProcessedDescriptor[i];
@@ -368,6 +433,9 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _pipelineGlare;
     delete _pipelineLensComposite;
     delete _pipelineColorGrading;
+    delete _pipelineDepthFog;
+    delete _pipelineMaskOverlay;
+    delete _brushMasks;
 
     delete _standardAdjustmentsParamsBuffer;
     delete _toneMappingParamsBuffer;
@@ -376,6 +444,8 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _lensParamsBuffer;
     delete _colorGradingParamsBuffer;
     delete _finishingParamsBuffer;
+    delete _depthFogParamsBuffer;
+    delete _localMasksParamsBuffer;
 
     delete _bloomResources;
     delete _depthOfFieldResources;
@@ -398,6 +468,18 @@ void ImageProcessingRenderer::setDocument(Document& document)
         _inputZbuffer = &document.imageZ();
         _imageZbufferDescriptor->update(_samplerProcessed, *_inputZbuffer);
     }
+    else {
+        // The standard adjustments always bind a ZBuffer, for the masks. It is
+        // not read without a depth: any image will do.
+        _imageZbufferDescriptor->update(_samplerProcessed, *_inputImage);
+    }
+
+    // Same for the painted masks, until there is one.
+    _brushMasksDescriptor->update(_samplerProcessed, *_inputImage);
+
+    _depthRange = document.depthRange();
+    _width  = document.width();
+    _height = document.height();
 
     _pipelineLuminanceLayers    ->resize(document.width(), document.height());
     _pipelineStandardAdjustments->resize(document.width(), document.height());
@@ -417,6 +499,10 @@ void ImageProcessingRenderer::setDocument(Document& document)
     _pipelineColorGrading       ->resize(document.width(), document.height());
 
     _lensParams.glareDownscale = (int)Glare::downscale(document.width(), document.height());
+
+    _pipelineDepthFog           ->resize(document.width(), document.height());
+    _pipelineMaskOverlay        ->resize(document.width(), document.height());
+    _brushMasks                 ->resize(document.width(), document.height());
 
     _depthOfFieldParams.maxRadius = DepthOfField::maxRadius(document.width(), document.height());
     _depthOfFieldParams.downscale = (float)DepthOfField::downscale(document.width(), document.height());
@@ -706,6 +792,149 @@ void ImageProcessingRenderer::setDepthOfFieldLayered(bool layered)
 }
 
 
+void ImageProcessingRenderer::setFogAmount(float amount)
+{
+    _depthFogParams.amount = std::clamp(amount, 0.0f, 1.0f);
+    uploadDepthFogParams();
+}
+
+
+void ImageProcessingRenderer::setFogDistance(float distance)
+{
+    _depthFogParams.log2Depth = _depthRange.log2DepthAt(distance);
+    uploadDepthFogParams();
+}
+
+
+void ImageProcessingRenderer::setFogSoftness(float softness)
+{
+    // From 2, a wall of fog, to 1/8, a haze over the whole scene. A softness
+    // of 0.25 gives 1.
+    _depthFogParams.falloff = std::exp2(1.0f - 4.0f * std::clamp(softness, 0.0f, 1.0f));
+    uploadDepthFogParams();
+}
+
+
+void ImageProcessingRenderer::setFogColor(const glm::vec3& color)
+{
+    _depthFogParams.color = glm::vec3(sRGBToLinear(color.r), sRGBToLinear(color.g), sRGBToLinear(color.b));
+    uploadDepthFogParams();
+}
+
+
+void ImageProcessingRenderer::setFogSky(float sky)
+{
+    _depthFogParams.sky = std::clamp(sky, 0.0f, 1.0f);
+    uploadDepthFogParams();
+}
+
+
+void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks, int overlay)
+{
+    _localMasksParams.count = 0;
+    _localMasksUseLayers = false;
+    _maskOverlayEnabled = false;
+
+    int channel = 0;
+
+    for (size_t i = 0; i < masks.size(); ++i) {
+        const LocalMask& mask = masks[i];
+        const bool isBrush = mask.type == LOCAL_MASK_BRUSH;
+
+        // Hidden masks keep their channel, to be shown again right away.
+        if (isBrush) {
+            if (channel == BRUSH_MASKS_MAX) {
+                continue;
+            }
+
+            _brushMasks->setStrokes(channel, mask.strokes);
+        }
+
+        const LocalMaskParams params = localMaskParams(mask, isBrush ? channel++ : 0);
+
+        if (mask.needsZBuffer() && _inputZbuffer == nullptr) {
+            continue;
+        }
+
+        if ((int)i == overlay) {
+            _localMasksParams.overlay = params;
+            _localMasksParams.overlay.amount = 1.0f;
+            _maskOverlayEnabled = true;
+        }
+
+        // The masks without effect cost nothing.
+        if (mask.enabled && mask.amount > 0.0f && mask.hasAdjustments() && _localMasksParams.count < LOCAL_MASKS_MAX) {
+            _localMasksParams.masks[_localMasksParams.count++] = params;
+            _localMasksUseLayers |= mask.hasLocalToneAdjustments();
+        }
+    }
+
+    while (channel < BRUSH_MASKS_MAX) {
+        _brushMasks->setStrokes(channel++, {});
+    }
+
+    std::memcpy(_mappedLocalMasksParams, &_localMasksParams, sizeof(LocalMasksParams));
+    _needsRender = true;
+}
+
+
+LocalMaskParams ImageProcessingRenderer::localMaskParams(const LocalMask& mask, int channel) const
+{
+    const glm::vec2 size((float)_width, (float)_height);
+
+    LocalMaskParams params = {};
+
+    switch ((LocalMaskType)mask.type) {
+        case LocalMaskType::Depth: {
+            // Stops over the whole depth range
+            const float extent = _depthRange.log2DepthAt(0.0f) - _depthRange.log2DepthAt(1.0f);
+
+            params.shape.x = _depthRange.log2DepthAt(mask.depthFar);
+            params.shape.y = _depthRange.log2DepthAt(mask.depthNear);
+            params.shape.z = std::max(mask.depthFeather * extent, 1e-3f);
+
+            // The ends of the range must include the last depths, whatever the
+            // rounding errors of log2.
+            params.shape.x -= 1e-3f;
+            params.shape.y += 1e-3f;
+            break;
+        }
+
+        case LocalMaskType::Linear:
+            params.geometry = glm::vec4(mask.start * size, mask.end * size);
+            break;
+
+        case LocalMaskType::Radial: {
+            const float angle = mask.rotation * (float)PI / 180.0f;
+
+            params.geometry = glm::vec4(mask.center * size, glm::max(mask.radii * size.y, glm::vec2(1.0f)));
+            params.shape = glm::vec4(std::cos(angle), std::sin(angle), std::max(mask.radialFeather, 0.01f), 0.0f);
+            break;
+        }
+
+        default:
+            break;
+    }
+
+    params.type    = mask.type;
+    params.channel = channel;
+    params.invert  = mask.invert ? 1.0f : 0.0f;
+    params.amount  = mask.amount;
+
+    params.tone   = glm::vec4(mask.exposure, mask.contrast, mask.highlights, mask.shadows);
+    params.detail = glm::vec4(mask.whites, mask.blacks, mask.texture, mask.clarity);
+    params.color  = glm::vec4(mask.temperature, mask.tint, mask.vibrance, mask.saturation);
+
+    return params;
+}
+
+
+bool ImageProcessingRenderer::depthFogEnabled() const
+{
+    return _inputZbuffer != nullptr && _depthFogParams.amount > 0.0f;
+}
+
+
 bool ImageProcessingRenderer::depthOfFieldEnabled() const
 {
     return _inputZbuffer != nullptr && _depthOfFieldParams.blurRadius > 0.0f;
@@ -748,7 +977,8 @@ bool ImageProcessingRenderer::localAdjustmentsEnabled() const
         || _standardAdjustmentsParams.highlights != 0.0f
         || _standardAdjustmentsParams.shadows    != 0.0f
         || _standardAdjustmentsParams.texture    != 0.0f
-        || _standardAdjustmentsParams.clarity    != 0.0f;
+        || _standardAdjustmentsParams.clarity    != 0.0f
+        || _localMasksUseLayers;
 }
 
 
@@ -812,6 +1042,16 @@ void ImageProcessingRenderer::uploadFinishingParams()
 }
 
 
+void ImageProcessingRenderer::uploadDepthFogParams()
+{
+    std::memcpy(_mappedDepthFogParams, &_depthFogParams, sizeof(DepthFogParams));
+    _luminanceLayersOutdated = true;
+    _spikesOutdated = true;
+    _halationOutdated = true;
+    _needsRender = true;
+}
+
+
 void ImageProcessingRenderer::setDefaultParameters()
 {
     // Set default standard adjustments parameters
@@ -856,6 +1096,15 @@ void ImageProcessingRenderer::setDefaultParameters()
     setApertureBladeCurvature(0.0f);
 
     setDepthOfFieldLayered(false);
+
+    // Set default fog parameters
+    setFogAmount    (0.0f);
+    setFogDistance  (0.5f);
+    setFogSoftness  (0.25f);
+    setFogColor     (glm::vec3(0.75f, 0.8f, 0.85f));
+    setFogSky       (0.0f);
+
+    setLocalMasks   ({});
 }
 
 
@@ -875,14 +1124,48 @@ void ImageProcessingRenderer::cmdRender(
     GPU::Image* src = _inputImage;
     DescriptorSetCombinedImageSampler* srcDescriptor = _imageInputDescriptor;
 
-    // Depth of field pass. First, like the lens it simulates, on the original
-    // image.
+    // Fog pass. First: it belongs to the scene, in front of the lens.
+    if (depthFogEnabled()) {
+        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
+
+        iPingPong = 1 - iPingPong;
+
+        for (GPU::Image* input : { src, _inputZbuffer }) {
+            input->cmdBarrierTransition(
+                commandBuffer,
+                PipelineDepthFog::inputStageMask(),
+                PipelineDepthFog::inputAccessMask(),
+                PipelineDepthFog::inputLayout()
+            );
+        }
+
+        dst.cmdBarrierTransition(
+            commandBuffer,
+            PipelineDepthFog::targetStageMask(),
+            PipelineDepthFog::targetAccessMask(),
+            PipelineDepthFog::targetLayout()
+        );
+
+        _pipelineDepthFog->cmdRender(
+            commandBuffer,
+            *srcDescriptor,
+            *_imageZbufferDescriptor,
+            *_depthFogParamsDescriptor,
+            dst.imageView()
+        );
+
+        src = _imageProcessed[iPingPong];
+        srcDescriptor = _imageProcessedDescriptor[iPingPong];
+    }
+
+    // Depth of field pass. Before the other effects, like the lens it
+    // simulates.
     if (depthOfFieldEnabled()) {
         GPU::Image& dst = *_imageProcessed[1 - iPingPong];
 
         iPingPong = 1 - iPingPong;
 
-        for (GPU::Image* input : { _inputImage, _inputZbuffer }) {
+        for (GPU::Image* input : { src, _inputZbuffer }) {
             input->cmdBarrierTransition(
                 commandBuffer,
                 DepthOfField::inputStageMask(),
@@ -900,7 +1183,7 @@ void ImageProcessingRenderer::cmdRender(
 
         _pipelineDepthOfField->cmdRender(
             commandBuffer,
-            *_imageInputDescriptor,
+            *srcDescriptor,
             *_imageZbufferDescriptor,
             *_depthOfFieldParamsDescriptor,
             *_depthOfFieldResources,
@@ -1072,7 +1355,18 @@ void ImageProcessingRenderer::cmdRender(
         _luminanceLayersOutdated = false;
     }
 
-    // Standard adjustments pass
+    // Painted masks pass, when their strokes changed
+    if (_brushMasks->outdated()) {
+        const GPU::Image* previousImage = _brushMasks->image();
+
+        _brushMasks->cmdRender(commandBuffer);
+
+        if (_brushMasks->image() != previousImage) {
+            _brushMasksDescriptor->update(_samplerProcessed, *_brushMasks->image());
+        }
+    }
+
+    // Standard adjustments pass, with the local masks
     {
         GPU::Image& dst = *_imageProcessed[1 - iPingPong];
 
@@ -1085,13 +1379,18 @@ void ImageProcessingRenderer::cmdRender(
             PipelineStandardAdjustments::inputLayout()
         );
 
-        // Bound even when they are not used
-        _luminanceLayers->cmdBarrierTransition(
-            commandBuffer,
-            PipelineStandardAdjustments::inputStageMask(),
-            PipelineStandardAdjustments::inputAccessMask(),
-            PipelineStandardAdjustments::inputLayout()
-        );
+        // Bound even when they are not used. The input image takes the place
+        // of the missing ones, see setDocument().
+        for (GPU::Image* input : { _luminanceLayers, _inputImage, _inputZbuffer, _brushMasks->image() }) {
+            if (input) {
+                input->cmdBarrierTransition(
+                    commandBuffer,
+                    PipelineStandardAdjustments::inputStageMask(),
+                    PipelineStandardAdjustments::inputAccessMask(),
+                    PipelineStandardAdjustments::inputLayout()
+                );
+            }
+        }
 
         dst.cmdBarrierTransition(
             commandBuffer,
@@ -1105,6 +1404,9 @@ void ImageProcessingRenderer::cmdRender(
             *srcDescriptor,
             *_luminanceLayersDescriptor,
             *_standardAdjustmentsParamsDescriptor,
+            *_localMasksParamsDescriptor,
+            *_imageZbufferDescriptor,
+            *_brushMasksDescriptor,
             dst.imageView()
         );
     }
@@ -1190,6 +1492,25 @@ void ImageProcessingRenderer::cmdRender(
             srcDescriptor,
             *_toneMappingParamsDescriptor,
             *_finishingParamsDescriptor,
+            targetLDR.targetView()
+        );
+    }
+
+    // Mask overlay pass, on the displayed image only. The inputs are the ones
+    // of the standard adjustments.
+    if (_maskOverlayEnabled) {
+        targetLDR.cmdBarrierTransition(
+            commandBuffer,
+            PipelineMaskOverlay::targetStageMask(),
+            PipelineMaskOverlay::targetAccessMask(),
+            PipelineMaskOverlay::targetLayout()
+        );
+
+        _pipelineMaskOverlay->cmdRender(
+            commandBuffer,
+            *_localMasksParamsDescriptor,
+            *_imageZbufferDescriptor,
+            *_brushMasksDescriptor,
             targetLDR.targetView()
         );
     }

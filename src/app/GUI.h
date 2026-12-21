@@ -5,6 +5,7 @@
 #include <app/HistogramView.h>
 #include <app/ImageSettings.h>
 #include <app/ImageViewer.h>
+#include <app/MaskTool.h>
 #include <app/PresetLibrary.h>
 #include <app/ToneCurveEditor.h>
 #include <io/Document.h>
@@ -85,6 +86,25 @@ private:
 
     // Shape of the aperture, for the depth of field and the diffraction spikes.
     void apertureControls();
+
+    // Renders the list of the local masks, with the shape and the adjustments
+    // of the selected one, inside a dockable window next to the controls.
+    void masksPanel();
+    void masksList();
+    void maskShapeControls(LocalMask& mask);
+    void maskAdjustmentControls(LocalMask& mask);
+
+    // Adds a mask and selects it.
+    void addMask(LocalMaskType type, bool invert = false);
+
+    // Sends the masks to the renderer, with the one to show over the image.
+    void applyMasks();
+
+    // Index of the mask to show over the image, -1 for none.
+    int maskOverlay() const;
+
+    // Selected mask, nullptr when there is none.
+    LocalMask* selectedMask();
 
     // Renders the histogram of the displayed image (crop included) inside a
     // dockable window, above the controls panel by default. Dragging its tone
@@ -255,6 +275,20 @@ private:
     // Settings when the image was opened or last saved: the image has unsaved
     // changes when the current ones differ.
     ImageSettings _savedSettings;
+
+    // Local masks: selected one (-1 for none), tool editing it on the image,
+    // and overlay showing it.
+    int _selectedMask = -1;
+    MaskTool _maskTool;
+    bool _masksPanelVisible = false;
+    bool _showMaskOverlay = false;
+
+    // Overlay last sent to the renderer.
+    int _renderedMaskOverlay = -1;
+
+    // Frames left to give the focus back to the controls panel, next to which
+    // the masks panel opens the first time.
+    int _controlsFocusFrames = 0;
 
     EditHistory _history;
     double _lastEditTime = 0.0;

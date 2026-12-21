@@ -27,5 +27,10 @@ layout(set = SET_PARAMS, binding = BINDING_UNIFORM) uniform _Params {
 } _standardAdjustments;
 #endif
 
+#define SET_MASKS 3
+#define SET_MASKS_ZBUFFER 4
+#define SET_MASKS_BRUSH 5
+#include "masks/local_masks.h"
+
 
 #endif // SHADER_BINDINGS_STANDARD_ADJUSTMENTS_H

@@ -204,6 +204,8 @@ Document::Document(
             if (depth > 0.0f && depth < farthest) {
                 farthest = depth;
             }
+
+            _nearestDepth = std::max(_nearestDepth, depth);
         }
 
         _farthestDepth = (farthest < std::numeric_limits<float>::max()) ? farthest : 0.0f;
@@ -233,4 +235,21 @@ float Document::focusDepthAt(float x, float y) const
     }
 
     return (closest > 0.0f) ? closest : _farthestDepth;
+}
+
+
+float Document::depthAt(float x, float y) const
+{
+    if (_z.empty() || x < 0.0f || y < 0.0f || x >= (float)_zWidth || y >= (float)_zHeight) {
+        return 0.0f;
+    }
+
+    return _z[(size_t)y * _zWidth + (size_t)x];
+}
+
+
+DepthRange Document::depthRange() const
+{
+    // No geometry at all: any range will do.
+    return (_farthestDepth > 0.0f) ? DepthRange{ _nearestDepth, _farthestDepth } : DepthRange();
 }

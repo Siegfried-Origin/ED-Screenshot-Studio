@@ -34,6 +34,7 @@ endfunction()
 
 set(SHADERS
     shader/color_grading.frag
+    shader/depth_fog.frag
     shader/luminance_layers.frag
     shader/mix.frag
     shader/quad.vert
@@ -56,6 +57,9 @@ set(SHADERS
     shader/lens/glare_prepare.frag
     shader/lens/glare_streak.comp
     shader/lens/lens_composite.frag
+    shader/masks/brush_strokes.vert
+    shader/masks/brush_strokes.frag
+    shader/masks/mask_overlay.frag
 )
 
 foreach(SHADER ${SHADERS})
@@ -73,6 +77,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/HistogramView.cpp
     app/ImageSettings.cpp
     app/ImageViewer.cpp
+    app/MaskTool.cpp
     app/PresetLibrary.cpp
     app/ToneCurveEditor.cpp
 
@@ -93,6 +98,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/IPipelineGraphics.cpp
     pipeline/IPipelineQuad.cpp
     pipeline/PipelineColorGrading.cpp
+    pipeline/PipelineDepthFog.cpp
     pipeline/PipelineLuminanceLayers.cpp
     pipeline/PipelineMix.cpp
     pipeline/PipelineStandardAdjustments.cpp
@@ -113,12 +119,15 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/lens/PipelineGlarePrepare.cpp
     pipeline/lens/PipelineGlareStreak.cpp
     pipeline/lens/PipelineLensComposite.cpp
+    pipeline/masks/PipelineBrushStrokes.cpp
+    pipeline/masks/PipelineMaskOverlay.cpp
 
     renderer/ImageProcessingRenderer.cpp
     renderer/ToneCurve.cpp
 
     renderpass/IRenderPass.cpp
     renderpass/Bloom.cpp
+    renderpass/BrushMasks.cpp
     renderpass/Histogram.cpp
     renderpass/DepthOfField.cpp
     renderpass/Glare.cpp

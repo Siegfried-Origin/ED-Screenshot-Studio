@@ -1,0 +1,11 @@
+#ifndef SHADER_BINDINGS_MASK_OVERLAY_H
+#define SHADER_BINDINGS_MASK_OVERLAY_H
+
+
+#define SET_MASKS 0
+#define SET_MASKS_ZBUFFER 1
+#define SET_MASKS_BRUSH 2
+#include "local_masks.h"
+
+
+#endif // SHADER_BINDINGS_MASK_OVERLAY_H

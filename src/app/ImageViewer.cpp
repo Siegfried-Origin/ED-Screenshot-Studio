@@ -488,6 +488,18 @@ void ImageViewer::setFocusPickMode(bool enabled)
 }
 
 
+void ImageViewer::setTool(ViewerTool* tool)
+{
+    if (_tool != tool) {
+        _tool = tool;
+
+        if (_dragMode == DragMode::Tool) {
+            _dragMode = DragMode::None;
+        }
+    }
+}
+
+
 bool ImageViewer::takeFocusPick(ImVec2& imagePoint)
 {
     if (!_hasFocusPick) {
@@ -942,6 +954,21 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         );
     };
 
+    // Whole mapping of the image to the screen, for the tools.
+    auto viewTransform = [&]() {
+        float c, s;
+        _crop.rotation(c, s);
+
+        return ViewTransform{
+            toScreen(_crop.toRotated(ImVec2(0.0f, 0.0f))),
+            ImVec2( c * _viewZoom, s * _viewZoom),
+            ImVec2(-s * _viewZoom, c * _viewZoom),
+            _viewZoom
+        };
+    };
+
+    ViewerTool* const tool = (_cropMode || _focusPickMode) ? nullptr : _tool;
+
     // ------------------------------------------------------------------------
     // Start of a drag
     // ------------------------------------------------------------------------
@@ -957,6 +984,10 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         }
         else if (_focusPickMode) {
             _dragMode = DragMode::Pick;
+        }
+        else if (tool && tool->hitTest(viewTransform(), io.MousePos)) {
+            _dragMode = DragMode::Tool;
+            tool->beginDrag(viewTransform(), io.MousePos);
         }
         else if (!_cropMode) {
             _dragMode = DragMode::Pan;
@@ -1094,6 +1125,10 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         break;
     }
 
+    case DragMode::Tool:
+        tool->drag(viewTransform(), io.MousePos);
+        break;
+
     default:
         break;
     }
@@ -1117,7 +1152,10 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         _viewOffset = _rotateOrigin + contentMin * _rotateZoom;
     }
     else {
-        if (hovered && io.MouseWheel != 0.0f) {
+        const bool toolWheel = hovered && tool && io.KeyCtrl && io.MouseWheel != 0.0f &&
+            tool->wheel((io.MouseWheel > 0.0f) ? 1 : -1);
+
+        if (hovered && !toolWheel && io.MouseWheel != 0.0f) {
             zoomAbout(io.MousePos - canvasPos, _viewZoom * powf(1.1f, io.MouseWheel), contentSize);
         }
 
@@ -1161,7 +1199,9 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
 
     // Outside of the crop mode, a left click on the image pans the view.
     const bool overImage = hovered && ImGui::IsMouseHoveringRect(viewMin, viewMax);
-    const bool hoverPan = !_cropMode && !_focusPickMode && _dragMode == DragMode::None && overImage;
+    const bool hoverTool = tool && (_dragMode == DragMode::Tool ||
+        (_dragMode == DragMode::None && overImage && tool->hitTest(viewTransform(), io.MousePos)));
+    const bool hoverPan = !_cropMode && !_focusPickMode && !hoverTool && _dragMode == DragMode::None && overImage;
 
     if (_focusPickMode && (_dragMode == DragMode::Pick || (_dragMode == DragMode::None && overImage))) {
         // No system crosshair: hide the cursor and draw our own.
@@ -1233,6 +1273,10 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
 
     if (_focusPickMode) {
         drawFocusMarker(drawList, toScreen(_crop.toRotated(_focusPoint)));
+    }
+
+    if (tool) {
+        tool->draw(drawList, viewTransform(), io.MousePos, hoverTool);
     }
 
     if (!_cropMode) {

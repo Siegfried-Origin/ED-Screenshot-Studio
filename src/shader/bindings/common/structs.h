@@ -185,4 +185,99 @@ struct FinishingParams
     float grainRoughness;
 };
 
+
+// Fog added from the ZBuffer (see DepthOfFieldParams for its raw depth).
+struct DepthFogParams
+{
+    // Linear color of the fog.
+    vec3 color;
+
+    // Opacity of the thickest fog, in [0, 1].
+    float amount;
+
+    // Raw depth where the fog has absorbed 63% of the light, as log2.
+    float log2Depth;
+
+    // Power applied to the distance, > 0: 1 is a uniform fog, lower values
+    // spread it from the foreground to the far background.
+    float falloff;
+
+    // Fog in front of the sky, which has no distance, in [0, 1].
+    float sky;
+};
+
+
+// Kinds of local masks.
+#define LOCAL_MASK_SPACE    0   // The sky: everything without geometry
+#define LOCAL_MASK_DEPTH    1   // Range of depths of the ZBuffer
+#define LOCAL_MASK_LINEAR   2   // Linear gradient
+#define LOCAL_MASK_RADIAL   3   // Ellipse
+#define LOCAL_MASK_BRUSH    4   // Painted by the user
+
+#define LOCAL_MASKS_MAX     16
+
+// The painted masks share an RGBA image, one channel each.
+#define BRUSH_MASKS_MAX     4
+
+struct LocalMaskParams
+{
+    // Linear gradient: start (full effect) and end (no effect) points.
+    // Radial: center and radii. In pixels.
+    vec4 geometry;
+
+    // Depth: log2 of the raw depths of the far and near ends of the range,
+    // and width of the transition out of the range, in stops, > 0.
+    // Radial: cosine and sine of the rotation, and part of the radius used by
+    // the transition, in ]0, 1].
+    vec4 shape;
+
+    // One of the LOCAL_MASK_* values.
+    int type;
+
+    // Channel of a painted mask.
+    int channel;
+
+    // 1 to apply the adjustments outside of the mask, 0 otherwise.
+    float invert;
+
+    // Strength of the mask, in [0, 1].
+    float amount;
+
+    // Added to the adjustments of the whole image, with the same units (see
+    // StandardAdjustmentsParams).
+    vec4 tone;      // exposure, contrast, highlights, shadows
+    vec4 detail;    // whites, blacks, texture, clarity
+    vec4 color;     // temperature, tint, vibrance, saturation
+};
+
+struct LocalMasksParams
+{
+    LocalMaskParams masks[LOCAL_MASKS_MAX];
+
+    // Mask shown over the image, only read by mask_overlay.frag.
+    LocalMaskParams overlay;
+
+    // Number of masks in use.
+    int count;
+};
+
+
+// Part of a brush stroke between two positions of the mouse.
+struct BrushSegment
+{
+    // In pixels
+    vec2 from;
+    vec2 to;
+    float radius;
+
+    // Part of the radius used by the soft edge, in [0, 1].
+    float feather;
+
+    // Opacity of the stroke, in [0, 1].
+    float flow;
+
+    // Channel of the mask.
+    int channel;
+};
+
 #endif // STRUCTS_BINDING_H

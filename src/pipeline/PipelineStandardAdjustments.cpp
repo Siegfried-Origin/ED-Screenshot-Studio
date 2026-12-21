@@ -19,7 +19,10 @@ PipelineStandardAdjustments::PipelineStandardAdjustments(
         {
             DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[INPUT_RENDER]),
             DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[INPUT_LAYERS]),
-            DescriptorSetUniformBuffer::        layoutBindings(stageFlags[STANDARD_ADJUSTMENTS_PARAMS])
+            DescriptorSetUniformBuffer::        layoutBindings(stageFlags[STANDARD_ADJUSTMENTS_PARAMS]),
+            DescriptorSetUniformBuffer::        layoutBindings(stageFlags[LOCAL_MASKS_PARAMS]),
+            DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[LOCAL_MASKS_ZBUFFER]),
+            DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[LOCAL_MASKS_BRUSH])
         }
     )
 {
@@ -34,12 +37,18 @@ void PipelineStandardAdjustments::cmdRender(
     const DescriptorSetCombinedImageSampler& input,
     const DescriptorSetCombinedImageSampler& luminanceLayers,
     const DescriptorSetUniformBuffer& standardAdjustmentsParams,
+    const DescriptorSetUniformBuffer& localMasksParams,
+    const DescriptorSetCombinedImageSampler& localMasksZbuffer,
+    const DescriptorSetCombinedImageSampler& localMasksBrush,
     VkImageView target) const
 {
     for (const auto& [set, descriptorSet] : std::vector<std::pair<uint32_t, const IDescriptorSet*>>{
-        { SET_IMAGE,  &input },
-        { SET_LAYERS, &luminanceLayers },
-        { SET_PARAMS, &standardAdjustmentsParams }
+        { SET_IMAGE,         &input },
+        { SET_LAYERS,        &luminanceLayers },
+        { SET_PARAMS,        &standardAdjustmentsParams },
+        { SET_MASKS,         &localMasksParams },
+        { SET_MASKS_ZBUFFER, &localMasksZbuffer },
+        { SET_MASKS_BRUSH,   &localMasksBrush }
     }) {
         descriptorSet->bind(
             commandBuffer,

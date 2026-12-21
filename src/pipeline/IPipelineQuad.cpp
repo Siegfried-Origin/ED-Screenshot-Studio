@@ -189,23 +189,7 @@ void IPipelineQuad::createPipeline()
     };
 
     // Fragment processing
-    std::vector<VkPipelineColorBlendAttachmentState> colorBlendAttachmentState(_outputFormats.size());
-
-    for (size_t iAttachment = 0; iAttachment < _outputFormats.size(); iAttachment++) {
-        colorBlendAttachmentState[iAttachment] = {
-            VK_FALSE,                                                       // blendEnable
-            VK_BLEND_FACTOR_SRC_COLOR,                                      // srcColorBlendFactor
-            VK_BLEND_FACTOR_DST_COLOR,                                      // dstColorBlendFactor
-            VK_BLEND_OP_ADD,                                                // colorBlendOp
-            VK_BLEND_FACTOR_SRC_ALPHA,                                      // srcAlphaBlendFactor
-            VK_BLEND_FACTOR_DST_ALPHA,                                      // dstAlphaBlendFactor
-            VK_BLEND_OP_ADD,                                                // alphaBlendOp
-            VK_COLOR_COMPONENT_R_BIT |
-            VK_COLOR_COMPONENT_G_BIT |
-            VK_COLOR_COMPONENT_B_BIT |
-            VK_COLOR_COMPONENT_A_BIT                                        // colorWriteMask
-        };
-    }
+    const std::vector<VkPipelineColorBlendAttachmentState> colorBlendAttachmentStates(_outputFormats.size(), colorBlendAttachmentState());
 
     const VkPipelineMultisampleStateCreateInfo multisampleStateCreateInfo = {
         VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, nullptr,  // sType, pNext
@@ -251,8 +235,8 @@ void IPipelineQuad::createPipeline()
         VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, nullptr,  // sType, pNext
         0,                                                                  // flags
         VK_FALSE, VK_LOGIC_OP_AND,                                          // logicOp
-        (uint32_t)colorBlendAttachmentState.size(),                         // attachmentsCount
-        colorBlendAttachmentState.data(),                                   // attachments
+        (uint32_t)colorBlendAttachmentStates.size(),                        // attachmentsCount
+        colorBlendAttachmentStates.data(),                                  // attachments
         {0.f, 0.f, 0.f, 0.f}                                                // blendConstants
     };
 
@@ -283,6 +267,24 @@ void IPipelineQuad::createPipeline()
         VK_NULL_HANDLE,                                                     // renderPass
         0                                                                   // subpass
     );
+}
+
+
+VkPipelineColorBlendAttachmentState IPipelineQuad::colorBlendAttachmentState() const
+{
+    return {
+        VK_FALSE,                                                           // blendEnable
+        VK_BLEND_FACTOR_SRC_COLOR,                                          // srcColorBlendFactor
+        VK_BLEND_FACTOR_DST_COLOR,                                          // dstColorBlendFactor
+        VK_BLEND_OP_ADD,                                                    // colorBlendOp
+        VK_BLEND_FACTOR_SRC_ALPHA,                                          // srcAlphaBlendFactor
+        VK_BLEND_FACTOR_DST_ALPHA,                                          // dstAlphaBlendFactor
+        VK_BLEND_OP_ADD,                                                    // alphaBlendOp
+        VK_COLOR_COMPONENT_R_BIT |
+        VK_COLOR_COMPONENT_G_BIT |
+        VK_COLOR_COMPONENT_B_BIT |
+        VK_COLOR_COMPONENT_A_BIT                                            // colorWriteMask
+    };
 }
 
 
