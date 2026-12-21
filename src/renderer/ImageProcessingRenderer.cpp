@@ -305,129 +305,21 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
 }
 
 
-void ImageProcessingRenderer::setDocument(
-    VkCommandBuffer commandBuffer,
-    VkFence fenceStaging,
-    VkQueue queue, 
-    Document& document)
+void ImageProcessingRenderer::setDocument(Document& document)
 {
     destroyImages();
-    createImages(document.width(), document.height(), document.format());
+    createImages(document.width(), document.height());
 
-    // Copy input image to GPU image
-    VK_THROW_IF_FAILED(vkWaitForFences(_device.device(), 1, &fenceStaging, VK_TRUE, UINT64_MAX));
-    VK_THROW_IF_FAILED(vkResetFences(_device.device(), 1, &fenceStaging));
+    // The images of the document are read directly.
+    _inputImage = &document.imageRGB();
+    _imageInputDescriptor->update(_samplerProcessed, *_inputImage);
 
-    VkCommandBufferBeginInfo beginInfo = {
-        VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,     // sType, pNext
-        VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,              // flags
-        nullptr                                                   // pInheritanceInfo
-    };
+    _inputZbuffer = nullptr;
 
-    VK_THROW_IF_FAILED(vkBeginCommandBuffer(commandBuffer, &beginInfo));
-
-    // Copy RGB image
-    document.imageRGB().cmdBarrierTransition(
-        commandBuffer,
-        VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_ACCESS_TRANSFER_READ_BIT,
-        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
-    );
-
-    _inputImage->cmdBarrierTransition(
-        commandBuffer,
-        VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_ACCESS_TRANSFER_WRITE_BIT,
-        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-    );
-
-    const VkImageCopy copyRegion = {
-        { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // srcSubresource
-        { 0, 0, 0 },                                    // srcOffset
-        { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // dstSubresource
-        { 0, 0, 0 },                                    // dstOffset
-        { document.width(), document.height(), 1 }  // extent
-    };
-
-    vkCmdCopyImage(
-        commandBuffer,
-        document.imageRGB().image(),
-        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        _inputImage->image(),
-        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-        1,
-        &copyRegion
-    );
-
-    // Copy Z image
     if (document.hasZBuffer()) {
-        document.imageZ().cmdBarrierTransition(
-            commandBuffer,
-            VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_ACCESS_TRANSFER_READ_BIT,
-            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
-        );
-
-        _inputZbuffer->cmdBarrierTransition(
-            commandBuffer,
-            VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_ACCESS_TRANSFER_WRITE_BIT,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-        );
-
-        const VkImageCopy copyRegionZ = {
-            { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // srcSubresource
-            { 0, 0, 0 },                                    // srcOffset
-            { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },         // dstSubresource
-            { 0, 0, 0 },                                    // dstOffset
-            { document.width(), document.height(), 1 }      // extent
-        };
-
-        vkCmdCopyImage(
-            commandBuffer,
-            document.imageZ().image(),
-            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            _inputZbuffer->image(),
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            1,
-            &copyRegionZ
-        );
+        _inputZbuffer = &document.imageZ();
+        _imageZbufferDescriptor->update(_samplerProcessed, *_inputZbuffer);
     }
-    else {
-        _inputZbuffer->cmdBarrierTransition(
-            commandBuffer,
-            VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_ACCESS_TRANSFER_WRITE_BIT,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-        );
-
-        const VkClearColorValue clearValue = { 0, 0, 0, 0 };
-        const VkImageSubresourceRange clearRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-
-        vkCmdClearColorImage(
-            commandBuffer,
-            _inputZbuffer->image(),
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            &clearValue,
-            1,
-            &clearRange
-        );
-    }
-
-    vkEndCommandBuffer(commandBuffer);
-
-    const VkSubmitInfo submitInfo = {
-        VK_STRUCTURE_TYPE_SUBMIT_INFO, nullptr,         // sType, pNext
-        0, nullptr,                                     // waitSemaphoreCount, pWaitSemaphores
-        nullptr,                                        // pWaitDstStageMask
-        1, &commandBuffer,                              // commandBufferCount, pCommandBuffers
-        0, nullptr                                      // signalSemaphoreCount, pSignalSemaphores
-    };
-
-    vkQueueSubmit(queue, 1, &submitInfo, fenceStaging);
-
-    _imageInputDescriptor   ->update(_samplerProcessed, *_inputImage);
-    _imageZbufferDescriptor ->update(_samplerProcessed, *_inputZbuffer);
 
     _pipelineExposure           ->resize(document.width(), document.height());
     _pipelineStandardAdjustments->resize(document.width(), document.height());
@@ -440,8 +332,6 @@ void ImageProcessingRenderer::setDocument(
 
     _pipelineDepthOfField       ->resize(document.width(), document.height());
     _depthOfFieldResources      ->resize(document.width(), document.height());
-
-    _hasZBuffer = document.hasZBuffer();
 
     _depthOfFieldParams.maxRadius = DepthOfField::maxRadius(document.width(), document.height());
     _depthOfFieldParams.downscale = (float)DepthOfField::downscale(document.width(), document.height());
@@ -613,7 +503,7 @@ void ImageProcessingRenderer::setDepthOfFieldLayered(bool layered)
 
 bool ImageProcessingRenderer::depthOfFieldEnabled() const
 {
-    return _hasZBuffer && _depthOfFieldParams.blurRadius > 0.0f;
+    return _inputZbuffer != nullptr && _depthOfFieldParams.blurRadius > 0.0f;
 }
 
 
@@ -928,22 +818,8 @@ void ImageProcessingRenderer::cmdRender(
 }
 
 
-void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height, VkFormat srcImageFormat)
+void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height)
 {
-    _inputImage = new GPU::Image(
-        _device,
-        VK_IMAGE_USAGE_TRANSFER_DST_BIT | _imageInputDescriptor->imageUsage() | PipelineExposure::targetUsage(),
-        srcImageFormat,
-        width, height
-    );
-
-    _inputZbuffer = new GPU::Image(
-        _device,
-        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | _imageZbufferDescriptor->imageUsage() | PipelineExposure::targetUsage(),
-        VK_FORMAT_R32_SFLOAT,
-        width, height
-    );
-
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         _imageProcessed[i] = new GPU::Image(
             _device,
@@ -959,12 +835,6 @@ void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height, VkFo
 
 void ImageProcessingRenderer::destroyImages()
 {
-    delete _inputImage;
-    _inputImage = nullptr;
-
-    delete _inputZbuffer;
-    _inputZbuffer = nullptr;
-
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         delete _imageProcessed[i];
         _imageProcessed[i] = nullptr;

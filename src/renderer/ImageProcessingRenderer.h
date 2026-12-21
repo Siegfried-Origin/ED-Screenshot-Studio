@@ -42,12 +42,9 @@ public:
 
     ~ImageProcessingRenderer();
 
-    void setDocument(
-        VkCommandBuffer commandBuffer,
-        VkFence fenceStaging,
-        VkQueue queue,
-        Document& document
-    );
+    // The images of the document are used by cmdRender(): the document must
+    // stay alive until another one is set.
+    void setDocument(Document& document);
 
     // Adjustments of the Basic panel of Lightroom. exposure is in stops, gamma
     // is a power > 0 (1 by default), the other parameters are in [-1, 1]
@@ -147,7 +144,7 @@ private:
     // True when the bloom is mixed in the image.
     bool bloomEnabled() const;
 
-    void createImages(uint32_t width, uint32_t height, VkFormat srcImageFormat);
+    void createImages(uint32_t width, uint32_t height);
     void destroyImages();
 
 private:
@@ -179,7 +176,7 @@ private:
     Bloom*                          _pipelineBloom                  = nullptr;
     DepthOfField*                   _pipelineDepthOfField           = nullptr;
 
-    // Copy of the original image
+    // Original image and its depth, owned by the document (no depth: nullptr)
     GPU::Image* _inputImage     = nullptr;
     GPU::Image* _inputZbuffer   = nullptr;
 
@@ -221,8 +218,6 @@ private:
 
     // Aperture rotation requested through setApertureRotation(), in degrees.
     float _apertureRotation = 0.0f;
-
-    bool _hasZBuffer = false;
 
     std::atomic<bool> _needsRender = true;
 

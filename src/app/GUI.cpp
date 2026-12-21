@@ -1486,16 +1486,7 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
                 filepath
             );
 
-            {
-                std::scoped_lock lock(queueMutex(Queue::Transfer));
-
-                _imageProcessingRenderer->setDocument(
-                    _commandBuffers[Queue::Transfer],
-                    _fences[Queue::Transfer],
-                    device().queue(Queue::Transfer),
-                    *_pDocument
-                );
-            }
+            _imageProcessingRenderer->setDocument(*_pDocument);
 
             _processedImageHDR = new GPU::Image(
                 device(),
