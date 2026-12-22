@@ -39,6 +39,22 @@ layout(set = SET_PARAMS, binding = BINDING_UNIFORM) uniform _Params {
 #endif
 
 
+#define SET_BACKGROUND 4
+#include "../common/set_combined_image_sampler.h"
+
+#ifndef __cplusplus
+layout(set = SET_BACKGROUND, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_background;
+#endif
+
+
+#define SET_BACKGROUND_DEPTH 5
+#include "../common/set_combined_image_sampler.h"
+
+#ifndef __cplusplus
+layout(set = SET_BACKGROUND_DEPTH, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_backgroundDepth;
+#endif
+
+
 // Largest number of CoC layers (see DepthOfFieldParams::layerCount).
 #define DOF_MAX_LAYER_COUNT 33
 

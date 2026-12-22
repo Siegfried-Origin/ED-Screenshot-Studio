@@ -5,6 +5,7 @@
 #include <descriptor/DescriptorSetCombinedImageSampler.h>
 #include <descriptor/DescriptorSetUniformBuffer.h>
 
+#include <pipeline/dof/PipelineDepthOfFieldBackground.h>
 #include <pipeline/dof/PipelineDepthOfFieldComposite.h>
 #include <pipeline/dof/PipelineDepthOfFieldGather.h>
 #include <pipeline/dof/PipelineDepthOfFieldPrepare.h>
@@ -24,8 +25,9 @@
 // Internal resources for the depth of field effect
 // ------------------------------------------------
 // Intermediate images at the processing resolution: prepared image (color +
-// CoC) and its depth, max CoC tiles, blurred layers and their blurred edges
-// over each pixel. At full resolution: the ZBuffer of the masks applied after the
+// CoC) and its depth, background hidden by the blurred objects and its
+// depth, max CoC tiles, blurred layers and their blurred edges over each
+// pixel. At full resolution: the ZBuffer of the masks applied after the
 // depth of field.
 // ----------------------------------------------------------------------------
 
@@ -47,6 +49,8 @@ public:
 
     GPU::Image& prepared()      const { return *_prepared; }
     GPU::Image& depth()         const { return *_depth; }
+    GPU::Image& background()    const { return *_background; }
+    GPU::Image& backgroundDepth() const { return *_backgroundDepth; }
     GPU::Image& tiles()         const { return *_tiles; }
     GPU::Image& blurred()       const { return *_blurred; }
     GPU::Image& edges()         const { return *_edges; }
@@ -54,6 +58,8 @@ public:
 
     const DescriptorSetCombinedImageSampler& preparedSource()       const { return *_preparedDescriptor; }
     const DescriptorSetCombinedImageSampler& depthSource()          const { return *_depthDescriptor; }
+    const DescriptorSetCombinedImageSampler& backgroundSource()     const { return *_backgroundDescriptor; }
+    const DescriptorSetCombinedImageSampler& backgroundDepthSource() const { return *_backgroundDepthDescriptor; }
     const DescriptorSetCombinedImageSampler& tilesSource()          const { return *_tilesDescriptor; }
     const DescriptorSetCombinedImageSampler& blurredSource()        const { return *_blurredDescriptor; }
     const DescriptorSetCombinedImageSampler& edgesSource()          const { return *_edgesDescriptor; }
@@ -65,6 +71,10 @@ public:
 
     // log2 of the depth, see dof_prepare.frag.
     static constexpr VkFormat DEPTH_FORMAT = VK_FORMAT_R16_SFLOAT;
+
+    // log2 of the depth and presence of the background, see
+    // dof_background.frag.
+    static constexpr VkFormat BACKGROUND_DEPTH_FORMAT = VK_FORMAT_R16G16_SFLOAT;
 
     // Raw depths, see dof_composite.frag.
     static constexpr VkFormat MASKS_ZBUFFER_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
@@ -81,6 +91,8 @@ private:
 
     GPU::Image* _prepared       = nullptr;
     GPU::Image* _depth          = nullptr;
+    GPU::Image* _background     = nullptr;
+    GPU::Image* _backgroundDepth = nullptr;
     GPU::Image* _tiles          = nullptr;
     GPU::Image* _blurred        = nullptr;
     GPU::Image* _edges          = nullptr;
@@ -88,6 +100,8 @@ private:
 
     DescriptorSetCombinedImageSampler* _preparedDescriptor      = nullptr;
     DescriptorSetCombinedImageSampler* _depthDescriptor         = nullptr;
+    DescriptorSetCombinedImageSampler* _backgroundDescriptor    = nullptr;
+    DescriptorSetCombinedImageSampler* _backgroundDepthDescriptor = nullptr;
     DescriptorSetCombinedImageSampler* _tilesDescriptor         = nullptr;
     DescriptorSetCombinedImageSampler* _blurredDescriptor       = nullptr;
     DescriptorSetCombinedImageSampler* _edgesDescriptor         = nullptr;
@@ -101,8 +115,9 @@ private:
 // Thin lens depth of field from the ZBuffer saved with the screenshot, at a
 // reduced resolution with max CoC tiles. The gather splits the samples into
 // CoC layers composited from back to front, which handles the occlusions,
-// after the layered rendering of Dr. Bokeh (without the inpainting of the
-// hidden layers).
+// after the layered rendering of Dr. Bokeh. The background hidden by the
+// blurred objects is reconstructed by mirroring the visible one, as a second
+// layer of the image.
 // See: https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/
 //      https://openaccess.thecvf.com/content/CVPR2024/html/Sheng_Dr._Bokeh_DiffeRentiable_Occlusion-aware_Bokeh_Rendering_CVPR_2024_paper.html
 //
@@ -215,6 +230,7 @@ public:
             case DOF_PARAMS:
                 return PipelineDepthOfFieldPrepare::stageFlagsForParam(PipelineDepthOfFieldPrepare::DOF_PARAMS)
                     | PipelineDepthOfFieldTiles::stageFlagsForParam(PipelineDepthOfFieldTiles::DOF_PARAMS)
+                    | PipelineDepthOfFieldBackground::stageFlagsForParam(PipelineDepthOfFieldBackground::DOF_PARAMS)
                     | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::DOF_PARAMS);
             default:
                 return 0;
@@ -229,6 +245,10 @@ public:
             | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_IMAGE)
             | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_DEPTH)
             | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_TILES)
+            | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_BACKGROUND)
+            | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_BACKGROUND_DEPTH)
+            | PipelineDepthOfFieldBackground::stageFlagsForParam(PipelineDepthOfFieldBackground::INPUT_IMAGE)
+            | PipelineDepthOfFieldBackground::stageFlagsForParam(PipelineDepthOfFieldBackground::INPUT_DEPTH)
             | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_BLURRED)
             | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_EDGES)
             | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_DEPTH);
@@ -237,6 +257,7 @@ public:
     static VkImageUsageFlags internalUsage()
     {
         return PipelineDepthOfFieldPrepare::targetUsage()
+            | PipelineDepthOfFieldBackground::targetUsage()
             | PipelineDepthOfFieldTiles::targetUsage()
             | PipelineDepthOfFieldGather::targetUsage()
             | PipelineDepthOfFieldComposite::targetUsage()
@@ -245,6 +266,7 @@ public:
 
 private:
     PipelineDepthOfFieldPrepare*    _pipelinePrepare    = nullptr;
+    PipelineDepthOfFieldBackground* _pipelineBackground = nullptr;
     PipelineDepthOfFieldTiles*      _pipelineTiles      = nullptr;
     PipelineDepthOfFieldGather*     _pipelineGather     = nullptr;
     PipelineDepthOfFieldComposite*  _pipelineComposite  = nullptr;

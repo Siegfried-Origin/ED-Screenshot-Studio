@@ -11,14 +11,15 @@ layout(location = 1) out vec4 o_edges;
 
 // Bokeh filter at the processing resolution, with the layered rendering of
 // the occlusion-aware bokeh literature (e.g. "Dr. Bokeh", Sheng et al.,
-// CVPR 2024), without the inpainting of the hidden layers.
+// CVPR 2024).
 //
 // The scene is sliced into layerCount layers of CoC. Each layer is blurred
 // with the aperture shape of its own CoC, then the layers are composited from
 // the farthest to the nearest: the blurred edges of a foreground object let
 // the background show through. What the image does not show (behind the
-// foreground) is filled by normalizing the composite with its total
-// coverage.
+// foreground) comes from a second layer of the image, the background
+// reconstructed by dof_background.frag. Beyond its reach, the composite is
+// normalized by its total coverage.
 //
 // The samples lie on concentric rings of 8, 16, 24... samples (uniform
 // density), at least ringSpacing pixels apart, up to maxRings rings.
@@ -106,12 +107,16 @@ void main()
     // weights, y = log2 depth of the nearest one. Several objects can share
     // a layer (a planet and the sky): an average of their depths would be a
     // depth between them, where none is.
+    // Hidden: part of the layer from the background hidden behind the
+    // visible image, rgb = sum of colors, a = sum of weights.
     vec4 layers[DOF_MAX_LAYER_COUNT];
     vec2 layersEdges[DOF_MAX_LAYER_COUNT];
+    vec4 layersHidden[DOF_MAX_LAYER_COUNT];
 
     for (int i = 0; i <= lastLayer; i++) {
         layers[i] = vec4(0.f);
         layersEdges[i] = vec2(0.f, SKY_LOG_DEPTH);
+        layersHidden[i] = vec4(0.f);
     }
 
     for (int iRing = 0; iRing <= nRings; iRing++) {
@@ -129,30 +134,61 @@ void main()
             // what is behind it would put the object in a layer between the
             // two, at a depth where it is not.
             const ivec2 texel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
-            const vec3 sampleColor = textureLod(i_image, uv, 0.f).rgb;
-            const float sampleCoc = texelFetch(i_image, texel, 0).a;
-            const float logDepth = texelFetch(i_depth, texel, 0).r;
-            const float edge = depth_edge(logDepth, ownLogDepth);
+            const vec2 hidden = texelFetch(i_backgroundDepth, texel, 0).rg;
 
             // Extent of the sample's aperture shape toward this pixel (the
             // opposite direction of the offset).
             const float shape = aperture_radius(angle + PI, _dof.params);
 
-            // The sample belongs to the two layers closest to its CoC.
-            const float position = layer_position(sampleCoc, centerLayer, maxCoc);
-            const int layer = min(int(position), lastLayer - 1);
-            const float weight = position - float(layer);
+            float visiblePosition = 0.f;
 
-            // Blur of each layer with its own aperture: the sample counts when
-            // this pixel is inside the aperture of the layer.
-            for (int i = layer; i <= layer + 1; i++) {
-                const float layerRadius = max(abs(layer_coc(i, centerLayer, maxCoc)) * shape, minLayerRadius);
-                const float coverage = clamp((layerRadius - r) / ringSpacing + 0.5f, 0.f, 1.f);
-                const float w = ((i == layer) ? 1.f - weight : weight) * coverage;
+            // The visible sample, then the background hidden behind it, if
+            // any (see dof_background.frag).
+            for (int k = 0; k < 2; k++) {
+                const bool isHidden = (k == 1);
 
-                layers[i]      += vec4(sampleColor, 1.f) * w;
-                if (w * edge > 0.f) {
-                    layersEdges[i] = vec2(layersEdges[i].x + w * edge, max(layersEdges[i].y, logDepth));
+                if (isHidden && hidden.y == 0.f) {
+                    break;
+                }
+
+                const vec4 hiddenSample = isHidden ? texelFetch(i_background, texel, 0) : vec4(0.f);
+                const vec3 sampleColor = isHidden ? hiddenSample.rgb : textureLod(i_image, uv, 0.f).rgb;
+                const float sampleCoc = isHidden ? hiddenSample.a : texelFetch(i_image, texel, 0).a;
+                const float logDepth = isHidden ? hidden.x : texelFetch(i_depth, texel, 0).r;
+                const float edge = depth_edge(logDepth, ownLogDepth);
+
+                // The sample belongs to the two layers closest to its CoC.
+                const float position = layer_position(sampleCoc, centerLayer, maxCoc);
+
+                // A background as blurred as the object in front of it stays
+                // under the object in the same layers.
+                if (isHidden && abs(position - visiblePosition) < 1.f) {
+                    break;
+                }
+
+                visiblePosition = position;
+
+                const int layer = min(int(position), lastLayer - 1);
+                const float weight = position - float(layer);
+
+                // Blur of each layer with its own aperture: the sample counts
+                // when this pixel is inside the aperture of the layer.
+                for (int i = layer; i <= layer + 1; i++) {
+                    const float layerRadius = max(abs(layer_coc(i, centerLayer, maxCoc)) * shape, minLayerRadius);
+                    const float coverage = clamp((layerRadius - r) / ringSpacing + 0.5f, 0.f, 1.f);
+                    const float w = ((i == layer) ? 1.f - weight : weight) * coverage;
+
+                    layers[i] += vec4(sampleColor, 1.f) * w;
+
+                    if (isHidden) {
+                        layersHidden[i] += vec4(sampleColor, 1.f) * w;
+                    }
+
+                    // The masks keep one depth for the edges: the hidden
+                    // background, a guess, would mix the objects behind.
+                    if (!isHidden && w * edge > 0.f) {
+                        layersEdges[i] = vec2(layersEdges[i].x + w * edge, max(layersEdges[i].y, logDepth));
+                    }
                 }
             }
         }
@@ -160,7 +196,8 @@ void main()
 
     // Composite the blurred layers from the farthest to the nearest
     // (premultiplied alpha). The in focus layers only count their part:
-    // their color is taken from the full resolution image.
+    // their color is taken from the full resolution image, but the one of
+    // the hidden background, which the image does not have.
     float layersAlpha[DOF_MAX_LAYER_COUNT];
 
     vec4 color = vec4(0.f);
@@ -175,11 +212,12 @@ void main()
         const float taps = apertureArea / sampleArea;
 
         const vec4 layer = min(layers[i] / taps, vec4(1.f));
+        const vec4 hidden = min(layersHidden[i] / taps, layer);
         const bool inFocus = abs(layerCoc) < SHARP_LAYER_RADIUS;
 
-        color.rgb = (inFocus ? vec3(0.f) : layer.rgb) + (1.f - layer.a) * color.rgb;
+        color.rgb = (inFocus ? hidden.rgb : layer.rgb) + (1.f - layer.a) * color.rgb;
         color.a   = layer.a + (1.f - layer.a) * color.a;
-        sharp     = (inFocus ? layer.a : 0.f) + (1.f - layer.a) * sharp;
+        sharp     = (inFocus ? layer.a - hidden.a : 0.f) + (1.f - layer.a) * sharp;
 
         layersAlpha[i] = layer.a;
     }
@@ -211,8 +249,8 @@ void main()
     // Depth of the edges: the one of the layer which weighs the most.
     const float edgesDepth = layersEdges[dominantLayer].y;
 
-    // The layers do not hold what is hidden behind the foreground:
-    // normalize by the total coverage.
+    // Where the hidden background is missing (beyond the reach of its
+    // reconstruction), normalize by the total coverage.
     const float coverage = max(color.a, 1e-6f);
 
     o_color = vec4(color.rgb / coverage, sharp / coverage);

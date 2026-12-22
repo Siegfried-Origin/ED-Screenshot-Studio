@@ -22,7 +22,9 @@ PipelineDepthOfFieldGather::PipelineDepthOfFieldGather(
             DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_IMAGE]),
             DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_DEPTH]),
             DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_TILES]),
-            DescriptorSetUniformBuffer::       layoutBindings(stageFlags[DOF_PARAMS])
+            DescriptorSetUniformBuffer::       layoutBindings(stageFlags[DOF_PARAMS]),
+            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_BACKGROUND]),
+            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_BACKGROUND_DEPTH])
         }
     )
 {
@@ -38,6 +40,8 @@ void PipelineDepthOfFieldGather::cmdRender(
     const DescriptorSetCombinedImageSampler& depth,
     const DescriptorSetCombinedImageSampler& tiles,
     const DescriptorSetUniformBuffer& dofParams,
+    const DescriptorSetCombinedImageSampler& background,
+    const DescriptorSetCombinedImageSampler& backgroundDepth,
     VkImageView targetColor,
     VkImageView targetEdges) const
 {
@@ -45,7 +49,9 @@ void PipelineDepthOfFieldGather::cmdRender(
         { SET_IMAGE,  &input },
         { SET_DEPTH,  &depth },
         { SET_TILES,  &tiles },
-        { SET_PARAMS, &dofParams }
+        { SET_PARAMS, &dofParams },
+        { SET_BACKGROUND,       &background },
+        { SET_BACKGROUND_DEPTH, &backgroundDepth }
     }) {
         descriptorSet->bind(
             commandBuffer,

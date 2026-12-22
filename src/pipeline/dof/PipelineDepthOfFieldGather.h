@@ -19,6 +19,8 @@ public:
         INPUT_DEPTH,
         INPUT_TILES,
         DOF_PARAMS,
+        INPUT_BACKGROUND,
+        INPUT_BACKGROUND_DEPTH,
         N_PARAMS
     };
 
@@ -35,6 +37,8 @@ public:
         const DescriptorSetCombinedImageSampler& depth,
         const DescriptorSetCombinedImageSampler& tiles,
         const DescriptorSetUniformBuffer& dofParams,
+        const DescriptorSetCombinedImageSampler& background,
+        const DescriptorSetCombinedImageSampler& backgroundDepth,
         VkImageView targetColor,
         VkImageView targetEdges
     ) const;
@@ -46,6 +50,8 @@ public:
             case INPUT_DEPTH:   return VK_SHADER_STAGE_FRAGMENT_BIT;
             case INPUT_TILES:   return VK_SHADER_STAGE_FRAGMENT_BIT;
             case DOF_PARAMS:    return VK_SHADER_STAGE_FRAGMENT_BIT;
+            case INPUT_BACKGROUND:          return VK_SHADER_STAGE_FRAGMENT_BIT;
+            case INPUT_BACKGROUND_DEPTH:    return VK_SHADER_STAGE_FRAGMENT_BIT;
             default:            return 0;
         }
     }
