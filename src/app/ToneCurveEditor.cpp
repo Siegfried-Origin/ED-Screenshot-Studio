@@ -1,4 +1,5 @@
 #include <app/ToneCurveEditor.h>
+#include <app/Translation.h>
 
 #include <algorithm>
 #include <cmath>
@@ -199,7 +200,7 @@ bool ToneCurveEditor::contextMenu(Curves& curves)
 
     if (ImGui::BeginPopupContextItem("ToneCurveOptions")) {
         const auto curveItem = [&](const char* label, const ToneCurve& curve) {
-            if (ImGui::MenuItem(label, nullptr, curves[_channel] == curve)) {
+            if (ImGui::MenuItem(trLabel(label), nullptr, curves[_channel] == curve)) {
                 curves[_channel] = curve;
                 changed = true;
             }
@@ -212,7 +213,7 @@ bool ToneCurveEditor::contextMenu(Curves& curves)
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem("Reset All Curves")) {
+        if (ImGui::MenuItem(trLabel("Reset All Curves"))) {
             curves = Curves();
             changed = true;
         }
@@ -228,15 +229,15 @@ void ToneCurveEditor::valueLabel(const ToneCurve& curve, int point) const
 {
     // The line is always there so that the layout does not move.
     if (point < 0 || point >= (int)curve.points().size()) {
-        ImGui::TextDisabled("Click to add a point");
+        ImGui::TextDisabled("%s", tr("Click to add a point"));
         return;
     }
 
     const ToneCurve::Point& p = curve.points()[point];
 
-    ImGui::Text("Input %.0f", p.x * 255.0f);
+    ImGui::Text(tr("Input %.0f"), p.x * 255.0f);
     ImGui::SameLine();
-    ImGui::Text("Output %.0f", p.y * 255.0f);
+    ImGui::Text(tr("Output %.0f"), p.y * 255.0f);
 }
 
 

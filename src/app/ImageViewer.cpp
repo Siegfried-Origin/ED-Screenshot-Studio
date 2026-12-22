@@ -1,4 +1,5 @@
 #include <app/ImageViewer.h>
+#include <app/Translation.h>
 #include <app/Widgets.h>
 
 #include <algorithm>
@@ -1325,25 +1326,25 @@ void ImageViewer::cropControls()
 {
     // Crop options are only shown while editing the crop.
     if (!_cropMode) {
-        if (ImGui::Button("Crop & Rotate")) {
+        if (ImGui::Button(trLabel("Crop & Rotate"))) {
             setCropMode(true);
         }
         return;
     }
 
-    if (ImGui::Button("Done")) {
+    if (ImGui::Button(trLabel("Done"))) {
         setCropMode(false);
     }
 
     ImGui::SameLine();
 
-    if (ImGui::Button("Reset Crop")) {
+    if (ImGui::Button(trLabel("Reset Crop"))) {
         resetCrop();
     }
 
     float angle = _crop.angle;
 
-    if (ImGui::SliderFloat("Angle", &angle, -MaxAngle, MaxAngle, "%.2f deg")) {
+    if (ImGui::SliderFloat(trLabel("Angle"), &angle, -MaxAngle, MaxAngle, "%.2f deg")) {
         setAngle(angle);
     }
 
@@ -1358,16 +1359,16 @@ void ImageViewer::cropControls()
     }
 
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Reset angle");
+        ImGui::SetTooltip("%s", tr("Reset angle"));
     }
 
     bool ratioChanged = false;
 
-    if (ImGui::BeginCombo("Ratio", RatioPresets[_ratioPreset].name)) {
+    if (ImGui::BeginCombo(trLabel("Ratio"), tr(RatioPresets[_ratioPreset].name))) {
         for (int i = 0; i < RatioPresetCount; ++i) {
             const bool selected = (i == _ratioPreset);
 
-            if (ImGui::Selectable(RatioPresets[i].name, selected) && !selected) {
+            if (ImGui::Selectable(trLabel(RatioPresets[i].name), selected) && !selected) {
                 _ratioPreset = i;
                 ratioChanged = true;
             }
@@ -1383,7 +1384,7 @@ void ImageViewer::cropControls()
     const RatioPreset& preset = RatioPresets[_ratioPreset];
 
     if (preset.x > 0.0f && preset.y > 0.0f && preset.x != preset.y) {
-        if (ImGui::Checkbox("Portrait", &_ratioPortrait)) {
+        if (ImGui::Checkbox(trLabel("Portrait"), &_ratioPortrait)) {
             ratioChanged = true;
         }
     }
@@ -1402,6 +1403,6 @@ void ImageViewer::cropControls()
         applyAspectRatio();
     }
 
-    ImGui::TextDisabled("Drag the border to resize, inside to move,");
-    ImGui::TextDisabled("outside to rotate. Middle button pans.");
+    ImGui::TextDisabled("%s", tr("Drag the border to resize, inside to move,"));
+    ImGui::TextDisabled("%s", tr("outside to rotate. Middle button pans."));
 }

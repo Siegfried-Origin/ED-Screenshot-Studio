@@ -1,4 +1,5 @@
 #include <app/HistogramView.h>
+#include <app/Translation.h>
 
 #include <algorithm>
 #include <array>
@@ -260,7 +261,7 @@ void HistogramView::toneLabel(const ToneControls* tones, ToneZone zone) const
 {
     // The line is always there so that the layout does not move.
     if (zone == ToneZoneCount) {
-        ImGui::TextDisabled("Drag on the histogram to adjust the tones");
+        ImGui::TextDisabled("%s", tr("Drag on the histogram to adjust the tones"));
         return;
     }
 
@@ -269,7 +270,7 @@ void HistogramView::toneLabel(const ToneControls* tones, ToneZone zone) const
     char value[32];
     snprintf(value, sizeof(value), tone.format, *tone.value * tone.displayScale);
 
-    ImGui::Text("%s", ToneZoneNames[zone]);
+    ImGui::Text("%s", tr(ToneZoneNames[zone]));
     ImGui::SameLine();
     ImGui::TextDisabled("%s", value);
 }
@@ -278,10 +279,10 @@ void HistogramView::toneLabel(const ToneControls* tones, ToneZone zone) const
 void HistogramView::contextMenu()
 {
     if (ImGui::BeginPopupContextItem("HistogramOptions")) {
-        ImGui::MenuItem("RGB Channels", nullptr, &_showRGB);
-        ImGui::MenuItem("Luminance", nullptr, &_showLuminance);
+        ImGui::MenuItem(trLabel("RGB Channels"), nullptr, &_showRGB);
+        ImGui::MenuItem(trLabel("Luminance"), nullptr, &_showLuminance);
         ImGui::Separator();
-        ImGui::MenuItem("Logarithmic Scale", nullptr, &_logarithmic);
+        ImGui::MenuItem(trLabel("Logarithmic Scale"), nullptr, &_logarithmic);
         ImGui::EndPopup();
     }
 }
@@ -316,10 +317,10 @@ void HistogramView::tooltip(const HistogramData& histogram, uint32_t bin) const
 
     ImGui::BeginTooltip();
 
-    ImGui::Text("Value: %u", bin);
+    ImGui::Text(tr("Value: %u"), bin);
 
     if (_showRGB) {
-        ImGui::Text("R: %.2f%%  G: %.2f%%  B: %.2f%%",
+        ImGui::Text(tr("R: %.2f%%  G: %.2f%%  B: %.2f%%"),
             (float)histogram.bins[HistogramData::Red][bin]   * toPercent,
             (float)histogram.bins[HistogramData::Green][bin] * toPercent,
             (float)histogram.bins[HistogramData::Blue][bin]  * toPercent
@@ -327,10 +328,10 @@ void HistogramView::tooltip(const HistogramData& histogram, uint32_t bin) const
     }
 
     if (_showLuminance) {
-        ImGui::Text("Luminance: %.2f%%", (float)histogram.bins[HistogramData::Luminance][bin] * toPercent);
+        ImGui::Text(tr("Luminance: %.2f%%"), (float)histogram.bins[HistogramData::Luminance][bin] * toPercent);
     }
 
-    ImGui::TextDisabled("%llu pixels", (unsigned long long)histogram.pixelCount);
+    ImGui::TextDisabled(tr("%llu pixels"), (unsigned long long)histogram.pixelCount);
 
     ImGui::EndTooltip();
 }
