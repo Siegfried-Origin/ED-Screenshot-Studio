@@ -50,6 +50,10 @@ nor the files of the other mods, such as the `d3d11.dll` of EDHM.
 
 Each program has its own entry in the installed applications of Windows.
 
+The installer is not signed: Windows shows *Windows protected your PC* when it is
+started. *More info*, then *Run anyway*, starts it. Download it only from the
+releases of this repository.
+
 ## Requirements
 
 - Windows 10 or 11, 64-bit
