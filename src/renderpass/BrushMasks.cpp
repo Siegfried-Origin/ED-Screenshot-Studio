@@ -103,10 +103,6 @@ void BrushMasks::cmdRender(VkCommandBuffer commandBuffer)
     }
 
     if (!_image) {
-        if (count == 0) {
-            return;
-        }
-
         _image = new GPU::Image("Brush masks", _device, imageUsage(), FORMAT, _width, _height);
     }
 

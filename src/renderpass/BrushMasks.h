@@ -25,7 +25,7 @@
 // -------------
 // Draws the brush strokes of the local masks in an RGBA image, one channel
 // per mask. While a stroke is being painted, only its new segments are drawn.
-// The image is only created once there is something to draw.
+// The image is only created once there is a painted mask.
 // ----------------------------------------------------------------------------
 
 class BrushMasks : public IRenderPass
@@ -45,13 +45,17 @@ public:
     // Sets the strokes of a mask.
     void setStrokes(uint32_t channel, const std::vector<BrushStroke>& strokes);
 
+    // Creates the image at the next cmdRender(), for a mask which may have no
+    // stroke yet.
+    void requireImage() { _outdated |= _image == nullptr; }
+
     // True when the strokes changed since the last cmdRender().
     bool outdated() const { return _outdated; }
 
     // Updates the image. The previous cmdRender() must have completed.
     void cmdRender(VkCommandBuffer commandBuffer);
 
-    // Masks, nullptr until something is painted.
+    // Masks, nullptr until a painted mask is rendered.
     GPU::Image* image() const { return _image; }
 
     static VkImageUsageFlags imageUsage()

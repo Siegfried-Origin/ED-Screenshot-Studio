@@ -939,6 +939,7 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
             }
 
             _brushMasks->setStrokes(channel, mask.strokes);
+            _brushMasks->requireImage();
         }
 
         const LocalMaskParams params = localMaskParams(mask, isBrush ? channel++ : 0);
