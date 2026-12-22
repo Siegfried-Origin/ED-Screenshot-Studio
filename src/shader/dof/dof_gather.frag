@@ -211,8 +211,12 @@ void main()
         const float apertureArea = max(min(layerCoc * layerCoc * _dof.params.apertureAreaRatio, radius * radius), minCocArea);
         const float taps = apertureArea / sampleArea;
 
-        const vec4 layer = min(layers[i] / taps, vec4(1.f));
-        const vec4 hidden = min(layersHidden[i] / taps, layer);
+        // A layer covers at most the whole pixel. The colors are not clamped:
+        // the highlights go well over 1.
+        const float scale = 1.f / max(layers[i].a, taps);
+
+        const vec4 layer = layers[i] * scale;
+        const vec4 hidden = layersHidden[i] * scale;
         const bool inFocus = abs(layerCoc) < SHARP_LAYER_RADIUS;
 
         color.rgb = (inFocus ? hidden.rgb : layer.rgb) + (1.f - layer.a) * color.rgb;
