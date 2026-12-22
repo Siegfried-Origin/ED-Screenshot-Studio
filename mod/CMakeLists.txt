@@ -8,6 +8,11 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 option(EDSCREENSHOT_BUILD_TESTS "Build the image writer tests" ON)
 
+# Changes the camera of the game: roll, with the calibration of the up vector.
+# Not tested enough for the releases, which are built without it. Reading the
+# camera does not depend on this option: the captures need it.
+option(EDSCREENSHOT_EXPERIMENTAL_CAMERA "Let the user roll the camera of the game (experimental)" OFF)
+
 if (WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "Elite Dangerous is 64-bit: configure with -A x64")
 endif()

@@ -13,7 +13,9 @@
 namespace
 {
     const char* const FORMATS = "TIFF (32-bit float)\0OpenEXR (16-bit float, 32-bit depth)\0";
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     const char* const CAMERA_ROLLS = "Off\0Level horizon\0Portrait (vertical horizon)\0Fixed angle\0";
+#endif
 
 
     // Name of a virtual key in the keyboard layout of the user, e.g. "F12"
@@ -85,7 +87,15 @@ bool Overlay::draw(reshade::api::effect_runtime* runtime, Config& config, const 
     changed |= drawOutputFolder(config);
 
     ImGui::Separator();
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     changed |= drawCameraRoll(config, status);
+#endif
+
+    if (ImGui::Button("Log camera registers")) {
+        _dumpRequested = true;
+    }
+
+    ImGui::SetItemTooltip("Writes the camera constants of the next frame to ReShade.log (diagnostics).");
     ImGui::Separator();
 
     if (ImGui::Button("Reset to defaults")) {
@@ -137,6 +147,7 @@ bool Overlay::takeDumpRequest()
 }
 
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
 bool Overlay::takeCalibrationRequest()
 {
     const bool calibrationRequested = _calibrationRequested;
@@ -144,6 +155,7 @@ bool Overlay::takeCalibrationRequest()
 
     return calibrationRequested;
 }
+#endif
 
 
 bool Overlay::drawKey(reshade::api::effect_runtime* runtime, Config& config)
@@ -211,6 +223,7 @@ bool Overlay::drawOutputFolder(Config& config)
 }
 
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
 bool Overlay::drawCameraRoll(Config& config, const Status& status)
 {
     bool changed = false;
@@ -249,11 +262,6 @@ bool Overlay::drawCameraRoll(Config& config, const Status& status)
         ImGui::TextUnformatted(status.horizon.c_str());
     }
 
-    if (ImGui::Button("Log camera registers")) {
-        _dumpRequested = true;
-    }
-
-    ImGui::SetItemTooltip("Writes the camera constants of the next frame to ReShade.log (diagnostics).");
-
     return changed;
 }
+#endif

@@ -14,7 +14,9 @@
 namespace
 {
     const char* const SECTION = "EDScreenshot";
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     const char* const CAMERA_ROLLS[] = { "off", "level", "portrait", "fixed" };
+#endif
 
 
     std::string getString(const char* key, const std::string& defaultValue)
@@ -54,6 +56,7 @@ Config Config::load()
     config.includeUi = getValue<bool>("IncludeUI", config.includeUi);
     config.outputFolder = getString("OutputFolder", config.outputFolder);
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     const std::string roll = getString("CameraRoll", "off");
     const auto rollIt = std::find(std::begin(CAMERA_ROLLS), std::end(CAMERA_ROLLS), roll);
 
@@ -78,6 +81,7 @@ Config Config::load()
             }
         }
     }
+#endif
 
     const std::string format = getString("Format", "tiff");
 
@@ -102,12 +106,14 @@ void Config::save() const
     reshade::set_config_value(nullptr, SECTION, "CaptureHD", captureHd);
     reshade::set_config_value(nullptr, SECTION, "IncludeUI", includeUi);
     reshade::set_config_value(nullptr, SECTION, "OutputFolder", outputFolder.c_str());
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     reshade::set_config_value(nullptr, SECTION, "CameraRoll", CAMERA_ROLLS[(int)cameraRoll]);
     reshade::set_config_value(nullptr, SECTION, "FixedRoll", fixedRoll);
 
     char upText[96];
     std::snprintf(upText, sizeof(upText), "%.6f %.6f %.6f", up[0], up[1], up[2]);
     reshade::set_config_value(nullptr, SECTION, "UpVector", static_cast<const char*>(upText));
+#endif
 }
 
 

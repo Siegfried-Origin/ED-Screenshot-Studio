@@ -1,8 +1,11 @@
 #include "CameraTracker.h"
 
+#include "util/Log.h"
+
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
 #include "Horizon.h"
 #include "RollPatcher.h"
-#include "util/Log.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -18,7 +21,7 @@ namespace
     // registers above ~c92 down by one.
     constexpr int REG_VIEW_PROJ = 269; // c269-c272
     constexpr int REG_CAMERA_POS = 274;
-    constexpr int REG_COUNT = 280;     // Registers read or patched (the game's shaders declare up to 334)
+    constexpr int REG_COUNT = 280;     // Registers read, or patched (the game's shaders declare up to 334)
 
     constexpr uint64_t CAMERA_BUFFER_MIN_SIZE = REG_COUNT * 16;
     constexpr uint64_t DECODED_SIZE = (REG_CAMERA_POS + 1) * 16; // Updates are decoded, not patched
@@ -36,6 +39,7 @@ namespace
     // occlusion view, which has the same projection.
     constexpr float MAIN_CAMERA_MIN_COS = 0.985f; // 10 degrees
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     constexpr float DEG_TO_RAD = 0.0174532925f;
 
     // Camera to world rotations (axes in the columns, c232 has the camera
@@ -44,6 +48,7 @@ namespace
     constexpr int REG_WORLD_TO_CAMERA = 276;
 
     constexpr size_t MAX_SCAN_RESULTS = 64;
+#endif
 
 
     const float* reg(const float* regs, int index)
@@ -52,10 +57,12 @@ namespace
     }
 
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     float* reg(float* regs, int index)
     {
         return regs + 4 * index;
     }
+#endif
 
 
     float dot(const float* a, const float* b)
@@ -97,7 +104,12 @@ void CameraTracker::onMapBuffer(
 
     std::lock_guard<std::mutex> lock(_mutex);
 
-    if (mapped.camera || _scanFrames > 0 || _rollMode != RollMode::Off) {
+    bool needed = mapped.camera;
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
+    needed |= _scanFrames > 0 || _rollMode != RollMode::Off;
+#endif
+
+    if (needed) {
         _mapped[resource.handle] = mapped;
     }
 }
@@ -113,15 +125,16 @@ void CameraTracker::onUnmapBuffer(device*, resource resource)
         return;
     }
 
-    // Called before the actual Unmap: the memory is still mapped and the
-    // game's values can be replaced
+    // Called before the actual Unmap: the memory is still mapped
     const MappedBuffer mapped = it->second;
-    float* regs = (float*)mapped.data;
+    const float* regs = (const float*)mapped.data;
     _mapped.erase(it);
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     if (_scanFrames > 0) {
         scan(regs, mapped.size, resource.handle);
     }
+#endif
 
     const bool mainCamera = mapped.camera && decode(regs) && isMainCameraUpdate(_current.camera);
 
@@ -130,13 +143,16 @@ void CameraTracker::onUnmapBuffer(device*, resource resource)
         dump(regs);
     }
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     if (_rollMode != RollMode::Off) {
         if (mainCamera) {
             updateRoll(_current.camera);
         }
 
-        roll(regs, mapped.size, mapped.camera, mainCamera);
+        // The game's values are replaced
+        roll((float*)mapped.data, mapped.size, mapped.camera, mainCamera);
     }
+#endif
 }
 
 
@@ -189,6 +205,7 @@ void CameraTracker::onPresent(bool updateReference)
 
     _lastMain = main;
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     // The scan covers one whole frame after the request
     if (_scanFrames > 0 && --_scanFrames == 0) {
         Log::info("camera matrix scan: " + std::to_string(_scanResults.size()) + " blocks found");
@@ -199,6 +216,7 @@ void CameraTracker::onPresent(bool updateReference)
 
         _scanResults.clear();
     }
+#endif
 
     _candidates.clear();
 }
@@ -218,6 +236,7 @@ CameraTracker::Camera CameraTracker::getReferenceCamera() const
 }
 
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
 void CameraTracker::setRoll(RollMode mode, const float up[3], float angle)
 {
     std::lock_guard<std::mutex> lock(_mutex);
@@ -226,14 +245,17 @@ void CameraTracker::setRoll(RollMode mode, const float up[3], float angle)
     std::copy_n(up, 3, _rollUp);
     _rollAngle = angle;
 }
+#endif
 
 
 void CameraTracker::requestDump()
 {
     std::lock_guard<std::mutex> lock(_mutex);
     _dumpRequested = true;
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     _scanFrames = 2;
     _scanResults.clear();
+#endif
 }
 
 
@@ -326,8 +348,6 @@ bool CameraTracker::isMainCameraUpdate(const Camera& camera) const
 }
 
 
-
-
 void CameraTracker::dump(const float* regs)
 {
     const int ranges[][2] = { { 34, 47 }, { 228, 241 }, { 266, 279 } };
@@ -343,6 +363,7 @@ void CameraTracker::dump(const float* regs)
 }
 
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
 void CameraTracker::updateRoll(const Camera& camera)
 {
     float degrees = _rollAngle;
@@ -412,3 +433,4 @@ void CameraTracker::scan(const float* regs, uint64_t size, uint64_t handle)
         }
     }
 }
+#endif

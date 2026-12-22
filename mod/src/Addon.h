@@ -56,7 +56,9 @@ public:
 private:
     void onCapturePoint(reshade::api::command_list* cmdList);
     void applyConfig();
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     void calibrateUp();
+#endif
     bool isHdEnabled() const;
     bool isCameraTracked() const;
     bool isTracking() const;
@@ -92,10 +94,12 @@ private:
     float _hdReferenceScale = 0;  // Projection scale of the normal frames before the capture
     float _hdTileScale = 0;       // Projection scale of the tiles
     int _hdQuarterTurns = 0;      // Rotation of the HD image, chosen at the first tile
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
 
     // Right vectors of the game's camera over the last seconds. For a camera
     // that does not roll they are horizontal: two of them give the up vector.
     std::vector<std::array<float, 3>> _rightHistory;
     size_t _rightHistoryNext = 0;
     std::string _calibrationResult;
+#endif
 };

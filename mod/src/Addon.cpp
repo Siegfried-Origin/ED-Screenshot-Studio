@@ -1,9 +1,11 @@
 #include "Addon.h"
 
-#include "Horizon.h"
-
 #include "util/FileUtil.h"
 #include "util/Log.h"
+
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
+#include "Horizon.h"
+#endif
 
 #include <d3d11.h>
 
@@ -37,12 +39,14 @@ namespace
     // Tiles closer than that to an edge of the image are aligned on it (pixels)
     constexpr int HD_EDGE_SNAP = 2;
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     // Right vectors kept for the calibration of the up vector (frames)
     constexpr size_t RIGHT_HISTORY_SIZE = 900;
 
     // The camera must have turned by 20 degrees (sine) without rolling by more than 1 degree
     constexpr float CALIBRATION_MIN_TURN = 0.34f;
     constexpr float CALIBRATION_MAX_ROLL = 0.0175f;
+#endif
 
 
     // Aligns a tile on the edges of the output image when it is a few pixels off
@@ -232,6 +236,7 @@ void Addon::onPresent(command_queue* queue)
     _sceneTracker.onPresent();
     _cameraTracker.onPresent(!_hdInProgress);
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     const CameraTracker::Camera camera = _cameraTracker.getReferenceCamera();
 
     if (isCameraTracked() && camera.valid) {
@@ -245,6 +250,7 @@ void Addon::onPresent(command_queue* queue)
             _rightHistoryNext = (_rightHistoryNext + 1) % RIGHT_HISTORY_SIZE;
         }
     }
+#endif
 
     if (_captureRequested && ++_captureRequestFrames > MAX_CAPTURE_REQUEST_FRAMES) {
         Log::warning("scene not found, no screenshot taken");
@@ -302,6 +308,7 @@ void Addon::onDrawOverlay(effect_runtime* runtime)
         status.capture = "Capturing...";
     }
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     // Orientation of the game's camera, before the roll correction
     const CameraTracker::Camera camera = _cameraTracker.getReferenceCamera();
     if (isCameraTracked() && camera.valid) {
@@ -319,6 +326,7 @@ void Addon::onDrawOverlay(effect_runtime* runtime)
     }
 
     status.calibration = _calibrationResult;
+#endif
 
     const std::filesystem::path outputFolder = _config.getOutputFolder();
 
@@ -328,10 +336,12 @@ void Addon::onDrawOverlay(effect_runtime* runtime)
 
     bool changed = false;
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     if (_overlay.takeCalibrationRequest()) {
         calibrateUp();
         changed = true;
     }
+#endif
 
     if (_overlay.draw(runtime, _config, status) || changed) {
         _config.save();
@@ -348,6 +358,7 @@ void Addon::applyConfig()
 {
     _sceneTracker.setIncludeUi(_config.includeUi);
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     switch (_config.cameraRoll) {
         case CameraRoll::Off:
             _cameraTracker.setRoll(CameraTracker::RollMode::Off, _config.up, 0.0f);
@@ -365,9 +376,11 @@ void Addon::applyConfig()
             _cameraTracker.setRoll(CameraTracker::RollMode::Fixed, _config.up, _config.fixedRoll);
             break;
     }
+#endif
 }
 
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
 void Addon::calibrateUp()
 {
     // The two right vectors furthest apart give the up vector
@@ -421,6 +434,7 @@ void Addon::calibrateUp()
     Log::info("up vector calibrated: " + formatFloat(_config.up[0]) + " " +
         formatFloat(_config.up[1]) + " " + formatFloat(_config.up[2]));
 }
+#endif
 
 
 bool Addon::isHdEnabled() const
@@ -431,8 +445,14 @@ bool Addon::isHdEnabled() const
 
 bool Addon::isCameraTracked() const
 {
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
+    if (_config.cameraRoll != CameraRoll::Off) {
+        return true;
+    }
+#endif
+
     // The cameras of the normal frames are needed to recognize the HD tiles
-    return isHdEnabled() || _config.cameraRoll != CameraRoll::Off;
+    return isHdEnabled();
 }
 
 
@@ -444,9 +464,15 @@ bool Addon::isTracking() const
 
 int Addon::getQuarterTurns() const
 {
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     // Portrait: world up is on the right of the screen, a counterclockwise
     // quarter turn puts it on top
-    return _config.cameraRoll == CameraRoll::Portrait ? 1 : 0;
+    if (_config.cameraRoll == CameraRoll::Portrait) {
+        return 1;
+    }
+#endif
+
+    return 0;
 }
 
 

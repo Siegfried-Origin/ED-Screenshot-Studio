@@ -51,9 +51,7 @@ add_library(EDScreenshot SHARED
     Addon.cpp
     CameraTracker.cpp
     Config.cpp
-    Horizon.cpp
     Overlay.cpp
-    RollPatcher.cpp
     SceneTracker.cpp
     capture/CaptureManager.cpp
     capture/GpuReadback.cpp
@@ -63,6 +61,11 @@ add_library(EDScreenshot SHARED
     ${SHADER_HEADERS}
     ${CMAKE_CURRENT_BINARY_DIR}/Version.rc
 )
+
+if (EDSCREENSHOT_EXPERIMENTAL_CAMERA)
+    target_sources(EDScreenshot PRIVATE Horizon.cpp RollPatcher.cpp)
+    target_compile_definitions(EDScreenshot PRIVATE EDSCREENSHOT_EXPERIMENTAL_CAMERA)
+endif()
 
 configure_file(Version.rc.in ${CMAKE_CURRENT_BINARY_DIR}/Version.rc @ONLY)
 

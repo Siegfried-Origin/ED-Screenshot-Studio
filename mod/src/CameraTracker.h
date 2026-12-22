@@ -22,9 +22,10 @@
 // During a high resolution screenshot (Alt+F10), the game renders the image
 // as tiles, one per frame, with a zoomed and off-center projection.
 //
-// The tracker can also roll the main camera around its forward axis, by
-// patching the buffer before the game's Unmap: the game renders the scene
-// with a level horizon (or a vertical one, for portrait screenshots).
+// With EDSCREENSHOT_EXPERIMENTAL_CAMERA, the tracker can also roll the main
+// camera around its forward axis, by patching the buffer before the game's
+// Unmap: the game renders the scene with a level horizon (or a vertical one, for
+// portrait screenshots). Without it, the camera is only read.
 class CameraTracker
 {
 public:
@@ -75,6 +76,7 @@ public:
     // Reference for the zoom factor of the tiles.
     Camera getReferenceCamera() const;
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     enum class RollMode
     {
         Off,
@@ -84,9 +86,11 @@ public:
 
     // Rolls the main camera. The decoded cameras stay the game's, not rolled.
     void setRoll(RollMode mode, const float up[3], float angle);
+#endif
 
-    // Writes the camera registers of the next main camera update to the log,
-    // and the camera matrices found in any constant buffer during the next frame
+    // Writes the camera registers of the next main camera update to the log, and
+    // with EDSCREENSHOT_EXPERIMENTAL_CAMERA the camera matrices found in any
+    // constant buffer during the next frame
     void requestDump();
 
 private:
@@ -101,9 +105,11 @@ private:
     bool decode(const float* regs);
     Camera getMainCameraLocked() const;
     bool isMainCameraUpdate(const Camera& camera) const;
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     void updateRoll(const Camera& camera);
     void roll(float* regs, uint64_t size, bool cameraBuffer, bool mainCamera);
     void scan(const float* regs, uint64_t size, uint64_t handle);
+#endif
     static void dump(const float* regs);
 
 private:
@@ -125,6 +131,7 @@ private:
     Camera _reference;
     Camera _lastMain;          // Main camera of the previous frame
 
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     RollMode _rollMode = RollMode::Off;
     float _rollUp[3] = {};
     float _rollAngle = 0;
@@ -135,8 +142,11 @@ private:
     float _rollCos = 1;
     float _rollSin = 0;
     Camera _rollCamera;        // Game's camera the roll was computed for
+#endif
 
     bool _dumpRequested = false;
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     uint32_t _scanFrames = 0;  // Frames left to scan the constant buffers
     std::vector<std::string> _scanResults;
+#endif
 };
