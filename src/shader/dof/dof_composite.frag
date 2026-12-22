@@ -21,7 +21,9 @@ layout(location = 1) out vec4 o_depth;
 // - r: raw depth of the pixel, as the ZBuffer;
 // - g: log2 of the depth of the blurred edges over the pixel;
 // - b: coverage of these edges;
-// - a: 0, which tells this image from a plain ZBuffer (a = 1).
+// - a: minus the sharp part of the pixel, taken from the full resolution
+//   image, where the masks smooth the depth edges as for a plain ZBuffer
+//   (a = 1, which tells the two apart).
 //
 // The edges are relative to the object of the processing resolution pixel,
 // which may be another one than the full resolution pixel's object (the
@@ -59,6 +61,6 @@ void main()
         texelFetch(i_zbuffer, p, 0).r,
         reference ? referenceLogDepth : edgesDepth,
         edgesCoverage + referenceCoverage,
-        0.f
+        -blurred.a
     );
 }

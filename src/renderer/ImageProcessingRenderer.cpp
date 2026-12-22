@@ -108,7 +108,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         bloomBindings.end()
     );
 
-    std::vector<std::vector<VkDescriptorSetLayoutBinding>> depthOfFieldBindings = DepthOfFieldResources::layoutBindings();
+    std::vector<std::vector<VkDescriptorSetLayoutBinding>> depthOfFieldBindings = DepthOfFieldResources::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS);
 
     descriptorSetLayoutBindings.insert(
         descriptorSetLayoutBindings.end(),
@@ -372,7 +372,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _glareResources = new GlareResources(device, *_descriptorPool, COMPOSITING_FORMAT);
 
     // Create depth of field resources
-    _depthOfFieldResources = new DepthOfFieldResources(device, *_descriptorPool, COMPOSITING_FORMAT);
+    _depthOfFieldResources = new DepthOfFieldResources(device, *_descriptorPool, COMPOSITING_FORMAT, IMAGE_PROCESSED_STAGE_FLAGS);
 
     // Create fog parameters buffer
     _depthFogParamsBuffer = new GPU::Buffer(

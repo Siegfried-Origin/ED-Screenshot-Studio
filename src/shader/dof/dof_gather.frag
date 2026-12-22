@@ -103,13 +103,15 @@ void main()
 
     // Accumulators: rgb = sum of colors in the layer, a = sum of weights.
     // Edges: samples of other objects than this pixel's one, x = sum of
-    // weights, y = sum of the weighted log2 depths.
+    // weights, y = log2 depth of the nearest one. Several objects can share
+    // a layer (a planet and the sky): an average of their depths would be a
+    // depth between them, where none is.
     vec4 layers[DOF_MAX_LAYER_COUNT];
     vec2 layersEdges[DOF_MAX_LAYER_COUNT];
 
     for (int i = 0; i <= lastLayer; i++) {
         layers[i] = vec4(0.f);
-        layersEdges[i] = vec2(0.f);
+        layersEdges[i] = vec2(0.f, SKY_LOG_DEPTH);
     }
 
     for (int iRing = 0; iRing <= nRings; iRing++) {
@@ -149,7 +151,9 @@ void main()
                 const float w = ((i == layer) ? 1.f - weight : weight) * coverage;
 
                 layers[i]      += vec4(sampleColor, 1.f) * w;
-                layersEdges[i] += vec2(1.f, logDepth) * (w * edge);
+                if (w * edge > 0.f) {
+                    layersEdges[i] = vec2(layersEdges[i].x + w * edge, max(layersEdges[i].y, logDepth));
+                }
             }
         }
     }
@@ -204,20 +208,8 @@ void main()
         }
     }
 
-    // Depth of the edges: the depth of the layer which weighs the most, with
-    // its neighbors (an object spans two layers). An average over all the
-    // layers would give a depth between the objects, where none is.
-    float edgesDepth = 0.f;
-    float edgesWeight = 0.f;
-
-    for (int i = max(dominantLayer - 1, 0); i <= min(dominantLayer + 1, lastLayer); i++) {
-        if (layersEdges[i].x > 0.f) {
-            edgesDepth  += layersEdges[i].y / layersEdges[i].x * layersPart[i];
-            edgesWeight += layersPart[i];
-        }
-    }
-
-    edgesDepth = (edgesWeight > 0.f) ? edgesDepth / edgesWeight : 0.f;
+    // Depth of the edges: the one of the layer which weighs the most.
+    const float edgesDepth = layersEdges[dominantLayer].y;
 
     // The layers do not hold what is hidden behind the foreground:
     // normalize by the total coverage.

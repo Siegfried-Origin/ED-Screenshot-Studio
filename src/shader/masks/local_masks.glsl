@@ -31,20 +31,28 @@ float depthCoverage(float depth, LocalMaskParams mask)
 
 float depthMask(vec2 position, LocalMaskParams mask)
 {
+    const vec4 pixel = texelFetch(i_masksZbuffer, ivec2(position), 0);
+
+    // Depth edges smoothed over the neighbors, as the sharp image.
     float coverage = 0.0;
 
     for (int i = 0; i < ZBUFFER_SAMPLES; ++i) {
         coverage += zbufferWeight(i) * depthCoverage(zbufferDepth(i_masksZbuffer, ivec2(position), i), mask);
     }
 
-    // After the depth of field, the ZBuffer also has the blurred edges of the
-    // objects over the pixel (see dof_composite.frag, alpha 0): on their
-    // coverage, the mask follows their depth instead of the pixel's, so the
-    // edges are not adjusted as what is around them.
-    const vec4 edges = texelFetch(i_masksZbuffer, ivec2(position), 0);
+    // After the depth of field (see dof_composite.frag, alpha <= 0), only the
+    // sharp part of the pixel has these edges, and the ZBuffer also has the
+    // blurred edges of the objects over the pixel: on their coverage, the
+    // mask follows their depth instead of the pixel's, so the edges are not
+    // adjusted as what is around them.
+    if (pixel.a <= 0.0) {
+        coverage = mix(depthCoverage(pixel.r, mask), coverage, -pixel.a);
 
-    if (edges.a == 0.0 && edges.b > 0.0) {
-        coverage = mix(coverage, depthCoverage(exp2(edges.g), mask), edges.b);
+        if (pixel.b > 0.0) {
+            const float edgesDepth = (pixel.g <= SKY_LOG_DEPTH) ? 0.0 : exp2(pixel.g);
+
+            coverage = mix(coverage, depthCoverage(edgesDepth, mask), pixel.b);
+        }
     }
 
     return coverage;

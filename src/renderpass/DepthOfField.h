@@ -35,7 +35,8 @@ public:
     DepthOfFieldResources(
         const GPU::Device& device,
         const GPU::DescriptorPool& descriptorPool,
-        VkFormat format
+        VkFormat format,
+        VkShaderStageFlags masksZbufferStageFlags
     );
 
     virtual ~DepthOfFieldResources();
@@ -58,7 +59,7 @@ public:
     const DescriptorSetCombinedImageSampler& edgesSource()          const { return *_edgesDescriptor; }
     const DescriptorSetCombinedImageSampler& masksZbufferSource()   const { return *_masksZbufferDescriptor; }
 
-    static std::vector<std::vector<VkDescriptorSetLayoutBinding>> layoutBindings();
+    static std::vector<std::vector<VkDescriptorSetLayoutBinding>> layoutBindings(VkShaderStageFlags masksZbufferStageFlags);
 
     static constexpr VkFormat TILES_FORMAT = VK_FORMAT_R16_SFLOAT;
 
@@ -220,8 +221,8 @@ public:
         }
     }
 
-    // Stage flags of the internal images descriptors. The masks ZBuffer is
-    // read by the fragment shaders of the masks.
+    // Stage flags of the internal images descriptors, but the masks ZBuffer
+    // (the stages of the masks, see DepthOfFieldResources).
     static constexpr VkShaderStageFlags internalStageFlags()
     {
         return PipelineDepthOfFieldTiles::stageFlagsForParam(PipelineDepthOfFieldTiles::INPUT_IMAGE)
@@ -230,8 +231,7 @@ public:
             | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_TILES)
             | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_BLURRED)
             | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_EDGES)
-            | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_DEPTH)
-            | VK_SHADER_STAGE_FRAGMENT_BIT;
+            | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_DEPTH);
     }
 
     static VkImageUsageFlags internalUsage()

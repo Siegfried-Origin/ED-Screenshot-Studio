@@ -249,7 +249,8 @@ DepthOfField::Sampling DepthOfField::sampling(bool highQuality)
 DepthOfFieldResources::DepthOfFieldResources(
     const GPU::Device& device,
     const GPU::DescriptorPool& descriptorPool,
-    VkFormat format)
+    VkFormat format,
+    VkShaderStageFlags masksZbufferStageFlags)
     : _device(device)
     , _format(format)
 {
@@ -280,14 +281,16 @@ DepthOfFieldResources::DepthOfFieldResources(
         &_depthDescriptor,
         &_tilesDescriptor,
         &_blurredDescriptor,
-        &_edgesDescriptor,
-        &_masksZbufferDescriptor }) {
+        &_edgesDescriptor }) {
         *descriptor = new DescriptorSetCombinedImageSampler(
             _device,
             descriptorPool,
             DepthOfField::internalStageFlags()
         );
     }
+
+    // Read by the masks in place of the ZBuffer: same stages.
+    _masksZbufferDescriptor = new DescriptorSetCombinedImageSampler(_device, descriptorPool, masksZbufferStageFlags);
 }
 
 
@@ -313,12 +316,16 @@ void DepthOfFieldResources::resize(uint32_t width, uint32_t height, bool highQua
 }
 
 
-std::vector<std::vector<VkDescriptorSetLayoutBinding>> DepthOfFieldResources::layoutBindings()
+std::vector<std::vector<VkDescriptorSetLayoutBinding>> DepthOfFieldResources::layoutBindings(VkShaderStageFlags masksZbufferStageFlags)
 {
-    return std::vector<std::vector<VkDescriptorSetLayoutBinding>>(
-        6,  // Prepared, depth, tiles, blurred, edges, masks ZBuffer
+    std::vector<std::vector<VkDescriptorSetLayoutBinding>> bindings(
+        5,  // Prepared, depth, tiles, blurred, edges
         DescriptorSetCombinedImageSampler::layoutBindings(DepthOfField::internalStageFlags())
     );
+
+    bindings.push_back(DescriptorSetCombinedImageSampler::layoutBindings(masksZbufferStageFlags));
+
+    return bindings;
 }
 
 
