@@ -239,9 +239,16 @@ private:
     void uploadFinishingParams();
     void uploadDepthFogParams();
 
-    // Renders again what is kept between two renders and depends on the image
-    // coming out of the first passes.
+    // Renders the scene again, instead of keeping it from the last render.
+    void invalidateScene();
+
+    // Same, for a change of the image which the light sources come from: the
+    // spikes and the halation are rendered again too.
     void invalidateSceneEffects();
+
+    // First passes, up to the bloom: what the camera sees, before the
+    // adjustments. Sets _scene.
+    void cmdRenderScene(VkCommandBuffer commandBuffer);
 
     // Converts a mask for the shaders. channel: channel of a painted mask.
     LocalMaskParams localMaskParams(const LocalMask& mask, int channel) const;
@@ -324,9 +331,20 @@ private:
     GPU::Image* _inputImage     = nullptr;
     GPU::Image* _inputZbuffer   = nullptr;
 
-    // Ping pong images for processed image
-    // 1 extra image is used for bloom effect
+    // Ping pong images for processed image. The extra one is used by the bloom
+    // effect, then replaces the one which holds the scene.
     std::array<GPU::Image*, 3> _imageProcessed = { nullptr };
+
+    // Output of the first passes, kept between two renders: one of the images
+    // above, or the original or retouched image without any effect.
+    struct Scene
+    {
+        GPU::Image* image = nullptr;
+        DescriptorSetCombinedImageSampler* descriptor = nullptr;
+    };
+
+    Scene _scene;
+    bool _sceneOutdated = true;
 
     // Luminance layers of the input of the standard adjustments, kept between
     // two renders: they are only computed again when this input changed, not
@@ -386,6 +404,9 @@ private:
 
     // Quality requested through setDepthOfFieldHighQuality().
     bool _depthOfFieldHighQuality = false;
+
+    // The images of the depth of field do not have its resolution yet.
+    bool _depthOfFieldResizeNeeded = false;
 
     // Fog resources
     DepthFogParams _depthFogParams = {};

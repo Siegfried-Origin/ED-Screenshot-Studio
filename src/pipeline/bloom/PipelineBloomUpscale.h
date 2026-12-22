@@ -55,7 +55,8 @@ public:
 
     static constexpr VkAccessFlags targetAccessMask()
     {
-        return VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        // Blending reads the target.
+        return VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     }
 
     static constexpr VkImageLayout targetLayout()

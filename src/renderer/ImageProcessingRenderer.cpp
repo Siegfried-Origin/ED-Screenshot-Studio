@@ -838,12 +838,9 @@ void ImageProcessingRenderer::setDepthOfFieldHighQuality(bool highQuality)
 
     setDepthOfFieldSampling();
 
-    // The processing resolution changes with the quality. Its images may
-    // still be used by the last frame.
-    if (_width > 0 && _height > 0) {
-        vkDeviceWaitIdle(_device.device());
-        resizeDepthOfField();
-    }
+    // The processing resolution changes with the quality, but its images may
+    // still be used by the last frame: they are resized by the next render.
+    _depthOfFieldResizeNeeded = _width > 0 && _height > 0;
 
     uploadDepthOfFieldParams();
 }
@@ -880,6 +877,8 @@ void ImageProcessingRenderer::resizeDepthOfField()
     _depthOfFieldParams.downscale = (float)DepthOfField::downscale(_width, _height, _depthOfFieldHighQuality);
     _depthOfFieldParams.tileSize  = (float)DepthOfField::tileSize(_width, _height, _depthOfFieldHighQuality);
     _depthOfFieldParams.blurRadius = _depthOfFieldBlur * _depthOfFieldParams.maxRadius;
+
+    _depthOfFieldResizeNeeded = false;
 }
 
 
@@ -1088,9 +1087,16 @@ bool ImageProcessingRenderer::localAdjustmentsEnabled() const
 }
 
 
+void ImageProcessingRenderer::invalidateScene()
+{
+    _sceneOutdated = true;
+    _luminanceLayersOutdated = true;
+}
+
+
 void ImageProcessingRenderer::invalidateSceneEffects()
 {
-    _luminanceLayersOutdated = true;
+    invalidateScene();
     _spikesOutdated = true;
     _halationOutdated = true;
 }
@@ -1113,7 +1119,7 @@ void ImageProcessingRenderer::uploadToneMappingParams()
 void ImageProcessingRenderer::uploadMixParams()
 {
     std::memcpy(_mappedMixParams, &_mixParams, sizeof(MixParams));
-    _luminanceLayersOutdated = true;
+    invalidateScene();
     _needsRender = true;
 }
 
@@ -1135,7 +1141,7 @@ void ImageProcessingRenderer::uploadLensParams()
     params.spikes = spikesEnabled() ? _lensParams.spikes : 0.0f;
 
     std::memcpy(_mappedLensParams, &params, sizeof(LensParams));
-    _luminanceLayersOutdated = true;
+    invalidateScene();
     _needsRender = true;
 }
 
@@ -1218,11 +1224,7 @@ void ImageProcessingRenderer::setDefaultParameters()
 }
 
 
-void ImageProcessingRenderer::cmdRender(
-    VkCommandBuffer commandBuffer,
-    GPU::Image& targetHDR,
-    GPU::Image& targetLDR,
-    GPU::Image* targetDisplay)
+void ImageProcessingRenderer::cmdRenderScene(VkCommandBuffer commandBuffer)
 {
     uint32_t iPingPong = 0;
 
@@ -1457,6 +1459,63 @@ void ImageProcessingRenderer::cmdRender(
         srcDescriptor = _imageProcessedDescriptor[iPingPong];
     }
 
+    _scene.image = src;
+    _scene.descriptor = srcDescriptor;
+}
+
+
+void ImageProcessingRenderer::cmdRender(
+    VkCommandBuffer commandBuffer,
+    GPU::Image& targetHDR,
+    GPU::Image& targetLDR,
+    GPU::Image* targetDisplay)
+{
+    if (_depthOfFieldResizeNeeded) {
+        resizeDepthOfField();
+        uploadDepthOfFieldParams();
+    }
+
+    // The passes up to the bloom are the slow ones: their output is kept
+    // between two renders, to follow the sliders of the next ones.
+    const bool sceneRendered = _sceneOutdated;
+
+    if (_sceneOutdated) {
+        cmdRenderScene(commandBuffer);
+        _sceneOutdated = false;
+    }
+
+    GPU::Image* src = _scene.image;
+    DescriptorSetCombinedImageSampler* srcDescriptor = _scene.descriptor;
+
+    // The next passes go back and forth between the two other images.
+    std::array<size_t, 2> freeImages = { 0, 1 };
+
+    for (size_t& iImage : freeImages) {
+        if (_imageProcessed[iImage] == src) {
+            iImage = 2;
+        }
+
+        // The passes above may still be reading it otherwise.
+        if (!sceneRendered) {
+            _imageProcessed[iImage]->resetImageAccess();
+        }
+    }
+
+    // Writes the next pass in the free image which does not hold the output of
+    // the last one.
+    size_t iFreeImage = 0;
+
+    const auto nextTarget = [&]() -> GPU::Image& {
+        iFreeImage = 1 - iFreeImage;
+        return *_imageProcessed[freeImages[iFreeImage]];
+    };
+
+    // The output of the last pass is the input of the next one.
+    const auto useTarget = [&]() {
+        src = _imageProcessed[freeImages[iFreeImage]];
+        srcDescriptor = _imageProcessedDescriptor[freeImages[iFreeImage]];
+    };
+
     // Luminance layers pass. Skipped when the layers are not used, or are still
     // the ones of the image to adjust.
     if (localAdjustmentsEnabled() && _luminanceLayersOutdated) {
@@ -1496,9 +1555,7 @@ void ImageProcessingRenderer::cmdRender(
 
     // Standard adjustments pass, with the local masks
     {
-        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
-
-        iPingPong = 1 - iPingPong;
+        GPU::Image& dst = nextTarget();
 
         src->cmdBarrierTransition(
             commandBuffer,
@@ -1539,17 +1596,15 @@ void ImageProcessingRenderer::cmdRender(
             *_brushMasksDescriptor,
             dst.imageView()
         );
+
+        useTarget();
     }
 
     // Color grading pass
     if (colorGradingEnabled()) {
-        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
-        GPU::Image& src = *_imageProcessed[iPingPong];
-        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
+        GPU::Image& dst = nextTarget();
 
-        iPingPong = 1 - iPingPong;
-
-        src.cmdBarrierTransition(
+        src->cmdBarrierTransition(
             commandBuffer,
             PipelineColorGrading::inputStageMask(),
             PipelineColorGrading::inputAccessMask(),
@@ -1565,10 +1620,12 @@ void ImageProcessingRenderer::cmdRender(
 
         _pipelineColorGrading->cmdRender(
             commandBuffer,
-            srcDescriptor,
+            *srcDescriptor,
             *_colorGradingParamsDescriptor,
             dst.imageView()
         );
+
+        useTarget();
     }
 
     // Cutout pass. The painted masks are ready to be read since the standard
@@ -1577,11 +1634,7 @@ void ImageProcessingRenderer::cmdRender(
     const bool cutoutEnabled = _cutout->enabled() && !_maskOverlayEnabled;
 
     if (cutoutEnabled) {
-        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
-        GPU::Image& src = *_imageProcessed[iPingPong];
-        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
-
-        iPingPong = 1 - iPingPong;
+        GPU::Image& dst = nextTarget();
 
         if (_inputZbuffer) {
             _inputZbuffer->cmdBarrierTransition(
@@ -1594,7 +1647,7 @@ void ImageProcessingRenderer::cmdRender(
 
         _cutout->cmdRenderCoverage(commandBuffer, *_imageZbufferDescriptor, *_brushMasksDescriptor);
 
-        src.cmdBarrierTransition(
+        src->cmdBarrierTransition(
             commandBuffer,
             PipelineCutoutComposite::inputStageMask(),
             PipelineCutoutComposite::inputAccessMask(),
@@ -1608,15 +1661,14 @@ void ImageProcessingRenderer::cmdRender(
             PipelineCutoutComposite::targetLayout()
         );
 
-        _cutout->cmdComposite(commandBuffer, srcDescriptor, dst.imageView());
+        _cutout->cmdComposite(commandBuffer, *srcDescriptor, dst.imageView());
+
+        useTarget();
     }
 
     // HDR pass (transform to target HDR format)
     {
-        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
-        GPU::Image& src = *_imageProcessed[iPingPong];
-
-        src.cmdBarrierTransition(
+        src->cmdBarrierTransition(
             commandBuffer,
             PipelineToHDR::inputStageMask(),
             PipelineToHDR::inputAccessMask(),
@@ -1632,7 +1684,7 @@ void ImageProcessingRenderer::cmdRender(
 
         _pipelineToHDR->cmdRender(
             commandBuffer,
-            srcDescriptor,
+            *srcDescriptor,
             *_finishingParamsDescriptor,
             targetHDR.targetView()
         );
@@ -1640,10 +1692,7 @@ void ImageProcessingRenderer::cmdRender(
 
     // LDR tonemapping pass, and the one for the HDR display
     const auto cmdToSRGB = [&](const PipelineToSRGB& pipeline, GPU::Image& target) {
-        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
-        GPU::Image& src = *_imageProcessed[iPingPong];
-
-        src.cmdBarrierTransition(
+        src->cmdBarrierTransition(
             commandBuffer,
             PipelineToSRGB::inputStageMask(),
             PipelineToSRGB::inputAccessMask(),
@@ -1659,7 +1708,7 @@ void ImageProcessingRenderer::cmdRender(
 
         pipeline.cmdRender(
             commandBuffer,
-            srcDescriptor,
+            *srcDescriptor,
             *_toneMappingParamsDescriptor,
             *_finishingParamsDescriptor,
             target.targetView()
