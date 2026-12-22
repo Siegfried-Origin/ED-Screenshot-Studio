@@ -32,8 +32,12 @@ constexpr float HealColorWeight = 0.25f;
 // Weight of the pixel which stands out the most in the source.
 constexpr float LargestWeight = 0.1f;
 
+// Weight of the details of the source: a smooth one is less visible than one
+// with a texture which does not belong there.
+constexpr float DetailWeight = 0.5f;
+
 // Prefers the closest of two similar sources.
-constexpr float DistanceWeight = 2e-5f;
+constexpr float DistanceWeight = 1e-3f;
 
 
 float squaredLength(const glm::vec3& v) { return glm::dot(v, v); }
@@ -228,6 +232,7 @@ glm::vec2 findRetouchSource(const Document& document, const BrushStroke& stroke,
         // Nothing inside which stands out more than what is around the stroke
         const Deviation insideDeviation = deviationFrom(copiedAverage, copiedInside);
 
+        cost += DetailWeight * insideDeviation.variance;
         cost += std::max(insideDeviation.variance - ringDeviation.variance, 0.0f);
         cost += LargestWeight * std::max(insideDeviation.largest - ringDeviation.largest, 0.0f);
 
