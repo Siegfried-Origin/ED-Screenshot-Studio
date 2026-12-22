@@ -117,8 +117,9 @@ public:
     // and the spikes.
     void setGlareThreshold(float threshold);
 
-    // Color fringes toward the borders of the image, in [0, 1].
-    void setChromaticAberration(float chromaticAberration);
+    // Color fringes toward the corners of the image: strength, in [0, 5], and
+    // spread, see LensParams.
+    void setChromaticAberration(float strength, float spread);
 
     // Vignette, see ColorGradingParams.
     void setVignette(float amount, float midpoint, float feather, float roundness);

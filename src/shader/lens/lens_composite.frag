@@ -35,7 +35,9 @@ vec3 chromaticAberration(vec2 uv)
     const vec2 p = center * size;
     const float r2 = dot(p, p) / (0.25 * dot(size, size));  // 1 in the corners
 
-    const vec2 shift = center * (_lens.params.chromaticAberration * CHROMATIC_ABERRATION_RANGE * r2);
+    // The shift is in r^3 by default, from r^5 to r with the spread.
+    const float profile = pow(max(r2, 1e-6), 1.0 - _lens.params.chromaticAberrationSpread);
+    const vec2 shift = center * (_lens.params.chromaticAberration * CHROMATIC_ABERRATION_RANGE * profile);
 
     // About one sample per pixel, an odd number to include the green.
     const int halfCount = clamp(int(ceil(length(shift * size))), 1, CHROMATIC_ABERRATION_MAX_SAMPLES / 2);

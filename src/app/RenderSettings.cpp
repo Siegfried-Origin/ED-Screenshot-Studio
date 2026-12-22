@@ -27,7 +27,7 @@ void applyAdjustments(ImageProcessingRenderer& renderer, const ImageSettings& se
     renderer.setHalation(settings.halation);
     renderer.setDiffractionSpikes(settings.diffractionSpikes, settings.diffractionLength);
     renderer.setGlareThreshold(settings.glareThreshold);
-    renderer.setChromaticAberration(settings.chromaticAberration);
+    renderer.setChromaticAberration(settings.chromaticAberration, settings.chromaticAberrationSpread);
     renderer.setVignette(settings.vignette, settings.vignetteMidpoint, settings.vignetteFeather, settings.vignetteRoundness);
     renderer.setGrain(settings.grain, settings.grainSize, settings.grainRoughness);
 

@@ -721,9 +721,10 @@ void ImageProcessingRenderer::setGlareThreshold(float threshold)
 }
 
 
-void ImageProcessingRenderer::setChromaticAberration(float chromaticAberration)
+void ImageProcessingRenderer::setChromaticAberration(float strength, float spread)
 {
-    _lensParams.chromaticAberration = chromaticAberration;
+    _lensParams.chromaticAberration = strength;
+    _lensParams.chromaticAberrationSpread = spread;
     uploadLensParams();
 }
 
@@ -1198,7 +1199,7 @@ void ImageProcessingRenderer::setDefaultParameters()
     setHalation             (0.0f);
     setDiffractionSpikes    (0.0f, 0.5f);
     setGlareThreshold       (0.8f);
-    setChromaticAberration  (0.0f);
+    setChromaticAberration  (0.0f, 0.0f);
     setVignette             (0.0f, 0.5f, 0.5f, 0.0f);
     setGrain                (0.0f, 1.5f, 0.5f);
 

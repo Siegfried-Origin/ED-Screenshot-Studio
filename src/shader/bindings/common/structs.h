@@ -123,6 +123,11 @@ struct LensParams
     // Lateral chromatic aberration, in [0, 5].
     float chromaticAberration;
 
+    // How the aberration grows from the center to the corners, in [-1, 1]: only
+    // near the corners at -1, in proportion to the distance to the center at 1.
+    // The corners do not depend on it.
+    float chromaticAberrationSpread;
+
     // Strength of the diffraction spikes and of the halation, 0 to disable
     // them.
     float spikes;

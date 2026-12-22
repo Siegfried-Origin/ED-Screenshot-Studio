@@ -1564,8 +1564,19 @@ void GUI::vignetteControls()
 
 void GUI::lensAndFilmControls()
 {
-    if (amountSlider(trLabel("Aberration"), &_settings.chromaticAberration, 0.0f, 5.0f)) { _imageProcessingRenderer->setChromaticAberration(_settings.chromaticAberration); }
+    bool aberrationChanged = amountSlider(trLabel("Aberration"), &_settings.chromaticAberration, 0.0f, 5.0f);
     itemTooltip(tr("Chromatic aberration: color fringes, none at the center of the image and stronger toward its corners"));
+
+    ImGui::BeginDisabled(_settings.chromaticAberration == 0.0f);
+
+    aberrationChanged |= adjustmentSlider(trLabel("Spread"), &_settings.chromaticAberrationSpread);
+    itemTooltip(tr("Shape of the lens: to the left, the fringes stay in the corners; to the right, they reach the center.\nThe corners do not change"));
+
+    ImGui::EndDisabled();
+
+    if (aberrationChanged) {
+        _imageProcessingRenderer->setChromaticAberration(_settings.chromaticAberration, _settings.chromaticAberrationSpread);
+    }
 
     bool grainChanged = amountSlider(trLabel("Grain"), &_settings.grain);
 

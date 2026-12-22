@@ -70,6 +70,7 @@ struct ImageSettings
     float diffractionLength     = 0.5f;
     float glareThreshold        = 0.8f;
     float chromaticAberration   = 0.0f;
+    float chromaticAberrationSpread = 0.0f;
 
     float vignette              = 0.0f;
     float vignetteMidpoint      = 0.5f;
