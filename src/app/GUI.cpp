@@ -227,6 +227,7 @@ GUI::GUI()
     );
 
     registerSettingsHandler();
+    registerSavingSettingsHandler();
     initLanguageSettings();
     sections().registerSettingsHandler();
 
@@ -869,6 +870,36 @@ void GUI::registerSettingsHandler()
 }
 
 
+void GUI::registerSavingSettingsHandler()
+{
+    ImGuiSettingsHandler handler;
+    handler.TypeName = "Saving";
+    handler.TypeHash = ImHashStr("Saving");
+    handler.UserData = this;
+
+    handler.ReadOpenFn = [](ImGuiContext*, ImGuiSettingsHandler* handler, const char*) {
+        return handler->UserData;
+    };
+
+    handler.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler*, void* entry, const char* line) {
+        int enabled = 0;
+
+        if (std::sscanf(line, "Automatic=%d", &enabled) == 1) {
+            static_cast<GUI*>(entry)->_autoSave = enabled != 0;
+        }
+    };
+
+    handler.WriteAllFn = [](ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* buffer) {
+        const GUI* gui = static_cast<const GUI*>(handler->UserData);
+
+        buffer->appendf("[%s][Main]\n", handler->TypeName);
+        buffer->appendf("Automatic=%d\n\n", gui->_autoSave ? 1 : 0);
+    };
+
+    ImGui::AddSettingsHandler(&handler);
+}
+
+
 void GUI::titlebarIcon()
 {
     const ImGuiStyle& style = ImGui::GetStyle();
@@ -967,6 +998,7 @@ void GUI::toolbar()
     if (toolbarButton(ICON_MD_UNDO,    tr("Undo"),          "Ctrl+Z", buttonSize, documentReady() && _history.canUndo())) { undo(); }
     if (toolbarButton(ICON_MD_REDO,    tr("Redo"),          "Ctrl+Y", buttonSize, documentReady() && _history.canRedo())) { redo(); }
     if (toolbarButton(ICON_MD_COMPARE, tr("Show Original"), "B",      buttonSize, documentReady(), _showOriginal))        { setShowOriginal(!_showOriginal); }
+    if (toolbarButton(ICON_MD_RESTART_ALT, tr("Reset Image"), nullptr, buttonSize, documentReady() && _settings != _defaultSettings)) { resetImage(); }
 
     // Only with a HDR display
     if (hdrAvailable() && toolbarButton(ICON_MD_HDR_ON, tr("HDR Display"), nullptr, buttonSize, true, hdrEnabled())) {
@@ -1056,7 +1088,8 @@ void GUI::statusBar()
     const char* activity =
         _documentLoading     ? tr("Loading...") :
         _saving              ? tr("Saving...") :
-        (_backgroundTasks > 0 && !_batchExporter->isRunning()) ? tr("Exporting...") : nullptr;
+        (_backgroundTasks > 0 && !_batchExporter->isRunning()) ? tr("Exporting...") :
+        (hasUnsavedChanges() && _autoSaveFailed) ? tr("Not saved") : nullptr;
 
     if (activity) {
         ImGui::SameLine(0.0f, documentReady() ? spacing : 0.0f);
@@ -2454,12 +2487,24 @@ void GUI::editMenu()
     if (ImGui::MenuItem(trLabel(ICON_MD_RESTART_ALT,   "Reset Adjustments"), nullptr, nullptr, ready)) {
         setAdjustments(_defaultSettings, "Reset Adjustments");
     }
+    if (ImGui::MenuItem(trLabel(ICON_MD_RESTART_ALT,   "Reset Image"), nullptr, nullptr, ready && _settings != _defaultSettings)) { resetImage(); }
     ImGui::Separator();
     if (ImGui::BeginMenu(trLabel(ICON_MD_SETTINGS, "Preferences"))) {
         if (ImGui::BeginMenu(trLabel(ICON_MD_LANGUAGE, "Language"))) {
             languageMenuItems();
             ImGui::EndMenu();
         }
+
+        if (ImGui::MenuItem(trLabel(ICON_MD_SAVE, "Save Automatically"), nullptr, _autoSave)) {
+            _autoSave = !_autoSave;
+            _autoSaveFailed = false;
+            ImGui::MarkIniSettingsDirty();
+        }
+
+        itemTooltip(tr(
+            "The settings are written in the opened image after each pause, and when it is closed.\n"
+            "The image itself never changes."
+        ));
 
         ImGui::EndMenu();
     }
@@ -2687,6 +2732,13 @@ void GUI::setAdjustments(const ImageSettings& adjustments, const std::string& ed
 {
     _editName = editName;
     setSettings(_settings.withAdjustmentsOf(adjustments));
+}
+
+
+void GUI::resetImage()
+{
+    _editName = "Reset Image";
+    setSettings(_defaultSettings);
 }
 
 
@@ -2970,9 +3022,21 @@ void GUI::eventBeforeFrame()
     if (saveResult) {
         _saving = false;
 
-        if (saveResult->success && saveResult->documentIndex == _documentIndex) {
-            _savedSettings = saveResult->settings;
-            _documentPath = saveResult->filepath;
+        if (saveResult->documentIndex == _documentIndex) {
+            if (saveResult->success) {
+                const bool wasEdited = _savedSettings != _defaultSettings;
+
+                _autoSaveFailed = false;
+                _savedSettings = saveResult->settings;
+                _documentPath = saveResult->filepath;
+
+                if (wasEdited != (_savedSettings != _defaultSettings)) {
+                    _library.fileChanged(_documentPath);
+                }
+            }
+            else if (saveResult->filepath == _documentPath) {
+                _autoSaveFailed = true;
+            }
         }
 
         if (saveResult->success) {
@@ -2998,6 +3062,8 @@ void GUI::eventBeforeFrame()
     if (!savePath.empty()) {
         saveDocument(savePath);
     }
+
+    autoSaveDocument();
 
     if (!exportPath.empty()) {
         setShowOriginal(false);
@@ -3028,6 +3094,26 @@ void GUI::eventBeforeFrame()
 }
 
 
+void GUI::autoSaveDocument()
+{
+    if (!isAutoSaving() || !hasUnsavedChanges()) {
+        return;
+    }
+
+    const Uint64 now = SDL_GetTicks();
+
+    if (_settings != _autoSaveSettings) {
+        _autoSaveSettings = _settings;
+        _autoSaveTime = now + AutoSaveDelay;
+    }
+
+    // Not in the middle of a drag.
+    if (now >= _autoSaveTime && !ImGui::IsAnyItemActive()) {
+        saveDocument(_documentPath);
+    }
+}
+
+
 bool GUI::confirmClose()
 {
     // Wait for a running save or export: it needs the document.
@@ -3039,7 +3125,11 @@ bool GUI::confirmClose()
         return true;
     }
 
-    if (_closeConfirmation == CloseConfirmation::None) {
+    if (_closeConfirmation == CloseConfirmation::None && isAutoSaving()) {
+        _closeConfirmation = CloseConfirmation::Saving;
+        saveDocument(_documentPath);
+    }
+    else if (_closeConfirmation == CloseConfirmation::None) {
         _closeConfirmation = CloseConfirmation::Asking;
 
         // The request may come from the taskbar, or from a file dropped from
@@ -3375,6 +3465,7 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
 
     ++_documentIndex;
     _documentPath = filepath;
+    _autoSaveFailed = false;
 
     _library.setFolder(filepath.parent_path());
 
@@ -3486,7 +3577,10 @@ void GUI::saveDocument(const std::filesystem::path& filepath)
 
     ++_backgroundTasks;
 
-    std::thread([this, save, source = _documentPath]() mutable {
+    // An image without any edit is left without settings.
+    const bool isEdited = _settings != _defaultSettings;
+
+    std::thread([this, save, source = _documentPath, isEdited]() mutable {
         BackgroundTaskGuard guard{ _backgroundTasks };
 
         try {
@@ -3497,9 +3591,16 @@ void GUI::saveDocument(const std::filesystem::path& filepath)
             // Only the settings change in the file. Its image is written again
             // for another format, or when the file was removed meanwhile.
             if (sameFormat && std::filesystem::exists(source)) {
-                io::replaceFile(save.filepath, [&](const std::filesystem::path& temporaryPath) {
-                    io::Image::copy_with_settings(source, temporaryPath, settings);
-                });
+                const std::string metadata = isEdited ? settings : std::string();
+
+                if (save.filepath == source) {
+                    io::Image::write_settings(source, metadata);
+                }
+                else {
+                    io::replaceFile(save.filepath, [&](const std::filesystem::path& temporaryPath) {
+                        io::Image::copy_with_settings(source, temporaryPath, metadata);
+                    });
+                }
             }
             else {
                 std::vector<float> rgb;
@@ -3532,7 +3633,10 @@ void GUI::saveDocument(const std::filesystem::path& filepath)
             save.success = true;
         }
         catch (const std::exception& e) {
-            setErrorMessage(tr("Failed to save image: ") + trPrefix(e.what()));
+            setErrorMessage(
+                tr("Failed to save image: ") + trPrefix(e.what()) + "\n" +
+                tr("The settings are not lost. Save As writes them in a copy of the image, Save tries again.")
+            );
         }
 
         std::scoped_lock lock(_saveMutex);

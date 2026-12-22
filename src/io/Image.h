@@ -59,6 +59,12 @@ namespace io
         // saved from this program. Empty when there is none.
         static std::string load_settings(const std::filesystem::path& filepath);
 
+        // Replaces the settings stored in the metadata of a TIFF or EXR file,
+        // none when empty. Room is left for them: most of the time, they are
+        // written over the previous ones and the file does not grow. Otherwise
+        // it is replaced by a copy (see copy_with_settings()).
+        static void write_settings(const std::filesystem::path& filepath, const std::string& settings);
+
         // Copies a TIFF or EXR file, replacing the settings stored in its
         // metadata (see load_settings()). The rest of the file is kept as is:
         // the pixels are neither decoded nor compressed again.

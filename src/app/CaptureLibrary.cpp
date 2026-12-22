@@ -299,6 +299,14 @@ const Capture* CaptureLibrary::find(const std::filesystem::path& filepath) const
 }
 
 
+void CaptureLibrary::fileChanged(const std::filesystem::path& filepath)
+{
+    if (const Capture* found = find(filepath)) {
+        _captures[found - _captures.data()].modifyTime = modifyTime(filepath);
+    }
+}
+
+
 const Capture* CaptureLibrary::neighbour(const std::filesystem::path& filepath, int offset) const
 {
     if (_shown.empty()) {

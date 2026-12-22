@@ -1,6 +1,7 @@
 #include <io/FileName.h>
 
 #include <chrono>
+#include <stdexcept>
 #include <thread>
 
 
@@ -26,7 +27,7 @@ void moveInPlace(const std::filesystem::path& source, const std::filesystem::pat
     }
 
     if (error) {
-        throw std::filesystem::filesystem_error("Failed to replace file", source, destination, error);
+        throw std::runtime_error("Another program may be using the file: " + destination.u8string());
     }
 }
 

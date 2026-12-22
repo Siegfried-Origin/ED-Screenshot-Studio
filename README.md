@@ -24,6 +24,10 @@ Editing is non-destructive: the settings are stored in the metadata of the TIFF
 or OpenEXR file, and its pixels stay the original ones. Other applications show
 the original image; use *File > Export* to get the edited one.
 
+The settings are saved automatically, after a pause and when the image is
+closed. *Edit > Reset Image* goes back to the original image. To save them only
+with `Ctrl+S`, turn off *Edit > Preferences > Save Automatically*.
+
 The interface is in English and in French.
 
 ## Requirements
@@ -46,7 +50,7 @@ depth of field, the depth fog and the depth masks are disabled.
 | Key                  | Action                                      |
 |----------------------|---------------------------------------------|
 | `Ctrl+O`             | Open                                        |
-| `Ctrl+S`             | Save the settings in the image              |
+| `Ctrl+S`             | Save the settings in the image right away   |
 | `Ctrl+E`             | Export                                      |
 | `Ctrl+Z`, `Ctrl+Y`   | Undo, redo                                  |
 | `Ctrl+Shift+C`, `V`  | Copy, paste the settings                    |

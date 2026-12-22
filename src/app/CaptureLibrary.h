@@ -74,6 +74,10 @@ public:
     // Capture of a file, nullptr when it is not in the library.
     const Capture* find(const std::filesystem::path& filepath) const;
 
+    // To call when the settings of a file change: its thumbnail tells if it has
+    // some.
+    void fileChanged(const std::filesystem::path& filepath);
+
     // Capture shown after (offset 1) or before (offset -1) the given one,
     // nullptr when there is none. Without a current capture, the first or the
     // last one.

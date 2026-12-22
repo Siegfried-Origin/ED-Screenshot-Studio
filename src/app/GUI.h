@@ -99,6 +99,7 @@ private:
 
     // Keeps the display options in the settings file of ImGui.
     void registerSettingsHandler();
+    void registerSavingSettingsHandler();
 
     // Handles the keyboard shortcuts of the image and view commands. File
     // shortcuts are handled by GUIBase.
@@ -276,6 +277,15 @@ private:
     // it.
     bool confirmStopBatchExport();
     void stopBatchExportPopup();
+
+    // True when the changes are saved without asking the user.
+    bool isAutoSaving() const { return _autoSave && !_autoSaveFailed; }
+
+    // Saves the changes after a pause in the edits.
+    void autoSaveDocument();
+
+    // Removes all the edits, crop and masks included. Can be undone.
+    void resetImage();
 
     // Asks what to do with the unsaved changes before closing the document.
     void unsavedChangesPopup();
@@ -511,6 +521,19 @@ private:
     };
 
     bool _saving = false;
+
+    // Automatic saving. After a failure, it stops for the document until a save
+    // succeeds: the user is asked before losing changes, as without it.
+    bool _autoSave = true;
+    bool _autoSaveFailed = false;
+
+    // Last changes seen, saved at the given time unless there are other ones.
+    ImageSettings _autoSaveSettings;
+    Uint64 _autoSaveTime = 0;
+
+    // Pause in the edits before they are saved, in ms.
+    static constexpr Uint64 AutoSaveDelay = 3000;
+
     std::mutex _saveMutex;
     std::optional<SaveResult> _saveResult;
 

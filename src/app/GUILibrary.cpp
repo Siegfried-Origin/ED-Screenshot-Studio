@@ -473,16 +473,26 @@ void GUI::batchExportPopup()
         const bool unsaved = _batchBuiltInPreset == nullptr && _batchPreset.empty() && hasUnsavedChanges() &&
             std::any_of(_batchCaptures.begin(), _batchCaptures.end(), [&](const Capture& capture) { return capture.filepath == _documentPath; });
 
-        if (unsaved) {
+        // Again after a save which was already running, with older settings.
+        const bool autoSaving = unsaved && isAutoSaving();
+
+        if (autoSaving) {
+            saveDocument(_documentPath);
+        }
+        else if (unsaved) {
             ImGui::TextDisabled("%s", tr("Save the current image first to export it with its last changes"));
         }
 
         ImGui::Separator();
 
+        ImGui::BeginDisabled(_saving || autoSaving);
+
         if (primaryButton(trLabel("Export"))) {
             startBatchExport();
             ImGui::CloseCurrentPopup();
         }
+
+        ImGui::EndDisabled();
 
         ImGui::SameLine();
 

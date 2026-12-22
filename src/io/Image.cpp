@@ -1,4 +1,5 @@
 #include <io/Image.h>
+#include <io/FileName.h>
 #include <io/Parallel.h>
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -522,6 +524,155 @@ void savePng16(
     }
 }
 
+
+// The settings are followed by empty lines, up to a multiple of this size: the
+// next ones can be written in their place.
+constexpr size_t SETTINGS_BLOCK_SIZE = 4096;
+constexpr char SETTINGS_PADDING = '\n';
+
+
+std::string padSettings(std::string settings)
+{
+    settings.resize((settings.size() / SETTINGS_BLOCK_SIZE + 1) * SETTINGS_BLOCK_SIZE, SETTINGS_PADDING);
+    return settings;
+}
+
+
+std::string trimSettings(std::string settings)
+{
+    settings.resize(settings.find_last_not_of(SETTINGS_PADDING) + 1);
+    return settings;
+}
+
+
+// Text of the settings in a file, padding included
+struct SettingsRange
+{
+    uint64_t offset = 0;
+    uint64_t size = 0;
+};
+
+
+// Only looks at the first directory, the one of the image. Not found in the big
+// endian and BigTIFF files, which neither the game tool nor this program write.
+std::optional<SettingsRange> findTiffSettings(std::istream& file)
+{
+    struct Entry
+    {
+        uint16_t tag;
+        uint16_t type;
+        uint32_t count;
+        uint32_t offset;
+    };
+
+    static_assert(sizeof(Entry) == 12, "Entry of a TIFF directory");
+
+    char signature[4] = {};
+    uint32_t directory = 0;
+    uint16_t entryCount = 0;
+
+    file.read(signature, sizeof(signature));
+    file.read(reinterpret_cast<char*>(&directory), sizeof(directory));
+
+    if (!file || std::memcmp(signature, "II*\0", sizeof(signature)) != 0) {
+        return std::nullopt;
+    }
+
+    file.seekg(directory);
+    file.read(reinterpret_cast<char*>(&entryCount), sizeof(entryCount));
+
+    for (uint16_t i = 0; i < entryCount; ++i) {
+        Entry entry = {};
+
+        if (!file.read(reinterpret_cast<char*>(&entry), sizeof(entry))) {
+            break;
+        }
+
+        // Smaller texts are stored in the entry itself. The null character at
+        // the end is kept.
+        if (entry.tag == TiffTagSettings && entry.type == TIFF_ASCII && entry.count > sizeof(entry.offset)) {
+            return SettingsRange{ entry.offset, entry.count - 1 };
+        }
+    }
+
+    return std::nullopt;
+}
+
+
+constexpr size_t EXR_MAGIC_AND_VERSION_SIZE = 8;
+
+
+// Reads the name, the type and the size of the next attribute of the header of
+// an EXR file, up to its value. Returns false at the end of the header, or when
+// it is not valid: file is then in a failed state.
+bool readExrAttribute(std::istream& file, std::string& name, std::string& type, int32_t& size)
+{
+    if (!std::getline(file, name, '\0') || name.empty()) {
+        return false;
+    }
+
+    std::getline(file, type, '\0');
+    file.read(reinterpret_cast<char*>(&size), sizeof(size));
+
+    if (size < 0) {
+        file.setstate(std::ios::failbit);
+    }
+
+    return (bool)file;
+}
+
+
+std::optional<SettingsRange> findExrSettings(std::istream& file)
+{
+    std::string name;
+    std::string type;
+    int32_t size = 0;
+
+    file.seekg(EXR_MAGIC_AND_VERSION_SIZE);
+
+    while (readExrAttribute(file, name, type, size)) {
+        if (name == ExrAttributeSettings) {
+            return SettingsRange{ (uint64_t)file.tellg(), (uint64_t)size };
+        }
+
+        file.seekg(size, std::ios::cur);
+    }
+
+    return std::nullopt;
+}
+
+
+// Writes the settings over the ones of the file: nothing else changes. Returns
+// false, changing nothing, when there is not enough room for them.
+bool overwriteSettings(const std::filesystem::path& filepath, std::string settings)
+{
+    std::fstream file(filepath, std::ios::in | std::ios::out | std::ios::binary);
+
+    if (!file) {
+        return false;
+    }
+
+    const std::optional<SettingsRange> range =
+        lowercaseExtension(filepath) == ".exr" ? findExrSettings(file) : findTiffSettings(file);
+
+    if (!range || range->size < settings.size() || range->offset + range->size > std::filesystem::file_size(filepath)) {
+        return false;
+    }
+
+    settings.resize((size_t)range->size, SETTINGS_PADDING);
+
+    file.seekp((std::streamoff)range->offset);
+    file.write(settings.data(), (std::streamsize)settings.size());
+    file.close();
+
+    if (!file) {
+        throw std::runtime_error("Failed to write file: " + filepath.u8string());
+    }
+
+    return true;
+}
+
+
 // Replaces the settings in the metadata of a TIFF file. Only the directory of
 // the image is written again, at the end of the file.
 void replaceTiffSettings(const std::filesystem::path& filepath, const std::string& settings)
@@ -547,8 +698,6 @@ void copyExrWithSettings(
     const std::filesystem::path& destination,
     const std::string& settings)
 {
-    constexpr size_t MAGIC_AND_VERSION_SIZE = 8;
-
     std::ifstream input(source, std::ios::binary);
 
     if (!input) {
@@ -562,7 +711,7 @@ void copyExrWithSettings(
     };
 
     // Attributes: name, type, size and value, up to an empty name.
-    std::string header(MAGIC_AND_VERSION_SIZE, '\0');
+    std::string header(EXR_MAGIC_AND_VERSION_SIZE, '\0');
     input.read(header.data(), (std::streamsize)header.size());
 
     const auto appendAttribute = [&](const std::string& name, const std::string& type, const std::string& value) {
@@ -575,15 +724,11 @@ void copyExrWithSettings(
     };
 
     std::string name;
+    std::string type;
+    int32_t size = 0;
 
-    while (std::getline(input, name, '\0') && !name.empty()) {
-        std::string type;
-        int32_t size = 0;
-
-        std::getline(input, type, '\0');
-        input.read(reinterpret_cast<char*>(&size), sizeof(size));
-
-        if (!input || size < 0 || (uint64_t)size > fileSize) {
+    while (readExrAttribute(input, name, type, size)) {
+        if ((uint64_t)size > fileSize) {
             throwInvalid();
         }
 
@@ -1078,7 +1223,23 @@ std::string Image::load_settings(const std::filesystem::path& filepath)
         FreeEXRHeader(&header);
     }
 
-    return settings;
+    return trimSettings(settings);
+}
+
+
+void Image::write_settings(const std::filesystem::path& filepath, const std::string& settings)
+{
+    const std::filesystem::perms permissions = std::filesystem::status(filepath).permissions();
+
+    if ((permissions & std::filesystem::perms::owner_write) == std::filesystem::perms::none) {
+        throw std::runtime_error("The file is read-only: " + filepath.u8string());
+    }
+
+    if (!overwriteSettings(filepath, settings)) {
+        replaceFile(filepath, [&](const std::filesystem::path& temporaryPath) {
+            copy_with_settings(filepath, temporaryPath, settings);
+        });
+    }
 }
 
 
@@ -1088,12 +1249,12 @@ void Image::copy_with_settings(
     const std::string& settings)
 {
     if (lowercaseExtension(source) == ".exr") {
-        copyExrWithSettings(source, destination, settings);
+        copyExrWithSettings(source, destination, padSettings(settings));
         return;
     }
 
     std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing);
-    replaceTiffSettings(destination, settings);
+    replaceTiffSettings(destination, padSettings(settings));
 }
 
 
@@ -1148,7 +1309,7 @@ void Image::load_thumbnail(
         throw std::runtime_error("Unsupported TIFF format, 32 bit float RGB expected: " + filepath.u8string());
     }
 
-    hasSettings = TIFFGetField(tif.get(), TiffTagSettings, &settings) && settings;
+    hasSettings = TIFFGetField(tif.get(), TiffTagSettings, &settings) && settings && !trimSettings(settings).empty();
 
     ThumbnailBuilder thumbnail(srcWidth, srcHeight, maxWidth, maxHeight);
 
