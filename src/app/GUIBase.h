@@ -4,6 +4,7 @@
 
 #include <renderpass/HDROutput.h>
 
+#include <app/AuthorPortrait.h>
 #include <app/PanelSections.h>
 #include <app/WindowPlacement.h>
 
@@ -88,6 +89,9 @@ protected:
     // Sections of the panels. They belong to this class as ImGui saves their
     // state when it is destroyed.
     PanelSections& sections() { return _sections; }
+
+    // Belongs to this class as ImGui uses its texture until it is destroyed.
+    AuthorPortrait& authorPortrait() { return _authorPortrait; }
 
     // Sets the horizontal range of the title bar, in pixels, which holds the
     // widgets of the application (the menus): as the title bar buttons, it
@@ -201,6 +205,7 @@ private:
     std::string _imguiIniPath;
 
     PanelSections _sections;
+    AuthorPortrait _authorPortrait;
 
     // ImGui style at scale 1, see applyDisplayScale().
     ImGuiStyle _baseStyle;

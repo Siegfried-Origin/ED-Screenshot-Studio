@@ -218,6 +218,9 @@ private:
     // Name, version and graphics card, from the help menu.
     void aboutPopup();
 
+    // Portrait and commander name of the author, in the About window.
+    void authorCredit();
+
     // Edit menu: history, copy and paste of the settings.
     void editMenu();
 

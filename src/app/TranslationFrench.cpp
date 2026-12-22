@@ -24,6 +24,7 @@ const TranslationCatalog& frenchCatalog()
         { "About",                      "À propos" },
         { "About...",                   "À propos..." },
         { "Version %s",                 "Version %s" },
+        { "Created by",                 "Créé par" },
         { "Close",                      "Fermer" },
         { "Undo",                       "Annuler" },
         { "Redo",                       "Rétablir" },

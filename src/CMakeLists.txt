@@ -1,4 +1,5 @@
 find_package(Vulkan REQUIRED)
+include(EmbedFile)
 
 # The paths of the dependencies of the shaders are absolute.
 if(POLICY CMP0116)
@@ -92,6 +93,7 @@ endforeach()
 set(ED_SCREENSHOT_STUDIO_SRC
     main.cpp
     app/AppIcon.cpp
+    app/AuthorPortrait.cpp
     app/BatchExporter.cpp
     app/BorderlessWindow.cpp
     app/BuiltInPresets.cpp
@@ -211,6 +213,9 @@ set(ED_SCREENSHOT_STUDIO_SRC
 
     ${GENERATED_SHADER_HEADERS}
 )
+
+# Images shown by the application
+embed_file(resources/author.jpg resources/author.jpg.h AUTHOR_JPG)
 
 if (WIN32)
     # Icon of the executable (also used by SDL as the window icon)

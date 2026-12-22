@@ -3355,6 +3355,34 @@ void GUI::errorPopup()
 }
 
 
+void GUI::authorCredit()
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float portraitSize = std::round(6.0f * ImGui::GetFontSize());
+    const float nameFontSize = 1.25f * style.FontSizeBase;
+
+    const ImVec2 position = ImGui::GetCursorPos();
+
+    authorPortrait().draw(portraitSize);
+    ImGui::SameLine(0.0f, ImGui::GetFontSize());
+
+    // Next to the middle of the portrait
+    const float textHeight = ImGui::GetTextLineHeightWithSpacing() + 1.25f * ImGui::GetTextLineHeight();
+    ImGui::SetCursorPosY(position.y + std::floor(0.5f * (portraitSize - textHeight)));
+
+    ImGui::BeginGroup();
+    ImGui::TextDisabled("%s", tr("Created by"));
+    ImGui::PushFont(nullptr, nameFontSize);
+    ImGui::TextUnformatted("CMDR Siegfried-Origin");
+    ImGui::PopFont();
+    ImGui::EndGroup();
+
+    // Below the portrait, which is higher than the text.
+    ImGui::SetCursorPos(ImVec2(position.x, position.y + portraitSize));
+    ImGui::Dummy(ImVec2(0.0f, 0.0f));
+}
+
+
 void GUI::aboutPopup()
 {
     if (_openAboutPopup) {
@@ -3381,6 +3409,12 @@ void GUI::aboutPopup()
         ImGui::Text(tr("Version %s"), APP_VERSION_STR);
         ImGui::TextDisabled("%s", properties.deviceName);
         ImGui::EndGroup();
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        authorCredit();
 
         ImGui::Spacing();
 
