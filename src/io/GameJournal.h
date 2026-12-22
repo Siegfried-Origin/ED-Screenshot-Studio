@@ -2,6 +2,7 @@
 
 #include <ctime>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,7 +36,8 @@ namespace io
     // where the game writes what happens to the player. Tells where the player
     // was at a given time.
     //
-    // The files are only read when needed, one session at a time.
+    // The files are only read when needed, one session at a time. The missing or
+    // unreadable ones are ignored: without the game, no location is known.
     class GameJournal
     {
     public:
@@ -53,7 +55,14 @@ namespace io
         // Files of a game session, in order.
         struct Session
         {
-            std::time_t start = 0;
+            // Date of the names of the files. It is a local time, of a time zone
+            // which may have changed since: only used as if it was in UTC, to
+            // find the sessions around a given time.
+            std::time_t nameTime = 0;
+
+            // Exact time of the first event, once read
+            std::optional<std::time_t> start;
+
             std::vector<std::filesystem::path> files;
         };
 
@@ -64,9 +73,13 @@ namespace io
             GameLocation location;
         };
 
+        // Last session started before the given time, nullptr without any.
+        const Session* findSession(std::time_t time);
+
         // Fills _steps from the files of a session.
         void readSession(const Session& session);
 
+        // Sorted by nameTime
         std::vector<Session> _sessions;
 
         // Session in memory

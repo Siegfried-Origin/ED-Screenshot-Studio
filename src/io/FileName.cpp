@@ -4,6 +4,18 @@
 #include <stdexcept>
 #include <thread>
 
+#ifdef _WIN32
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#endif
+
 
 namespace {
 
@@ -29,6 +41,34 @@ void moveInPlace(const std::filesystem::path& source, const std::filesystem::pat
     if (error) {
         throw std::runtime_error("Another program may be using the file: " + destination.u8string());
     }
+}
+
+
+// Gives a file the creation date of another one, if it exists. Not worth a
+// failure: the date is only lost.
+void copyCreationDate(const std::filesystem::path& source, const std::filesystem::path& destination)
+{
+#ifdef _WIN32
+    WIN32_FILE_ATTRIBUTE_DATA attributes;
+
+    if (!GetFileAttributesExW(source.c_str(), GetFileExInfoStandard, &attributes)) {
+        return;
+    }
+
+    const HANDLE file = CreateFileW(
+        destination.c_str(), FILE_WRITE_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+    if (file != INVALID_HANDLE_VALUE) {
+        SetFileTime(file, &attributes.ftCreationTime, nullptr, nullptr);
+        CloseHandle(file);
+    }
+#else
+    // No creation date to set on the other systems
+    (void)source;
+    (void)destination;
+#endif
 }
 
 } // namespace
@@ -79,6 +119,7 @@ void io::replaceFile(
 
     try {
         write(temporaryPath);
+        copyCreationDate(filepath, temporaryPath);
         moveInPlace(temporaryPath, filepath);
     }
     catch (...) {

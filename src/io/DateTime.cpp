@@ -75,6 +75,38 @@ std::time_t io::timeFromLocal(const DateTime& dateTime)
 }
 
 
+std::optional<std::time_t> io::timeFromFile(const DateTime& nameTime, std::time_t fileTime)
+{
+    // Offsets from UTC are multiples of half an hour (but for a few places), in
+    // this range.
+    constexpr std::time_t OffsetStep = 1800;
+    constexpr std::time_t MinOffset = -12 * 3600;
+    constexpr std::time_t MaxOffset = 14 * 3600;
+
+    // Time to write the file, and precision of the dates of some file systems
+    constexpr std::time_t MaxDelay = 60;
+    constexpr std::time_t Precision = 2;
+
+    const std::time_t utc = timeFromUTC(nameTime);
+
+    // Offset = utc - time, where time is slightly before fileTime
+    const std::time_t minOffset = utc - fileTime - Precision;
+
+    if (minOffset < MinOffset - MaxDelay || minOffset > MaxOffset) {
+        return std::nullopt;
+    }
+
+    // Rounded up: the shifted value is positive
+    const std::time_t offset = (minOffset + 48 * OffsetStep + OffsetStep - 1) / OffsetStep * OffsetStep - 48 * OffsetStep;
+
+    if (offset - minOffset > MaxDelay) {
+        return std::nullopt;
+    }
+
+    return utc - offset;
+}
+
+
 std::optional<io::DateTime> io::parseDateTime(const std::string& text)
 {
     std::string digits;

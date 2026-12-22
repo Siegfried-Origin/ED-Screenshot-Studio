@@ -43,6 +43,43 @@ SDL_Time modifyTime(const std::filesystem::path& filepath)
     return SDL_GetPathInfo(filepath.u8string().c_str(), &info) ? info.modify_time : 0;
 }
 
+
+bool hasSettings(const std::filesystem::path& filepath)
+{
+    try {
+        return !io::Image::load_settings(filepath).empty();
+    }
+    catch (const std::exception&) {
+        return false;
+    }
+}
+
+
+// Exact time of a capture, to search in the journal of the game.
+std::time_t exactTime(const Capture& capture, const io::DateTime& nameTime)
+{
+    SDL_PathInfo info;
+
+    if (!SDL_GetPathInfo(capture.filepath.u8string().c_str(), &info)) {
+        return capture.time;
+    }
+
+    const std::optional<std::time_t> modified = io::timeFromFile(nameTime, (std::time_t)SDL_NS_TO_SECONDS(info.modify_time));
+
+    // An edited file was changed later: a time zone found from this date would
+    // be a coincidence.
+    if (modified && (*modified == capture.time || !hasSettings(capture.filepath))) {
+        return *modified;
+    }
+
+    // Kept when the file is edited, but not when it is copied
+    if (info.create_time < info.modify_time) {
+        return io::timeFromFile(nameTime, (std::time_t)SDL_NS_TO_SECONDS(info.create_time)).value_or(capture.time);
+    }
+
+    return capture.time;
+}
+
 } // namespace
 
 
@@ -96,7 +133,14 @@ void CaptureLibrary::setFolder(const std::filesystem::path& folder)
 void CaptureLibrary::update()
 {
     if (_scan.valid() && _scan.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        std::vector<Capture> captures = _scan.get();
+        std::vector<Capture> captures;
+
+        try {
+            captures = _scan.get();
+        }
+        catch (const std::exception& e) {
+            SDL_Log("Failed to read the folder of the library: %s", e.what());
+        }
 
         if (_scanOutdated) {
             startScan();
@@ -196,8 +240,10 @@ std::vector<Capture> CaptureLibrary::scanFolder(
         ratings[name] = rating;
     }
 
-    // Opened for the first unknown capture only.
+    // Opened for the first unknown capture only. The game may not be installed
+    // on this computer: the captures are only shown without their place.
     std::optional<io::GameJournal> journal;
+    bool journalFailed = false;
 
     for (Capture& capture : captures) {
         const auto rating = ratings.find(capture.name);
@@ -208,7 +254,9 @@ std::vector<Capture> CaptureLibrary::scanFolder(
 
         // The date of the file is the one of its last change, maybe long after
         // the capture was taken.
-        if (!io::parseDateTime(capture.name)) {
+        const std::optional<io::DateTime> nameTime = io::parseDateTime(capture.name);
+
+        if (!nameTime) {
             continue;
         }
 
@@ -219,11 +267,21 @@ std::vector<Capture> CaptureLibrary::scanFolder(
             continue;
         }
 
-        if (!journal) {
-            journal.emplace(journalFolder);
+        if (journalFailed) {
+            continue;
         }
 
-        capture.location = journal->locationAt(capture.time);
+        try {
+            if (!journal) {
+                journal.emplace(journalFolder);
+            }
+
+            capture.location = journal->locationAt(exactTime(capture, *nameTime));
+        }
+        catch (const std::exception& e) {
+            SDL_Log("Failed to read the journal of the game: %s", e.what());
+            journalFailed = true;
+        }
     }
 
     return captures;

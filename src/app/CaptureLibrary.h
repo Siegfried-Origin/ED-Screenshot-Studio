@@ -20,7 +20,9 @@ struct Capture
     // Name of the file (UTF-8)
     std::string name;
 
-    // When the capture was taken: from its name, or the date of the file.
+    // When the capture was taken: from its name, or the date of the file. It is
+    // the hour of the name, read in the time zone of this computer: made to be
+    // shown, the journal is searched with the exact time.
     std::time_t time = 0;
 
     SDL_Time modifyTime = 0;

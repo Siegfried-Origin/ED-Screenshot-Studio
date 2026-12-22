@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string_view>
@@ -136,12 +137,6 @@ std::string findName(std::string_view object, const std::string& name)
 }
 
 
-bool findTrue(std::string_view object, std::string_view name)
-{
-    return findMember(object, name) == "true";
-}
-
-
 // Updates the location of the player with an event of the journal. Returns
 // false when the event says nothing about it.
 bool applyEvent(std::string_view event, std::string_view line, GameLocation& location)
@@ -229,7 +224,7 @@ bool applyEvent(std::string_view event, std::string_view line, GameLocation& loc
 // Date and part of a journal file: Journal.2026-12-21T191615.01.log, or
 // Journal.241130120807.01.log for the old versions of the game. The dates are in
 // local time.
-std::optional<std::time_t> parseJournalFileName(const std::string& name)
+std::optional<DateTime> parseJournalFileName(const std::string& name)
 {
     constexpr std::string_view PREFIX = "Journal.";
     constexpr size_t OLD_DATE_SIZE = 12;
@@ -239,7 +234,7 @@ std::optional<std::time_t> parseJournalFileName(const std::string& name)
     }
 
     if (const std::optional<DateTime> dateTime = parseDateTime(name)) {
-        return timeFromLocal(*dateTime);
+        return dateTime;
     }
 
     const std::string date = name.substr(PREFIX.size(), OLD_DATE_SIZE);
@@ -250,7 +245,42 @@ std::optional<std::time_t> parseJournalFileName(const std::string& name)
 
     const auto number = [&](size_t first) { return std::stoi(date.substr(first, 2)); };
 
-    return timeFromLocal({ 2000 + number(0), number(2), number(4), number(6), number(8), number(10) });
+    return DateTime{ 2000 + number(0), number(2), number(4), number(6), number(8), number(10) };
+}
+
+
+constexpr std::string_view EVENT_MEMBER = "\"event\":\"";
+
+// Time of a line of the journal, whose event is at the given position. The
+// timestamp comes first, in UTC.
+std::optional<std::time_t> parseEventTime(const std::string& line, size_t eventStart)
+{
+    if (eventStart == std::string::npos) {
+        return std::nullopt;
+    }
+
+    const std::optional<DateTime> dateTime = parseDateTime(line.substr(0, eventStart));
+
+    return dateTime ? std::optional<std::time_t>(timeFromUTC(*dateTime)) : std::nullopt;
+}
+
+
+// Time of the first event of a file, empty if it has none.
+std::optional<std::time_t> readFirstEventTime(const std::filesystem::path& filepath)
+{
+    // The first lines may be damaged by a crash.
+    constexpr int MAX_LINES = 10;
+
+    std::ifstream file(filepath, std::ios::binary);
+    std::string line;
+
+    for (int i = 0; i < MAX_LINES && std::getline(file, line); ++i) {
+        if (const std::optional<std::time_t> time = parseEventTime(line, line.find(EVENT_MEMBER))) {
+            return time;
+        }
+    }
+
+    return std::nullopt;
 }
 
 } // namespace
@@ -308,14 +338,14 @@ GameJournal::GameJournal(const std::filesystem::path& directory)
             continue;
         }
 
-        if (const std::optional<std::time_t> start = parseJournalFileName(it->path().stem().u8string())) {
-            files[*start].push_back(it->path());
+        if (const std::optional<DateTime> dateTime = parseJournalFileName(it->path().stem().u8string())) {
+            files[timeFromUTC(*dateTime)].push_back(it->path());
         }
     }
 
-    for (auto& [start, sessionFiles] : files) {
+    for (auto& [nameTime, sessionFiles] : files) {
         std::sort(sessionFiles.begin(), sessionFiles.end());
-        _sessions.push_back({ start, std::move(sessionFiles) });
+        _sessions.push_back({ nameTime, std::nullopt, std::move(sessionFiles) });
     }
 }
 
@@ -335,19 +365,15 @@ std::filesystem::path GameJournal::defaultDirectory()
 
 GameLocation GameJournal::locationAt(std::time_t time)
 {
-    // Last session started before the given time
-    const auto next = std::upper_bound(_sessions.begin(), _sessions.end(), time,
-        [](std::time_t time, const Session& session) { return time < session.start; });
+    const Session* session = findSession(time);
 
-    if (next == _sessions.begin()) {
+    if (!session) {
         return {};
     }
 
-    const Session& session = *std::prev(next);
-
-    if (_currentSession != &session) {
-        readSession(session);
-        _currentSession = &session;
+    if (_currentSession != session) {
+        readSession(*session);
+        _currentSession = session;
     }
 
     const auto step = std::upper_bound(_steps.begin(), _steps.end(), time,
@@ -361,10 +387,41 @@ GameLocation GameJournal::locationAt(std::time_t time)
 }
 
 
+const GameJournal::Session* GameJournal::findSession(std::time_t time)
+{
+    // Largest offset of a time zone, and largest difference seen between the
+    // name of a file and its first event, when the computer went to sleep.
+    constexpr std::time_t MaxShift = 24 * 3600;
+
+    auto it = std::upper_bound(_sessions.begin(), _sessions.end(), time + MaxShift,
+        [](std::time_t time, const Session& session) { return time < session.nameTime; });
+
+    const Session* found = nullptr;
+
+    while (it != _sessions.begin()) {
+        Session& session = *--it;
+
+        // Too old to have started after the one found
+        if (found && session.nameTime + MaxShift < *found->start) {
+            break;
+        }
+
+        if (!session.start) {
+            // Without any event, nothing can be found in it: never chosen.
+            session.start = readFirstEventTime(session.files.front()).value_or(std::numeric_limits<std::time_t>::max());
+        }
+
+        if (*session.start <= time && (!found || *session.start > *found->start)) {
+            found = &session;
+        }
+    }
+
+    return found;
+}
+
+
 void GameJournal::readSession(const Session& session)
 {
-    constexpr std::string_view EVENT_MEMBER = "\"event\":\"";
-
     _steps.clear();
     _lastEventTime = 0;
 
@@ -376,19 +433,13 @@ void GameJournal::readSession(const Session& session)
 
         while (std::getline(file, line)) {
             const size_t eventStart = line.find(EVENT_MEMBER);
+            const std::optional<std::time_t> time = parseEventTime(line, eventStart);
 
-            if (eventStart == std::string::npos) {
+            if (!time) {
                 continue;
             }
 
-            // The timestamp comes first, in UTC.
-            const std::optional<DateTime> dateTime = parseDateTime(line.substr(0, eventStart));
-
-            if (!dateTime) {
-                continue;
-            }
-
-            _lastEventTime = timeFromUTC(*dateTime);
+            _lastEventTime = *time;
 
             const size_t nameStart = eventStart + EVENT_MEMBER.size();
             const std::string_view event = std::string_view(line).substr(nameStart, line.find('"', nameStart) - nameStart);

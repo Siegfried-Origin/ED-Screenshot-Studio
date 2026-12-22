@@ -21,7 +21,8 @@ namespace io
 
     // Writes a file aside, with the same extension, then moves it in place: a
     // failure neither damages an existing file nor leaves a truncated one.
-    // write receives the path to write to, and throws an exception on failure.
+    // The creation date of an existing file is kept: it tells when a capture was
+    // taken. write receives the path to write to, and throws an exception on failure.
     void replaceFile(
         const std::filesystem::path& filepath,
         const std::function<void(const std::filesystem::path&)>& write

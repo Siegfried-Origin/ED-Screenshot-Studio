@@ -21,6 +21,15 @@ namespace io
     std::time_t timeFromUTC(const DateTime& dateTime);
     std::time_t timeFromLocal(const DateTime& dateTime);
 
+    // Exact time of a file named with a local date and time. The time zone of
+    // the computer which wrote it may not be the one of this computer, and an
+    // hour comes twice when the clocks go back: the difference with a date of the
+    // file (creation or last change), which has no time zone, tells the offset.
+    //
+    // Empty if the date of the file is not the one of its name, for example when
+    // it was changed later.
+    std::optional<std::time_t> timeFromFile(const DateTime& nameTime, std::time_t fileTime);
+
     // Finds a date followed by a time in a file name, such as the ones of the
     // captures (Screenshot-2026-12-21-192217) and of the journal of the game
     // (Journal.2026-12-21T191615.01). Empty when there is none.
