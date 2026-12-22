@@ -59,6 +59,18 @@ namespace io
         // saved from this program. Empty when there is none.
         static std::string load_settings(const std::filesystem::path& filepath);
 
+        // Reads a reduced, sRGB encoded RGBA version of the image of a TIFF or
+        // EXR file, fitting in the given size, without its settings: only the
+        // needed part of a TIFF file is read. hasSettings tells if the file
+        // holds settings (see load_settings()).
+        static void load_thumbnail(
+            const std::filesystem::path& filepath,
+            uint32_t maxWidth, uint32_t maxHeight,
+            std::vector<uint8_t>& rgba,
+            uint32_t& width, uint32_t& height,
+            bool& hasSettings
+        );
+
         // Write a sRGB encoded RGB image with 8 bits per channel, in PNG,
         // JPEG, BMP, TGA or TIFF format depending on the file extension.
         static void save_image_ldr(

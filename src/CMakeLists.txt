@@ -70,18 +70,25 @@ endforeach()
 set(ED_SCREENSHOT_STUDIO_SRC
     main.cpp
     app/AppIcon.cpp
+    app/BatchExporter.cpp
     app/BorderlessWindow.cpp
+    app/CaptureLibrary.cpp
     app/DisplayLuminance.cpp
     app/EditHistory.cpp
+    app/ExportSettings.cpp
     app/GUIBase.cpp
     app/GUI.cpp
+    app/GUILibrary.cpp
     app/HistogramView.cpp
     app/ImageSettings.cpp
     app/ImageViewer.cpp
     app/LanguageMenu.cpp
+    app/LibraryPanel.cpp
     app/MaskTool.cpp
     app/Preferences.cpp
     app/PresetLibrary.cpp
+    app/RenderSettings.cpp
+    app/ThumbnailCache.cpp
     app/ToneCurveEditor.cpp
     app/Translation.cpp
     app/TranslationFrench.cpp
@@ -93,9 +100,13 @@ set(ED_SCREENSHOT_STUDIO_SRC
     descriptor/DescriptorSetStorageImage.cpp
     descriptor/DescriptorSetUniformBuffer.cpp
 
+    io/DateTime.cpp
     io/Document.cpp
+    io/FileName.cpp
+    io/GameJournal.cpp
     io/Image.cpp
     io/ImageExport.cpp
+    io/Metadata.cpp
     io/TextFile.cpp
 
     pipeline/IPipeline.cpp

@@ -2,11 +2,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstring>
 #include <cstdlib>
 #include <fstream>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <tiffio.h>
 #include <tinyexr.h>
@@ -72,6 +75,130 @@ bool isFloatTiffDirectory(TIFF* tif)
     return bitsPerSample == 32
         && sampleFormat == SAMPLEFORMAT_IEEEFP
         && planarConfig == PLANARCONFIG_CONTIG;
+}
+
+
+// Reduces an image, given row by row, to a sRGB encoded RGBA one. Each pixel is
+// the average of the clipped colors it covers, as when the image is displayed
+// reduced.
+class ThumbnailBuilder
+{
+public:
+    ThumbnailBuilder(uint32_t srcWidth, uint32_t srcHeight, uint32_t maxWidth, uint32_t maxHeight)
+        : _srcWidth(srcWidth), _srcHeight(srcHeight)
+    {
+        const double scale = std::min({ 1.0, (double)maxWidth / srcWidth, (double)maxHeight / srcHeight });
+
+        _width  = std::max(1u, (uint32_t)std::lround(srcWidth * scale));
+        _height = std::max(1u, (uint32_t)std::lround(srcHeight * scale));
+
+        _sum.resize((size_t)_width * 3);
+        _pixels.resize((size_t)_width * _height * 4);
+    }
+
+    uint32_t width() const { return _width; }
+    uint32_t height() const { return _height; }
+
+    // Source rows covered by a row of the thumbnail.
+    uint32_t firstRow(uint32_t y) const { return (uint32_t)((uint64_t)y * _srcHeight / _height); }
+
+    void addRow(const float* row, size_t samplesPerPixel)
+    {
+        for (uint32_t x = 0; x < _width; x++) {
+            const uint32_t begin = (uint32_t)((uint64_t)x * _srcWidth / _width);
+            const uint32_t end   = (uint32_t)((uint64_t)(x + 1) * _srcWidth / _width);
+
+            for (size_t c = 0; c < 3; c++) {
+                float sum = 0.0f;
+
+                for (uint32_t srcX = begin; srcX < end; srcX++) {
+                    // In this order, an invalid value (NaN) gives 0.
+                    sum += std::min(std::max(0.0f, row[srcX * samplesPerPixel + c]), 1.0f);
+                }
+
+                _sum[3 * x + c] += sum / (float)(end - begin);
+            }
+        }
+
+        ++_rowCount;
+    }
+
+    // Writes a row of the thumbnail from the source rows added since the last
+    // one.
+    void endRow(uint32_t y)
+    {
+        for (uint32_t x = 0; x < _width; x++) {
+            uint8_t* pixel = &_pixels[((size_t)y * _width + x) * 4];
+
+            for (size_t c = 0; c < 3; c++) {
+                const float linear = _sum[3 * x + c] / (float)std::max(_rowCount, 1u);
+                const float encoded = (linear <= 0.0031308f) ? 12.92f * linear : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
+
+                pixel[c] = (uint8_t)std::lround(encoded * 255.0f);
+            }
+
+            pixel[3] = 255;
+        }
+
+        std::fill(_sum.begin(), _sum.end(), 0.0f);
+        _rowCount = 0;
+    }
+
+    std::vector<uint8_t> takePixels() { return std::move(_pixels); }
+
+private:
+    uint32_t _srcWidth;
+    uint32_t _srcHeight;
+    uint32_t _width;
+    uint32_t _height;
+
+    std::vector<float> _sum;
+    uint32_t _rowCount = 0;
+
+    std::vector<uint8_t> _pixels;
+};
+
+
+// Builds the thumbnail of the first directory of a TIFF file. The captures have
+// a strip per row: a few rows are enough for each one of the thumbnail, the
+// others are not even read. Returns false when the file cannot be read.
+bool readTiffThumbnail(TIFF* tif, ThumbnailBuilder& thumbnail, uint32_t srcHeight, size_t samplesPerPixel)
+{
+    constexpr uint32_t MAX_ROWS = 4;
+
+    const tmsize_t rowSize = TIFFScanlineSize(tif);
+
+    std::vector<uint8_t> strip((size_t)TIFFStripSize(tif));
+    uint32_t loadedStrip = UINT32_MAX;
+
+    uint32_t rowsPerStrip = srcHeight;
+    TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rowsPerStrip);
+    rowsPerStrip = std::clamp(rowsPerStrip, 1u, srcHeight);
+
+    for (uint32_t y = 0; y < thumbnail.height(); y++) {
+        const uint32_t begin = thumbnail.firstRow(y);
+        const uint32_t rows  = thumbnail.firstRow(y + 1) - begin;
+        const uint32_t count = std::min(rows, MAX_ROWS);
+
+        for (uint32_t i = 0; i < count; i++) {
+            const uint32_t row = begin + i * rows / count;
+            const uint32_t iStrip = row / rowsPerStrip;
+
+            if (iStrip != loadedStrip) {
+                if (TIFFReadEncodedStrip(tif, iStrip, strip.data(), (tmsize_t)strip.size()) < 0) {
+                    return false;
+                }
+
+                loadedStrip = iStrip;
+            }
+
+            thumbnail.addRow(reinterpret_cast<const float*>(&strip[(size_t)(row % rowsPerStrip) * rowSize]), samplesPerPixel);
+        }
+
+        thumbnail.endRow(y);
+    }
+
+    return true;
 }
 
 
@@ -734,6 +861,71 @@ std::string Image::load_settings(const std::filesystem::path& filepath)
     }
 
     return settings;
+}
+
+
+void Image::load_thumbnail(
+    const std::filesystem::path& filepath,
+    uint32_t maxWidth, uint32_t maxHeight,
+    std::vector<uint8_t>& rgba,
+    uint32_t& width, uint32_t& height,
+    bool& hasSettings)
+{
+    if (lowercaseExtension(filepath) == ".exr") {
+        std::vector<float> rgb;
+        std::vector<float> z;
+        uint32_t srcWidth, srcHeight;
+        bool hasZBuffer;
+
+        load_exr(filepath, rgb, z, srcWidth, srcHeight, hasZBuffer);
+
+        ThumbnailBuilder thumbnail(srcWidth, srcHeight, maxWidth, maxHeight);
+
+        for (uint32_t y = 0; y < thumbnail.height(); y++) {
+            for (uint32_t row = thumbnail.firstRow(y); row < thumbnail.firstRow(y + 1); row++) {
+                thumbnail.addRow(&rgb[(size_t)row * srcWidth * 3], 3);
+            }
+
+            thumbnail.endRow(y);
+        }
+
+        width  = thumbnail.width();
+        height = thumbnail.height();
+        rgba   = thumbnail.takePixels();
+        hasSettings = !load_settings(filepath).empty();
+        return;
+    }
+
+    const std::unique_ptr<TIFF, decltype(&TIFFClose)> tif(openTiff(filepath, "r"), TIFFClose);
+
+    if (!tif) {
+        throw std::runtime_error("Failed to open TIFF file: " + filepath.u8string());
+    }
+
+    uint32_t srcWidth = 0;
+    uint32_t srcHeight = 0;
+    uint16_t samplesPerPixel = 1;
+    const char* settings = nullptr;
+
+    TIFFGetField(tif.get(), TIFFTAG_IMAGEWIDTH, &srcWidth);
+    TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &srcHeight);
+    TIFFGetFieldDefaulted(tif.get(), TIFFTAG_SAMPLESPERPIXEL, &samplesPerPixel);
+
+    if (!isFloatTiffDirectory(tif.get()) || TIFFIsTiled(tif.get()) || samplesPerPixel < 3 || srcWidth == 0 || srcHeight == 0) {
+        throw std::runtime_error("Unsupported TIFF format, 32 bit float RGB expected: " + filepath.u8string());
+    }
+
+    hasSettings = TIFFGetField(tif.get(), TiffTagSettings, &settings) && settings;
+
+    ThumbnailBuilder thumbnail(srcWidth, srcHeight, maxWidth, maxHeight);
+
+    if (!readTiffThumbnail(tif.get(), thumbnail, srcHeight, samplesPerPixel)) {
+        throw std::runtime_error("Failed to read TIFF file: " + filepath.u8string());
+    }
+
+    width  = thumbnail.width();
+    height = thumbnail.height();
+    rgba   = thumbnail.takePixels();
 }
 
 

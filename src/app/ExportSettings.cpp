@@ -1,0 +1,186 @@
+#include <app/ExportSettings.h>
+#include <app/Translation.h>
+
+#include <io/Image.h>
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+
+namespace {
+
+// Resamples (bilinear) an interleaved image through the crop / rotate
+// geometry. width and height are updated to the output size.
+std::vector<float> applyCrop(
+    const std::vector<float>& src,
+    unsigned int& width,
+    unsigned int& height,
+    unsigned int channels,
+    const ImageViewer::CropGeometry& crop)
+{
+    if (crop.isIdentity() ||
+        crop.imageWidth != (float)width ||
+        crop.imageHeight != (float)height) {
+        return src;
+    }
+
+    const unsigned int outWidth  = crop.outputWidth();
+    const unsigned int outHeight = crop.outputHeight();
+
+    std::vector<float> dst((size_t)outWidth * outHeight * channels);
+
+    auto fetch = [&](int x, int y, unsigned int c) {
+        x = std::clamp(x, 0, (int)width - 1);
+        y = std::clamp(y, 0, (int)height - 1);
+        return src[((size_t)y * width + x) * channels + c];
+    };
+
+    for (unsigned int y = 0; y < outHeight; ++y) {
+        for (unsigned int x = 0; x < outWidth; ++x) {
+            const ImVec2 p = crop.outputToImage(x, y);
+
+            const float fx = p.x - 0.5f;
+            const float fy = p.y - 0.5f;
+            const int x0 = (int)std::floor(fx);
+            const int y0 = (int)std::floor(fy);
+            const float tx = fx - (float)x0;
+            const float ty = fy - (float)y0;
+
+            for (unsigned int c = 0; c < channels; ++c) {
+                const float top    = fetch(x0, y0,     c) * (1.0f - tx) + fetch(x0 + 1, y0,     c) * tx;
+                const float bottom = fetch(x0, y0 + 1, c) * (1.0f - tx) + fetch(x0 + 1, y0 + 1, c) * tx;
+
+                dst[((size_t)y * outWidth + x) * channels + c] = top * (1.0f - ty) + bottom * ty;
+            }
+        }
+    }
+
+    width  = outWidth;
+    height = outHeight;
+
+    return dst;
+}
+
+} // namespace
+
+
+std::string ExportSettings::extension() const
+{
+    const std::string pattern = fileFilter().pattern;
+
+    return "." + pattern.substr(0, pattern.find(';'));
+}
+
+
+std::filesystem::path ExportSettings::withExtension(std::filesystem::path filepath) const
+{
+    const std::string ext = io::lowercaseExtension(filepath);
+    const std::string pattern = fileFilter().pattern;
+
+    if (ext.size() < 2 || (";" + pattern + ";").find(";" + ext.substr(1) + ";") == std::string::npos) {
+        filepath += extension();
+    }
+
+    return filepath;
+}
+
+
+void ExportSettings::controls()
+{
+    ImGui::Combo(trLabel("Format"), &format, "JPEG\0PNG\0TIFF\0OpenEXR\0BMP\0TGA\0");
+
+    if (format == JPEG) {
+        ImGui::SliderInt(trLabel("Quality"), &options.jpegQuality, 1, 100, "%d", ImGuiSliderFlags_AlwaysClamp);
+    }
+    else if (format == PNG || format == TIFF) {
+        const bool isTiff = format == TIFF;
+        int depthIndex = hdr() ? 2 : (options.bitDepth == 16) ? 1 : 0;
+
+        if (ImGui::Combo(trLabel("Bit Depth"), &depthIndex, trItems(isTiff ? "8 bits\00016 bits\00032 bits float (HDR)\0" : "8 bits\00016 bits\0"))) {
+            if (isTiff) {
+                tiffFloat = (depthIndex == 2);
+            }
+
+            if (depthIndex < 2) {
+                options.bitDepth = (depthIndex == 1) ? 16 : 8;
+            }
+        }
+    }
+
+    const bool isHDR = hdr();
+
+    if (isHDR) {
+        ImGui::TextDisabled("%s", tr("Linear HDR image, without tone mapping"));
+    }
+
+    // The HDR files are meant to be edited further: always full size.
+    ImGui::BeginDisabled(isHDR);
+
+    ImGui::Checkbox(trLabel("Resize"), &resize);
+
+    ImGui::BeginDisabled(!resize);
+
+    if (ImGui::InputInt(trLabel("Long Edge"), &longEdge, 10, 100)) {
+        longEdge = std::clamp(longEdge, 16, 32768);
+    }
+
+    ImGui::EndDisabled();
+
+    int sharpening = (int)options.sharpening;
+
+    if (ImGui::Combo(trLabel("Sharpening"), &sharpening, trItems("None\0Low\0Standard\0High\0"))) {
+        options.sharpening = (io::OutputSharpening)sharpening;
+    }
+
+    ImGui::EndDisabled();
+}
+
+
+void writeExport(
+    const std::filesystem::path& filepath,
+    RenderedImage image,
+    const ImageViewer::CropGeometry& crop,
+    const ExportSettings& settings,
+    const io::ImageMetadata& metadata)
+{
+    unsigned int width  = image.width;
+    unsigned int height = image.height;
+
+    if (!image.ldr.empty()) {
+        io::ExportOptions options = settings.options;
+        options.longEdge = settings.outputLongEdge();
+
+        const std::vector<float> rgb = applyCrop(io::decodeSRGB(image.ldr), width, height, 3, crop);
+
+        io::exportImage(filepath, rgb, width, height, options);
+    }
+    else {
+        // The depth follows the same crop / rotation as the color. Without a
+        // source depth, no depth layer is written.
+        if (!image.z.empty()) {
+            unsigned int widthZ  = width;
+            unsigned int heightZ = height;
+
+            image.z = applyCrop(image.z, widthZ, heightZ, 1, crop);
+        }
+
+        image.hdr = applyCrop(image.hdr, width, height, 4, crop);
+
+        const std::string ext = io::lowercaseExtension(filepath);
+
+        if (ext == ".exr") {
+            io::Image::save_exr(filepath, image.hdr, image.z, width, height);
+        }
+        else if (ext == ".tiff" || ext == ".tif") {
+            io::Image::save_tiff(filepath, image.hdr, image.z, width, height);
+        }
+        else {
+            throw std::runtime_error("Unsupported file extension for HDR export.");
+        }
+    }
+
+    io::embedMetadata(filepath, metadata);
+}

@@ -74,6 +74,9 @@ protected:
     // away. Safe to call from any thread.
     void wakeUp();
 
+    // Parent of the file dialogs.
+    SDL_Window* window() const { return _window; }
+
     const GPU::Device& device() const { return *_pDevice; }
     GPU::PipelineCache* pipelineCache() const { return _pPipelineCache; }
     std::string& gpuName() { return _gpuName; }

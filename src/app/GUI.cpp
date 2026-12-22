@@ -1,6 +1,7 @@
 #include <app/GUI.h>
 #include <app/AppIcon.h>
 #include <app/LanguageMenu.h>
+#include <app/RenderSettings.h>
 #include <app/Translation.h>
 #include <app/Widgets.h>
 #include <config.h>
@@ -39,58 +40,6 @@ struct BackgroundTaskGuard
     ~BackgroundTaskGuard() { --count; }
 };
 
-
-// Resamples (bilinear) an interleaved image through the crop / rotate
-// geometry. width and height are updated to the output size.
-std::vector<float> applyCrop(
-    const std::vector<float>& src,
-    unsigned int& width,
-    unsigned int& height,
-    unsigned int channels,
-    const ImageViewer::CropGeometry& crop)
-{
-    if (crop.isIdentity() ||
-        crop.imageWidth != (float)width ||
-        crop.imageHeight != (float)height) {
-        return src;
-    }
-
-    const unsigned int outWidth  = crop.outputWidth();
-    const unsigned int outHeight = crop.outputHeight();
-
-    std::vector<float> dst((size_t)outWidth * outHeight * channels);
-
-    auto fetch = [&](int x, int y, unsigned int c) {
-        x = std::clamp(x, 0, (int)width - 1);
-        y = std::clamp(y, 0, (int)height - 1);
-        return src[((size_t)y * width + x) * channels + c];
-    };
-
-    for (unsigned int y = 0; y < outHeight; ++y) {
-        for (unsigned int x = 0; x < outWidth; ++x) {
-            const ImVec2 p = crop.outputToImage(x, y);
-
-            const float fx = p.x - 0.5f;
-            const float fy = p.y - 0.5f;
-            const int x0 = (int)std::floor(fx);
-            const int y0 = (int)std::floor(fy);
-            const float tx = fx - (float)x0;
-            const float ty = fy - (float)y0;
-
-            for (unsigned int c = 0; c < channels; ++c) {
-                const float top    = fetch(x0, y0,     c) * (1.0f - tx) + fetch(x0 + 1, y0,     c) * tx;
-                const float bottom = fetch(x0, y0 + 1, c) * (1.0f - tx) + fetch(x0 + 1, y0 + 1, c) * tx;
-
-                dst[((size_t)y * outWidth + x) * channels + c] = top * (1.0f - ty) + bottom * ty;
-            }
-        }
-    }
-
-    width  = outWidth;
-    height = outHeight;
-
-    return dst;
-}
 
 // Flat, square toolbar button with a tooltip (also shown when disabled).
 // Stays on the same line for the next toolbar item.
@@ -306,6 +255,7 @@ bool sliderWithDefault(const char* label, int* value, int defaultValue, int minV
 
 GUI::GUI()
     : GUIBase()
+    , _library([this]() { wakeUp(); })
 {
     ImGuiIO& io = ImGui::GetIO();
     ImGuiStyle& style = ImGui::GetStyle();
@@ -365,6 +315,17 @@ GUI::GUI()
 
     _histogram = new Histogram(device(), *pipelineCache());
 
+    _thumbnails = new ThumbnailCache(device(), [this]() { wakeUp(); });
+
+    // On the transfer queue, not to slow down the rendering of the interface.
+    _batchExporter = new BatchExporter(
+        device(),
+        *pipelineCache(),
+        Queue::Transfer,
+        queueMutex(Queue::Transfer),
+        [this]() { wakeUp(); }
+    );
+
     registerSettingsHandler();
     initLanguageSettings();
 
@@ -381,6 +342,8 @@ GUI::~GUI()
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 
+    delete _batchExporter;
+
     // Not clean but we need to wait for the command buffer to finish before
     // destroying the image descriptor set while not having the handle for 
     // the command buffer fence.
@@ -393,6 +356,7 @@ GUI::~GUI()
         _pDocument = nullptr;
     }
 
+    delete _thumbnails;
     delete _imageProcessingRenderer;
     delete _histogram;
     delete  _processedImageHDR;
@@ -415,12 +379,15 @@ void GUI::render(
         cmdComputeHistogram(commandBuffer);
     }
 
+    _thumbnails->cmdUpdate(commandBuffer);
+
     ImGuiIO& io = ImGui::GetIO();
 
     beginMainWindow();
     menuBar();
     toolbar();
     shortcuts();
+    libraryShortcuts();
 
     // Host a dockspace inside the main window so the image viewer and any
     // future panels can be docked around each other.
@@ -453,6 +420,7 @@ void GUI::render(
         }
 
         dockHistogramPanel();
+        dockLibraryPanel();
     }
 
     ImGui::DockSpace(dockSpaceId);
@@ -461,6 +429,7 @@ void GUI::render(
     controlsPanel();
     masksPanel();
     historyPanel();
+    libraryPanel();
 
     if (hasImage) {
         imageViewer();
@@ -471,8 +440,14 @@ void GUI::render(
 
         trackEdits();
     }
+    else {
+        emptyViewer();
+    }
 
     exportPopup();
+    batchExportPopup();
+    renamePopup();
+    stopBatchExportPopup();
     savePresetPopup();
     unsavedChangesPopup();
     errorPopup();
@@ -557,14 +532,7 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
     // The vignette follows the crop.
     const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
 
-    float cosAngle, sinAngle;
-    crop.rotation(cosAngle, sinAngle);
-
-    _imageProcessingRenderer->setVignetteFrame(
-        vec2(0.5f * (crop.min.x + crop.max.x), 0.5f * (crop.min.y + crop.max.y)),
-        vec2(0.5f * (crop.max.x - crop.min.x), 0.5f * (crop.max.y - crop.min.y)),
-        cosAngle, sinAngle
-    );
+    applyVignetteFrame(*_imageProcessingRenderer, crop);
 
     updateDisplayImage();
 
@@ -814,6 +782,9 @@ void GUI::menuBar()
             if (ImGui::MenuItem(ICON_MD_SAVE        " Save",      "Ctrl+S",       nullptr, hasImage))     { requestSaveFile(); }
             if (ImGui::MenuItem(ICON_MD_SAVE_AS     " Save As...", "Ctrl+Shift+S", nullptr, hasImage))    { requestSaveAsFile(); }
             if (ImGui::MenuItem(ICON_MD_IOS_SHARE   " Export...", "Ctrl+E",       nullptr, hasImage))     { _openExportPopup = true; }
+            if (ImGui::MenuItem(trLabel(ICON_MD_COLLECTIONS, "Batch Export..."), nullptr, nullptr, canStartBatchExport())) {
+                requestBatchExport(_library.selectionOrShown());
+            }
             ImGui::Separator();
             if (ImGui::MenuItem(ICON_MD_EXIT_TO_APP " Exit",      "Alt+F4"))                              { quit(); }
             ImGui::EndMenu();
@@ -856,6 +827,10 @@ void GUI::menuBar()
             if (ImGui::MenuItem(ICON_MD_COMPARE    " Show Original", "B", _showOriginal, documentReady()))         { setShowOriginal(!_showOriginal); }
             hdrMenuItem();
             if (ImGui::MenuItem(ICON_MD_HISTORY    " History",       nullptr, _showHistory))                       { _showHistory = !_showHistory; }
+            if (ImGui::MenuItem(trLabel(ICON_MD_PHOTO_LIBRARY, "Library"),   nullptr, _showLibrary))                       { _showLibrary = !_showLibrary; }
+            ImGui::Separator();
+            if (ImGui::MenuItem(trLabel(ICON_MD_ARROW_BACK,    "Previous Image"), "Left",  nullptr, !_library.shown().empty())) { openNeighbour(-1); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_ARROW_FORWARD, "Next Image"),     "Right", nullptr, !_library.shown().empty())) { openNeighbour(1); }
             ImGui::EndMenu();
         }
 
@@ -1075,6 +1050,8 @@ void GUI::toolbar()
         ImGui::SameLine(0.0f, ImGui::GetFontSize());
         ImGui::TextDisabled("%s%s", _documentPath.filename().u8string().c_str(), hasUnsavedChanges() ? " *" : "");
     }
+
+    batchExportProgress();
 
     ImGui::EndChild();
 
@@ -2078,44 +2055,7 @@ void GUI::applySettings()
     const ImageSettings& settings = _showOriginal ? _defaultSettings : _settings;
     ImageProcessingRenderer& renderer = *_imageProcessingRenderer;
 
-    renderer.setTemperature(settings.temperature);
-    renderer.setTint(settings.tint);
-    renderer.setExposure(settings.exposure);
-    renderer.setContrast(settings.contrast);
-    renderer.setHighlights(settings.highlights);
-    renderer.setShadows(settings.shadows);
-    renderer.setWhites(settings.whites);
-    renderer.setBlacks(settings.blacks);
-    renderer.setTexture(settings.texture);
-    renderer.setClarity(settings.clarity);
-    renderer.setVibrance(settings.vibrance);
-    renderer.setSaturation(settings.saturation);
-    renderer.setGamma(settings.gamma);
-    renderer.setToneMapping((ToneMapping)settings.toneMapping);
-
-    renderer.setToneCurves(settings.toneCurves);
-    renderer.setColorMixer(settings.mixerHue, settings.mixerSaturation, settings.mixerLuminance);
-
-    renderer.setBloomMix(settings.bloomMix);
-    renderer.setHalation(settings.halation);
-    renderer.setDiffractionSpikes(settings.diffractionSpikes, settings.diffractionLength);
-    renderer.setGlareThreshold(settings.glareThreshold);
-    renderer.setChromaticAberration(settings.chromaticAberration);
-    renderer.setVignette(settings.vignette, settings.vignetteMidpoint, settings.vignetteFeather, settings.vignetteRoundness);
-    renderer.setGrain(settings.grain, settings.grainSize, settings.grainRoughness);
-
-    renderer.setDepthOfFieldBlur(settings.depthOfFieldBlur);
-    renderer.setDepthOfFieldRange(settings.depthOfFieldRange);
-    renderer.setDepthOfFieldHighQuality(settings.depthOfFieldQuality == 1);
-    renderer.setApertureBladeCount(settings.apertureBlades ? settings.apertureBladeCount : 0);
-    renderer.setApertureRotation(settings.apertureRotation);
-    renderer.setApertureBladeCurvature(settings.apertureCurvature);
-
-    renderer.setFogAmount(settings.fogAmount);
-    renderer.setFogDistance(settings.fogDistance);
-    renderer.setFogSoftness(settings.fogSoftness);
-    renderer.setFogColor(settings.fogColor);
-    renderer.setFogSky(settings.fogSky);
+    applyAdjustments(renderer, settings);
 
     applyMasks();
 
@@ -2227,9 +2167,11 @@ void GUI::setFocusPoint(const ImVec2& imagePoint)
 
 void GUI::eventFileDropped(const std::filesystem::path& filepath)
 {
-    const std::string ext = io::lowercaseExtension(filepath);
-
-    if (ext == ".tiff" || ext == ".tif" || ext == ".exr") {
+    if (std::filesystem::is_directory(filepath)) {
+        _library.setFolder(filepath);
+        _showLibrary = true;
+    }
+    else if (CaptureLibrary::isSupported(filepath)) {
         // Opened before the next frame, see eventBeforeFrame()
         _pendingOpenPath = filepath;
     }
@@ -2298,14 +2240,16 @@ void GUI::eventExportFile(SDL_Window* parent)
         return;
     }
 
+    const std::string defaultName = exportName(documentCapture()) + _exportSettings.extension();
+
     // Export file dialog, for the format chosen in the export popup
     SDL_ShowSaveFileDialog(
         GUI::onFileExport,          // callback
         this,                       // userdata
         parent,                     // parent window
-        &exportFilters[_exportFormat],
+        &_exportSettings.fileFilter(),
         1,
-        nullptr                      // default location
+        defaultName.c_str()         // default location
     );
 }
 
@@ -2393,7 +2337,17 @@ void GUI::eventBeforeFrame()
         savePath.swap(_dialogSavePath);
         exportPath.swap(_dialogExportPath);
         saveCancelled = std::exchange(_dialogSaveCancelled, false);
+
+        if (!_dialogLibraryFolder.empty()) {
+            _library.setFolder(std::exchange(_dialogLibraryFolder, {}));
+        }
+
+        if (!_dialogBatchFolder.empty()) {
+            _batchFolder = std::exchange(_dialogBatchFolder, {});
+        }
     }
+
+    _library.update();
 
     std::optional<SaveResult> saveResult;
 
@@ -2438,7 +2392,7 @@ void GUI::eventBeforeFrame()
         _pendingExportPath.clear();
     }
 
-    if ((_quitRequested || !_pendingOpenPath.empty()) && confirmClose()) {
+    if ((_quitRequested || !_pendingOpenPath.empty()) && confirmClose() && (!_quitRequested || confirmStopBatchExport())) {
         if (_quitRequested) {
             GUIBase::quit();
         }
@@ -2535,52 +2489,9 @@ void GUI::exportPopup()
     if (ImGui::BeginPopupModal("Export", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::PushItemWidth(ImGui::GetFontSize() * 12.0f);
 
-        ImGui::Combo("Format", &_exportFormat, "JPEG\0PNG\0TIFF\0OpenEXR\0BMP\0TGA\0");
+        exportNamingCombo();
 
-        if (_exportFormat == ExportJPEG) {
-            ImGui::SliderInt("Quality", &_exportOptions.jpegQuality, 1, 100, "%d", ImGuiSliderFlags_AlwaysClamp);
-        }
-        else if (_exportFormat == ExportPNG || _exportFormat == ExportTIFF) {
-            const bool isTiff = _exportFormat == ExportTIFF;
-            int depthIndex = exportsHDR() ? 2 : (_exportOptions.bitDepth == 16) ? 1 : 0;
-
-            if (ImGui::Combo("Bit Depth", &depthIndex, isTiff ? "8 bits\00016 bits\00032 bits float (HDR)\0" : "8 bits\00016 bits\0")) {
-                if (isTiff) {
-                    _exportTiffFloat = (depthIndex == 2);
-                }
-
-                if (depthIndex < 2) {
-                    _exportOptions.bitDepth = (depthIndex == 1) ? 16 : 8;
-                }
-            }
-        }
-
-        const bool hdr = exportsHDR();
-
-        if (hdr) {
-            ImGui::TextDisabled("Linear HDR image, without tone mapping");
-        }
-
-        // The HDR files are meant to be edited further: always full size.
-        ImGui::BeginDisabled(hdr);
-
-        ImGui::Checkbox("Resize", &_exportResize);
-
-        ImGui::BeginDisabled(!_exportResize);
-
-        if (ImGui::InputInt("Long Edge", &_exportLongEdge, 10, 100)) {
-            _exportLongEdge = std::clamp(_exportLongEdge, 16, 32768);
-        }
-
-        ImGui::EndDisabled();
-
-        int sharpening = (int)_exportOptions.sharpening;
-
-        if (ImGui::Combo("Sharpening", &sharpening, "None\0Low\0Standard\0High\0")) {
-            _exportOptions.sharpening = (io::OutputSharpening)sharpening;
-        }
-
-        ImGui::EndDisabled();
+        _exportSettings.controls();
 
         ImGui::PopItemWidth();
 
@@ -2588,7 +2499,7 @@ void GUI::exportPopup()
 
         uint32_t width  = crop.outputWidth();
         uint32_t height = crop.outputHeight();
-        io::fitLongEdge(width, height, (_exportResize && !hdr) ? (uint32_t)_exportLongEdge : 0);
+        io::fitLongEdge(width, height, _exportSettings.outputLongEdge());
 
         ImGui::TextDisabled("%u x %u pixels", width, height);
 
@@ -2615,6 +2526,9 @@ bool GUI::isBusy() const
     // Loading or exporting, or an image still to render, such as after an
     // export.
     return _backgroundTasks > 0
+        || _library.isBusy()
+        || _thumbnails->isBusy()
+        || _batchExporter->isRunning()
         || (_documentLoaded && _imageProcessingRenderer->needsRender());
 }
 
@@ -2708,6 +2622,9 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
     }
 
     ++_documentIndex;
+    _documentPath = filepath;
+
+    _library.setFolder(filepath.parent_path());
 
     // The loader takes the document lock itself: until it does, this flag
     // keeps any other open request away.
@@ -2739,7 +2656,6 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
             }
 
             try {
-            _documentPath = filepath;
             _documentSettings = io::Image::load_settings(filepath);
 
             _pDocument = new Document(
@@ -2944,36 +2860,28 @@ std::vector<float> GUI::downloadImage(GPU::Image& image)
 }
 
 
-void GUI::exportDocument(std::filesystem::path filepath)
+void GUI::exportDocument(const std::filesystem::path& filepath)
 {
-    // The extension decides of the format of the file: append the one of the
-    // chosen format unless the file already has it.
-    const std::string ext = io::lowercaseExtension(filepath);
-    const std::string pattern = exportFilters[_exportFormat].pattern;
+    const std::filesystem::path exportPath = _exportSettings.withExtension(filepath);
 
-    if (ext.size() < 2 || (";" + pattern + ";").find(";" + ext.substr(1) + ";") == std::string::npos) {
-        filepath += "." + pattern.substr(0, pattern.find(';'));
-    }
-
-    if (exportsHDR()) {
-        exportHDR(filepath);
+    if (_exportSettings.hdr()) {
+        exportHDR(exportPath);
     }
     else {
-        io::ExportOptions options = _exportOptions;
-        options.longEdge = _exportResize ? (uint32_t)_exportLongEdge : 0;
-
-        exportLDR(filepath, options);
+        exportLDR(exportPath);
     }
 }
 
 
-void GUI::exportLDR(const std::filesystem::path& filepath, const io::ExportOptions& options)
+void GUI::exportLDR(const std::filesystem::path& filepath)
 {
     const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
+    const ExportSettings settings = _exportSettings;
+    const io::ImageMetadata metadata = captureMetadata(documentCapture());
 
     ++_backgroundTasks;
 
-    std::thread([this, filepath, options, crop]() {
+    std::thread([this, filepath, crop, settings, metadata]() {
         BackgroundTaskGuard guard{ _backgroundTasks };
 
         std::unique_lock lockDocument(_documentMutex);
@@ -3063,8 +2971,10 @@ void GUI::exportLDR(const std::filesystem::path& filepath, const io::ExportOptio
                 std::memcpy(imageData.data(), transferBuffer.mappedMemory(), imageData.size() * sizeof(uint16_t));
             }
 
-            unsigned int outWidth  = _processedImageLDR->width();
-            unsigned int outHeight = _processedImageLDR->height();
+            RenderedImage image;
+            image.width  = _processedImageLDR->width();
+            image.height = _processedImageLDR->height();
+            image.ldr    = std::move(imageData);
 
             // The copy left the image in a transfer layout: render it again.
             _imageProcessingRenderer->invalidate();
@@ -3074,15 +2984,7 @@ void GUI::exportLDR(const std::filesystem::path& filepath, const io::ExportOptio
             lockDocument.unlock();
 
             // Save image to disk
-            const std::vector<float> rgb = applyCrop(io::decodeSRGB(imageData), outWidth, outHeight, 3, crop);
-
-            io::exportImage(
-                filepath,
-                rgb,
-                outWidth,
-                outHeight,
-                options
-            );
+            writeExport(filepath, std::move(image), crop, settings, metadata);
         }
         catch (const std::exception& e) {
             setErrorMessage("Failed to save image: " + std::string(e.what()));
@@ -3094,10 +2996,12 @@ void GUI::exportLDR(const std::filesystem::path& filepath, const io::ExportOptio
 void GUI::exportHDR(const std::filesystem::path& filepath)
 {
     const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
+    const ExportSettings settings = _exportSettings;
+    const io::ImageMetadata metadata = captureMetadata(documentCapture());
 
     ++_backgroundTasks;
 
-    std::thread([this, filepath, crop]() {
+    std::thread([this, filepath, crop, settings, metadata]() {
         BackgroundTaskGuard guard{ _backgroundTasks };
 
         std::unique_lock lockDocument(_documentMutex);
@@ -3222,8 +3126,11 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
                 }
             }
 
-            unsigned int outWidth  = _processedImageHDR->width();
-            unsigned int outHeight = _processedImageHDR->height();
+            RenderedImage image;
+            image.width  = _processedImageHDR->width();
+            image.height = _processedImageHDR->height();
+            image.hdr    = std::move(imageDataRGB);
+            image.z      = std::move(imageDataZ);
 
             // The copy left the image in a transfer layout: render it again.
             _imageProcessingRenderer->invalidate();
@@ -3233,40 +3140,7 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
             lockDocument.unlock();
 
             // Save image to disk
-            const std::string ext = io::lowercaseExtension(filepath);
-
-            // The depth follows the same crop / rotation as the color. Without
-            // a source depth, no depth layer is written.
-            if (hasZBuffer) {
-                unsigned int widthZ  = outWidth;
-                unsigned int heightZ = outHeight;
-
-                imageDataZ = applyCrop(imageDataZ, widthZ, heightZ, 1, crop);
-            }
-
-            imageDataRGB = applyCrop(imageDataRGB, outWidth, outHeight, 4, crop);
-
-            if (ext == ".exr") {
-                io::Image::save_exr(
-                    filepath,
-                    imageDataRGB,
-                    imageDataZ,
-                    outWidth,
-                    outHeight
-                );
-            }
-            else if (ext == ".tiff" || ext == ".tif") {
-                io::Image::save_tiff(
-                    filepath,
-                    imageDataRGB,
-                    imageDataZ,
-                    outWidth,
-                    outHeight
-                );
-            }
-            else {
-                throw std::runtime_error("Unsupported file extension for HDR export.");
-            }
+            writeExport(filepath, std::move(image), crop, settings, metadata);
         }
         catch (const std::exception& e) {
             setErrorMessage("Failed to save image: " + std::string(e.what()));

@@ -1,15 +1,19 @@
 #pragma once
 
+#include <app/BatchExporter.h>
+#include <app/CaptureLibrary.h>
 #include <app/EditHistory.h>
+#include <app/ExportSettings.h>
 #include <app/GUIBase.h>
 #include <app/HistogramView.h>
 #include <app/ImageSettings.h>
 #include <app/ImageViewer.h>
+#include <app/LibraryPanel.h>
 #include <app/MaskTool.h>
 #include <app/PresetLibrary.h>
+#include <app/ThumbnailCache.h>
 #include <app/ToneCurveEditor.h>
 #include <io/Document.h>
-#include <io/ImageExport.h>
 #include <renderer/ImageProcessingRenderer.h>
 #include <renderpass/Histogram.h>
 
@@ -17,6 +21,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 
 class GUI : public GUIBase
@@ -128,6 +133,9 @@ private:
     // Renders the loaded image inside a dockable window (see ImageViewer).
     void imageViewer();
 
+    // Keeps the window of the viewer in place while there is no image.
+    void emptyViewer();
+
     // Asks for the export options in a modal popup, then for the file.
     void exportPopup();
 
@@ -143,6 +151,52 @@ private:
 
     // Renders the list of the edits, click on one to go back to it.
     void historyPanel();
+
+    // Renders the library of captures inside a dockable window, below the
+    // viewer by default.
+    void libraryPanel();
+    void dockLibraryPanel();
+
+    // Previous / next image and ratings. Also available while an image is
+    // being loaded, to go through the library quickly.
+    void libraryShortcuts();
+
+    // Opens the image after (offset 1) or before (offset -1) the current one in
+    // the library.
+    void openNeighbour(int offset);
+
+    // Gives a rating to some captures.
+    void rateCaptures(const std::vector<Capture>& captures, int rating);
+
+    // Asks for a confirmation, then renames captures from their date and place.
+    void renamePopup();
+    void renameCaptures();
+
+    // Capture of the current document, even when it is not in the library.
+    Capture documentCapture() const;
+
+    // Description of the capture for the exported files.
+    static io::ImageMetadata captureMetadata(const Capture& capture);
+
+    // Name of the exported file of a capture, without extension, with the way
+    // to name them chosen in exportNamingCombo().
+    std::string exportName(const Capture& capture) const;
+    void exportNamingCombo();
+
+    // Asks for the options of the export of several captures.
+    void requestBatchExport(std::vector<Capture> captures);
+    void batchExportPopup();
+    void startBatchExport();
+    void batchExportProgress();
+    bool canStartBatchExport() const { return !_library.shown().empty() && !_batchExporter->isRunning(); }
+
+    // Folder of the exported files, next to the captures by default.
+    std::filesystem::path batchExportFolder() const;
+
+    // True when no batch is running, otherwise asks the user before stopping
+    // it.
+    bool confirmStopBatchExport();
+    void stopBatchExportPopup();
 
     // Asks what to do with the unsaved changes before closing the document.
     void unsavedChangesPopup();
@@ -211,6 +265,18 @@ private:
         int filter
     );
 
+    static void SDLCALL onLibraryFolder(
+        void* userdata,
+        const char* const* filelist,
+        int filter
+    );
+
+    static void SDLCALL onBatchFolder(
+        void* userdata,
+        const char* const* filelist,
+        int filter
+    );
+
     // Starts loading a document in the background. Returns false, doing
     // nothing, when another document is still loading or exporting.
     bool openDocument(const std::filesystem::path& filepath);
@@ -223,8 +289,8 @@ private:
     std::vector<float> downloadImage(GPU::Image& image);
 
     // Exports the image with its edits, with the options of the export popup.
-    void exportDocument(std::filesystem::path filepath);
-    void exportLDR(const std::filesystem::path& filepath, const io::ExportOptions& options);
+    void exportDocument(const std::filesystem::path& filepath);
+    void exportLDR(const std::filesystem::path& filepath);
     void exportHDR(const std::filesystem::path& filepath);
 
     ImFont* _fontMainWindowEurocaps = nullptr;
@@ -272,6 +338,8 @@ private:
     std::filesystem::path _dialogOpenPath;
     std::filesystem::path _dialogSavePath;
     std::filesystem::path _dialogExportPath;
+    std::filesystem::path _dialogLibraryFolder;
+    std::filesystem::path _dialogBatchFolder;
     bool _dialogSaveCancelled = false;
 
     // Document to open as soon as the previous load or export is done.
@@ -324,9 +392,11 @@ private:
     // Depth of field, needs the ZBuffer of the document.
     bool _hasZBuffer        = false;
 
-    // Opened file, and settings found in its metadata. Written by the loader
-    // before the document is marked as loaded.
+    // Opened file, or the one being loaded.
     std::filesystem::path _documentPath;
+
+    // Settings found in the metadata of the file. Written by the loader before
+    // the document is marked as loaded.
     std::string _documentSettings;
 
     // Incremented for each opened document.
@@ -367,30 +437,38 @@ private:
     bool _quitRequested = false;
 
     // Export options, kept from one export to the next.
-    enum ExportFormat : int
+    enum ExportNaming : int
     {
-        ExportJPEG = 0,
-        ExportPNG,
-        ExportTIFF,
-        ExportOpenEXR,
-        ExportBMP,
-        ExportTGA,
-        ExportFormatCount
+        NamingOriginal = 0,     // Name of the capture
+        NamingPlace             // Date and place of the capture
     };
 
-    // True when the export is a linear HDR image, with the ZBuffer if any,
-    // instead of an image as displayed.
-    bool exportsHDR() const
-    {
-        return _exportFormat == ExportOpenEXR || (_exportFormat == ExportTIFF && _exportTiffFloat);
-    }
-
     bool _openExportPopup = false;
-    int _exportFormat = ExportJPEG;
-    bool _exportTiffFloat = false;
-    bool _exportResize = false;
-    int _exportLongEdge = 1920;
-    io::ExportOptions _exportOptions;
+    ExportSettings _exportSettings;
+    int _exportNaming = NamingOriginal;
+
+    // Library
+    CaptureLibrary _library;
+    LibraryPanel _libraryPanel;
+    ThumbnailCache* _thumbnails = nullptr;
+    bool _showLibrary = true;
+
+    // Captures to rename, waiting for the confirmation.
+    std::vector<Capture> _renamedCaptures;
+    bool _openRenamePopup = false;
+
+    // Batch export: captures, preset (empty for the settings of each image) and
+    // folder (empty for the default one).
+    BatchExporter* _batchExporter = nullptr;
+    std::vector<Capture> _batchCaptures;
+    std::string _batchPreset;
+    std::filesystem::path _batchFolder;
+    bool _openBatchPopup = false;
+    bool _openStopBatchPopup = false;
+
+    // Result of the last batch, shown for a while in the toolbar.
+    std::string _batchMessage;
+    Uint64 _batchMessageEnd = 0;
 
     // Ensures the default docking layout is only built on first launch.
     bool _dockLayoutInitialized = false;
@@ -399,15 +477,5 @@ private:
     static constexpr SDL_DialogFileFilter saveFilters[] = {
         { "TIFF", "tiff" },
         { "OpenEXR", "exr" }
-    };
-
-    // Indexed by ExportFormat.
-    static constexpr SDL_DialogFileFilter exportFilters[ExportFormatCount] = {
-        { "JPEG", "jpg;jpeg" },
-        { "PNG", "png" },
-        { "TIFF", "tiff;tif" },
-        { "OpenEXR", "exr" },
-        { "BMP", "bmp" },
-        { "Truevision TGA", "tga" }
     };
 };
