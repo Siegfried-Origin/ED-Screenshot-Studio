@@ -381,9 +381,6 @@ private:
     void exportLDR(const std::filesystem::path& filepath);
     void exportHDR(const std::filesystem::path& filepath);
 
-    ImFont* _fontMainWindowEurocaps = nullptr;
-    ImFont* _fontMainWindowEurostile = nullptr;
-
     Document* _pDocument = nullptr;
     GPU::Image* _processedImageHDR = nullptr;
     GPU::Image* _processedImageLDR = nullptr;

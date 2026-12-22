@@ -9,8 +9,6 @@
 
 #include <fonts/icons.h>
 #include <fonts/IconsMaterialDesign.h>
-#include <fonts/eurostile.h>
-#include <fonts/eurocaps.h>
 
 #include <io/FileName.h>
 #include <io/Image.h>
@@ -201,36 +199,6 @@ GUI::GUI()
     cfgIcons.PixelSnapH = true;
     cfgIcons.GlyphMinAdvanceX = fontSize;
     cfgIcons.GlyphOffset.y = iconFontSize / 6.f;
-
-    io.Fonts->AddFontFromMemoryCompressedTTF(
-        Icons_compressed_data,
-        Icons_compressed_size,
-        iconFontSize,
-        &cfgIcons
-    );
-
-    // Eurocaps
-    float eurocapsFontSize = style.FontScaleDpi * 26.f;
-
-    _fontMainWindowEurocaps = io.Fonts->AddFontFromMemoryCompressedTTF(
-        EUROCAPS_compressed_data,
-        EUROCAPS_compressed_size,
-        eurocapsFontSize
-    );
-
-    io.Fonts->AddFontFromMemoryCompressedTTF(
-        Icons_compressed_data,
-        Icons_compressed_size,
-        iconFontSize,
-        &cfgIcons
-    );
-
-    // Eurostile
-    _fontMainWindowEurostile = io.Fonts->AddFontFromMemoryCompressedTTF(
-        Eurostile_compressed_data,
-        Eurostile_compressed_size,
-        fontSize
-    );
 
     io.Fonts->AddFontFromMemoryCompressedTTF(
         Icons_compressed_data,

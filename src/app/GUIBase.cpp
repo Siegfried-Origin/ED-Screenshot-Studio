@@ -5,8 +5,6 @@
 #include <fonts/icons.h>
 #include <fonts/inter.h>
 #include <fonts/IconsMaterialDesign.h>
-#include <fonts/eurostile.h>
-#include <fonts/eurocaps.h>
 
 #include <vkutils/util.h>
 
