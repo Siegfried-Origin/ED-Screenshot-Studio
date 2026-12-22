@@ -5,8 +5,8 @@ Lists, for each catalog (src/app/Translation*.cpp):
 - the translations of texts which are no longer in the code;
 - the formats whose arguments differ from the ones of the English text.
 
-Texts are found in the calls to tr(), trLabel(), trItems() and trPrefix(), and
-in the tables of names which are translated when they are shown (see TABLES).
+Texts are found in the calls to tr(), trLabel(), trItems(), trPrefix() and
+countText(), and in the tables of names which are translated when they are shown (see TABLES).
 
 Usage: python tools/check_translations.py
 """
@@ -101,7 +101,7 @@ def used_texts():
             if text:
                 texts.setdefault(text, name)
 
-        for function in ("tr", "trLabel", "trPrefix", "trItems"):
+        for function in ("tr", "trLabel", "trPrefix", "trItems", "countText"):
             for arguments in call_arguments(code, function):
                 for literals in re.findall(LITERALS, arguments):
                     if function == "trItems":
