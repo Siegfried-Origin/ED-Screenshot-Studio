@@ -522,6 +522,124 @@ void savePng16(
     }
 }
 
+// Replaces the settings in the metadata of a TIFF file. Only the directory of
+// the image is written again, at the end of the file.
+void replaceTiffSettings(const std::filesystem::path& filepath, const std::string& settings)
+{
+    const TiffPointer tif(openTiff(filepath, "r+"), TIFFClose);
+
+    if (!tif) {
+        throw std::runtime_error("Failed to open TIFF file for writing: " + filepath.u8string());
+    }
+
+    if (!TIFFSetField(tif.get(), TiffTagSettings, settings.c_str()) ||
+        !TIFFRewriteDirectory(tif.get()) ||
+        !TIFFFlush(tif.get())) {
+        throw std::runtime_error("Failed to write TIFF file: " + filepath.u8string());
+    }
+}
+
+
+// Copies an EXR file with other settings in its header. The pixels follow the
+// header and a table of their offsets in the file: they are moved together.
+void copyExrWithSettings(
+    const std::filesystem::path& source,
+    const std::filesystem::path& destination,
+    const std::string& settings)
+{
+    constexpr size_t MAGIC_AND_VERSION_SIZE = 8;
+
+    std::ifstream input(source, std::ios::binary);
+
+    if (!input) {
+        throw std::runtime_error("Failed to open file: " + source.u8string());
+    }
+
+    const uint64_t fileSize = std::filesystem::file_size(source);
+
+    const auto throwInvalid = [&]() {
+        throw std::runtime_error("Not a valid EXR file: " + source.u8string());
+    };
+
+    // Attributes: name, type, size and value, up to an empty name.
+    std::string header(MAGIC_AND_VERSION_SIZE, '\0');
+    input.read(header.data(), (std::streamsize)header.size());
+
+    const auto appendAttribute = [&](const std::string& name, const std::string& type, const std::string& value) {
+        const int32_t size = (int32_t)value.size();
+
+        header.append(name.c_str(), name.size() + 1);
+        header.append(type.c_str(), type.size() + 1);
+        header.append(reinterpret_cast<const char*>(&size), sizeof(size));
+        header.append(value);
+    };
+
+    std::string name;
+
+    while (std::getline(input, name, '\0') && !name.empty()) {
+        std::string type;
+        int32_t size = 0;
+
+        std::getline(input, type, '\0');
+        input.read(reinterpret_cast<char*>(&size), sizeof(size));
+
+        if (!input || size < 0 || (uint64_t)size > fileSize) {
+            throwInvalid();
+        }
+
+        std::string value((size_t)size, '\0');
+        input.read(value.data(), size);
+
+        if (name != ExrAttributeSettings) {
+            appendAttribute(name, type, value);
+        }
+    }
+
+    if (!input) {
+        throwInvalid();
+    }
+
+    appendAttribute(ExrAttributeSettings, "string", settings);
+    header.push_back('\0');
+
+    // The table ends where the pixels start. An offset is missing when the
+    // writing of the file was interrupted.
+    const uint64_t tableStart = (uint64_t)input.tellg();
+    uint64_t pixelsStart = fileSize;
+    std::vector<uint64_t> offsets;
+
+    while (tableStart + offsets.size() * sizeof(uint64_t) < pixelsStart) {
+        uint64_t offset = 0;
+        input.read(reinterpret_cast<char*>(&offset), sizeof(offset));
+
+        if (!input || offset <= tableStart || offset >= fileSize) {
+            throwInvalid();
+        }
+
+        offsets.push_back(offset);
+        pixelsStart = std::min(pixelsStart, offset);
+    }
+
+    if (tableStart + offsets.size() * sizeof(uint64_t) != pixelsStart) {
+        throwInvalid();
+    }
+
+    for (uint64_t& offset : offsets) {
+        offset = offset - tableStart + header.size();
+    }
+
+    std::ofstream output(destination, std::ios::binary);
+
+    output.write(header.data(), (std::streamsize)header.size());
+    output.write(reinterpret_cast<const char*>(offsets.data()), (std::streamsize)(offsets.size() * sizeof(uint64_t)));
+    output << input.rdbuf();
+    output.close();
+
+    if (!output) {
+        throw std::runtime_error("Failed to write file: " + destination.u8string());
+    }
+}
+
 } // namespace
 
 
@@ -961,6 +1079,21 @@ std::string Image::load_settings(const std::filesystem::path& filepath)
     }
 
     return settings;
+}
+
+
+void Image::copy_with_settings(
+    const std::filesystem::path& source,
+    const std::filesystem::path& destination,
+    const std::string& settings)
+{
+    if (lowercaseExtension(source) == ".exr") {
+        copyExrWithSettings(source, destination, settings);
+        return;
+    }
+
+    std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing);
+    replaceTiffSettings(destination, settings);
 }
 
 

@@ -276,10 +276,8 @@ void GUI::renameCaptures()
             const std::filesystem::path renamed = _library.rename(capture.filepath);
 
             // The current image follows its file.
-            for (std::filesystem::path* filepath : { &_documentPath, &_savedFilePath }) {
-                if (*filepath == capture.filepath) {
-                    *filepath = renamed;
-                }
+            if (_documentPath == capture.filepath) {
+                _documentPath = renamed;
             }
         }
         catch (const std::exception& e) {

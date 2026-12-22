@@ -587,12 +587,11 @@ void GUI::initDocument()
     _retouchTool.clearSelection();
 
     ImageSettings settings = _defaultSettings;
-    const bool hasSettings = parseSettings(_documentSettings, settings);
+    parseSettings(_documentSettings, settings);
 
     setSettings(settings);
 
     _savedSettings = _settings;
-    _savedFilePath = hasSettings ? _documentPath : std::filesystem::path();
 
     _history.reset(_settings);
     _editName.clear();
@@ -2645,15 +2644,9 @@ void GUI::eventOpenFile(SDL_Window* parent)
 
 void GUI::eventSaveFile(SDL_Window* parent)
 {
-    if (!documentReady()) {
-        return;
-    }
-
-    if (_savedFilePath.empty()) {
-        eventSaveAsFile(parent);
-    }
-    else {
-        saveDocument(_savedFilePath);
+    // Written in the opened file itself: its image does not change.
+    if (hasUnsavedChanges()) {
+        saveDocument(_documentPath);
     }
 }
 
@@ -2664,8 +2657,12 @@ void GUI::eventSaveAsFile(SDL_Window* parent)
         return;
     }
 
-    // Starts from the opened file: writing over it keeps its image as is.
-    const std::string defaultPath = _documentPath.u8string();
+    // Proposes the name of a copy: Save writes in the opened file.
+    const std::string defaultPath = io::uniquePath(
+        _documentPath.parent_path(),
+        _documentPath.stem().u8string(),
+        _documentPath.extension().u8string()
+    ).u8string();
 
     // Save As file dialog
     SDL_ShowSaveFileDialog(
@@ -2806,8 +2803,7 @@ void GUI::eventBeforeFrame()
 
         if (saveResult->success && saveResult->documentIndex == _documentIndex) {
             _savedSettings = saveResult->settings;
-            _savedFilePath = saveResult->filepath;
-            _documentPath  = saveResult->filepath;
+            _documentPath = saveResult->filepath;
         }
 
         saveCancelled |= !saveResult->success;
@@ -3128,8 +3124,6 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
 
         ImGui_ImplVulkan_RemoveTexture(_displayDescriptorSet);
         _displayDescriptorSet = VK_NULL_HANDLE;
-
-        _savedFilePath.clear();
     }
 
     ++_documentIndex;
@@ -3245,38 +3239,48 @@ void GUI::saveDocument(const std::filesystem::path& filepath)
 
     ++_backgroundTasks;
 
-    std::thread([this, save]() mutable {
+    std::thread([this, save, source = _documentPath]() mutable {
         BackgroundTaskGuard guard{ _backgroundTasks };
 
         try {
-            std::vector<float> rgb;
-            std::vector<float> z;
-            uint32_t width = 0;
-            uint32_t height = 0;
-
-            {
-                std::scoped_lock lock(_documentMutex);
-
-                // The last frame may still be reading the image.
-                waitForQueue(Queue::Graphics);
-
-                rgb = downloadImage(_pDocument->imageRGB());
-                z = _pDocument->zbuffer();
-                width  = _pDocument->width();
-                height = _pDocument->height();
-            }
-
             const std::string settings = serializeSettings(save.settings, SettingsScope::All);
+            const bool isExr = io::lowercaseExtension(save.filepath) == ".exr";
+            const bool sameFormat = isExr == (io::lowercaseExtension(source) == ".exr");
 
-            // The existing file may be the original capture.
-            io::replaceFile(save.filepath, [&](const std::filesystem::path& temporaryPath) {
-                if (io::lowercaseExtension(save.filepath) == ".exr") {
-                    io::Image::save_exr(temporaryPath, rgb, z, width, height, settings);
+            // Only the settings change in the file. Its image is written again
+            // for another format, or when the file was removed meanwhile.
+            if (sameFormat && std::filesystem::exists(source)) {
+                io::replaceFile(save.filepath, [&](const std::filesystem::path& temporaryPath) {
+                    io::Image::copy_with_settings(source, temporaryPath, settings);
+                });
+            }
+            else {
+                std::vector<float> rgb;
+                std::vector<float> z;
+                uint32_t width = 0;
+                uint32_t height = 0;
+
+                {
+                    std::scoped_lock lock(_documentMutex);
+
+                    // The last frame may still be reading the image.
+                    waitForQueue(Queue::Graphics);
+
+                    rgb = downloadImage(_pDocument->imageRGB());
+                    z = _pDocument->zbuffer();
+                    width  = _pDocument->width();
+                    height = _pDocument->height();
                 }
-                else {
-                    io::Image::save_tiff(temporaryPath, rgb, z, width, height, settings);
-                }
-            });
+
+                io::replaceFile(save.filepath, [&](const std::filesystem::path& temporaryPath) {
+                    if (isExr) {
+                        io::Image::save_exr(temporaryPath, rgb, z, width, height, settings);
+                    }
+                    else {
+                        io::Image::save_tiff(temporaryPath, rgb, z, width, height, settings);
+                    }
+                });
+            }
 
             save.success = true;
         }

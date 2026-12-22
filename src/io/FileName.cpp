@@ -1,10 +1,34 @@
 #include <io/FileName.h>
 
+#include <chrono>
+#include <thread>
+
 
 namespace {
 
 // Before the extension: "Capture.tmp.tiff"
 constexpr const char* TemporarySuffix = ".tmp";
+
+
+// Replaces a file by another one. Windows refuses it while a program reads the
+// file (a thumbnail, an antivirus...): try again for a short time.
+void moveInPlace(const std::filesystem::path& source, const std::filesystem::path& destination)
+{
+    constexpr int MAX_RETRIES = 20;
+    constexpr std::chrono::milliseconds RETRY_DELAY(50);
+
+    std::error_code error;
+    std::filesystem::rename(source, destination, error);
+
+    for (int i = 0; error && i < MAX_RETRIES; ++i) {
+        std::this_thread::sleep_for(RETRY_DELAY);
+        std::filesystem::rename(source, destination, error);
+    }
+
+    if (error) {
+        throw std::filesystem::filesystem_error("Failed to replace file", source, destination, error);
+    }
+}
 
 } // namespace
 
@@ -54,7 +78,7 @@ void io::replaceFile(
 
     try {
         write(temporaryPath);
-        std::filesystem::rename(temporaryPath, filepath);
+        moveInPlace(temporaryPath, filepath);
     }
     catch (...) {
         std::error_code error;

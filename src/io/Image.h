@@ -59,6 +59,15 @@ namespace io
         // saved from this program. Empty when there is none.
         static std::string load_settings(const std::filesystem::path& filepath);
 
+        // Copies a TIFF or EXR file, replacing the settings stored in its
+        // metadata (see load_settings()). The rest of the file is kept as is:
+        // the pixels are neither decoded nor compressed again.
+        static void copy_with_settings(
+            const std::filesystem::path& source,
+            const std::filesystem::path& destination,
+            const std::string& settings
+        );
+
         // Reads a reduced, sRGB encoded RGBA version of the image of a TIFF or
         // EXR file, fitting in the given size, without its settings: only the
         // needed part of a TIFF file is read. hasSettings tells if the file

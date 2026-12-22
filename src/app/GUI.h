@@ -464,10 +464,6 @@ private:
     // Incremented for each opened document.
     unsigned int _documentIndex = 0;
 
-    // File written by Save, once the document was saved to or opened from a
-    // file holding its settings.
-    std::filesystem::path _savedFilePath;
-
     // Save running in the background. Its result is published by the worker
     // thread, and processed on the main thread (see eventBeforeFrame()).
     struct SaveResult
