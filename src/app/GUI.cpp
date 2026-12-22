@@ -300,13 +300,20 @@ void GUI::render(
     // main area of the dockspace and the controls panel to its left. This
     // must happen before DockSpace() which creates the node. A saved
     // dockspace that was never split (e.g. settings saved while the layout
-    // was not built) gets the default layout too.
+    // was not built) gets the default layout too, as well as one without the
+    // controls.
     if (!_dockLayoutInitialized) {
         _dockLayoutInitialized = true;
 
+        forgetHiddenPanels();
+
         const ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockSpaceId);
 
-        if (node == nullptr || !node->IsSplitNode()) {
+        if (node == nullptr || !node->IsSplitNode() || ImGui::FindWindowSettingsByID(ImHashStr("Controls")) == nullptr) {
+            for (const char* panel : PanelNames) {
+                ImGui::ClearWindowSettings(panel);
+            }
+
             ImGui::DockBuilderRemoveNode(dockSpaceId);
             ImGui::DockBuilderAddNode(dockSpaceId, ImGuiDockNodeFlags_DockSpace);
             ImGui::DockBuilderSetNodeSize(dockSpaceId, ImGui::GetContentRegionAvail());
@@ -2189,6 +2196,24 @@ void GUI::histogramPanel()
 }
 
 
+void GUI::forgetHiddenPanels()
+{
+    const ImGuiWindowSettings* viewer = ImGui::FindWindowSettingsByID(ImHashStr("Viewer"));
+
+    if (viewer == nullptr || viewer->DockId == 0) {
+        return;
+    }
+
+    for (const char* panel : PanelNames) {
+        const ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(ImHashStr(panel));
+
+        if (settings && settings->DockId == viewer->DockId) {
+            ImGui::ClearWindowSettings(panel);
+        }
+    }
+}
+
+
 void GUI::dockHistogramPanel()
 {
     if (ImGui::FindWindowSettingsByID(ImHashStr("Histogram")) != nullptr) {
@@ -2478,9 +2503,11 @@ void GUI::showInFolder(const std::vector<std::filesystem::path>& filepaths)
 
 void GUI::setNextViewerDocking()
 {
-    // The image needs neither a tab nor the room it takes.
+    // The image needs neither a tab nor the room it takes. A panel dropped
+    // over it would be hidden, without any tab to show it: panels only go
+    // next to it.
     ImGuiWindowClass viewerClass;
-    viewerClass.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoTabBar;
+    viewerClass.DockNodeFlagsOverrideSet = (int)ImGuiDockNodeFlags_NoTabBar | (int)ImGuiDockNodeFlags_NoDockingOverMe;
 
     ImGui::SetNextWindowClass(&viewerClass);
 }

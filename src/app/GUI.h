@@ -174,6 +174,10 @@ private:
     // zones adjusts the blacks, shadows, exposure, highlights and whites.
     void histogramPanel();
 
+    // Forgets the place of the panels saved behind the viewer, where nothing
+    // shows them: they go back to their default place.
+    static void forgetHiddenPanels();
+
     // Docks the histogram window above the controls panel, unless it
     // already has a place in the saved layout.
     void dockHistogramPanel();
@@ -618,6 +622,9 @@ private:
 
     // Ensures the default docking layout is only built on first launch.
     bool _dockLayoutInitialized = false;
+
+    // Panels which can be moved around the viewer.
+    static constexpr const char* PanelNames[] = { "Controls", "Histogram", "Masks", "History", "Library" };
 
     // Size of the panels in this layout, in font sizes.
     static constexpr float ControlsWidth = 21.0f;
