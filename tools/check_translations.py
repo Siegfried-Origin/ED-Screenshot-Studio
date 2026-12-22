@@ -22,7 +22,7 @@ LITERAL = r'"(?:[^"\\]|\\.)*"'
 LITERALS = rf"{LITERAL}(?:\s*{LITERAL})*"
 
 # Translated when shown: name of the settings in the history, crop ratios,
-# colors of the mixer, errors.
+# sections of the panels, colors of the mixer, errors.
 TABLES = {
     "app/ImageSettings.cpp": [
         rf"visit\({LITERAL},\s*({LITERAL})",
@@ -30,6 +30,15 @@ TABLES = {
         rf"(?:return|name =)[^;\n]*?({LITERAL})(?: : ({LITERAL}))?;",
     ],
     "app/ImageViewer.cpp": [rf"\{{ ({LITERAL}),\s*-?[\d.]+f,\s*-?[\d.]+f \}}"],
+    "app/GUI.cpp": [
+        rf"controlsSection\([^;]*?({LITERAL})",
+        rf"toolButton\(ICON_MD_\w+, ({LITERAL}), ({LITERAL})",
+        rf"MixerTab\{{ ({LITERAL})",
+        rf"setAdjustments\([^;]*?({LITERAL})",
+        rf"^    ({LITERAL})(?:, ({LITERAL}))(?:, ({LITERAL}))(?:, ({LITERAL}))(?:, ({LITERAL}))(?:, ({LITERAL}))(?:, ({LITERAL}))(?:, ({LITERAL}))$",
+    ],
+    "app/ToneCurveEditor.cpp": [rf"curveItem\(({LITERAL})"],
+    "app/HistogramView.h": [rf"\s({LITERAL}),?(?=[^;]*\}};)"],
     "app/EditHistory.cpp": [rf"push_back\(\{{ ({LITERAL})"],
 }
 
@@ -116,7 +125,7 @@ def used_texts():
         errors = [ERROR] if ERROR_FILES.match(name) else []
 
         for pattern in TABLES.get(name, []) + errors:
-            for match in re.finditer(pattern, code):
+            for match in re.finditer(pattern, code, re.M):
                 for literals in filter(None, match.groups()):
                     add(literals)
 

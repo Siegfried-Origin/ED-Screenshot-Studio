@@ -166,7 +166,7 @@ void GUI::rateCaptures(const std::vector<Capture>& captures, int rating)
         _library.setRating(captures, rating);
     }
     catch (const std::exception& e) {
-        setErrorMessage(tr("Failed to save the ratings: ") + std::string(e.what()));
+        setErrorMessage(tr("Failed to save the ratings: ") + trPrefix(e.what()));
     }
 }
 
@@ -444,7 +444,7 @@ void GUI::startBatchExport()
         _batchExporter->start(std::move(job));
     }
     catch (const std::exception& e) {
-        setErrorMessage(tr("Failed to start the export: ") + std::string(e.what()));
+        setErrorMessage(tr("Failed to start the export: ") + trPrefix(e.what()));
     }
 }
 

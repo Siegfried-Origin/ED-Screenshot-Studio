@@ -165,6 +165,20 @@ constexpr SliderGradient MIXER_LUMINANCE_GRADIENTS[COLOR_MIXER_COLORS] = {
     { MIXER_BLACK, MIXER_COLORS[COLOR_MIXER_MAGENTA] }
 };
 
+
+// Name of an edit in the history, in the current language. The one of a preset
+// is left as it is.
+std::string editNameText(const std::string& name)
+{
+    const std::string reset = "Reset: ";
+
+    if (name.compare(0, reset.size(), reset) == 0) {
+        return std::string(tr("Reset: ")) + tr(name.substr(reset.size()).c_str());
+    }
+
+    return trPrefix(name);
+}
+
 } // namespace
 
 
@@ -701,61 +715,61 @@ void GUI::menuBar()
         const float menusMinX = ImGui::GetCursorScreenPos().x;
         bool menuOpen = false;
 
-        if (beginBarMenu("File")) {
+        if (beginBarMenu(trLabel("File"))) {
             menuOpen = true;
 
-            if (ImGui::MenuItem(ICON_MD_FOLDER_OPEN " Open...",   "Ctrl+O"))                              { requestOpenFile(); }
-            if (ImGui::MenuItem(ICON_MD_SAVE        " Save",      "Ctrl+S",       nullptr, hasImage))     { requestSaveFile(); }
-            if (ImGui::MenuItem(ICON_MD_SAVE_AS     " Save As...", "Ctrl+Shift+S", nullptr, hasImage))    { requestSaveAsFile(); }
-            if (ImGui::MenuItem(ICON_MD_IOS_SHARE   " Export...", "Ctrl+E",       nullptr, hasImage))     { _openExportPopup = true; }
+            if (ImGui::MenuItem(trLabel(ICON_MD_FOLDER_OPEN, "Open..."),   "Ctrl+O"))                              { requestOpenFile(); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_SAVE,        "Save"),      "Ctrl+S",       nullptr, hasImage))     { requestSaveFile(); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_SAVE_AS,     "Save As..."), "Ctrl+Shift+S", nullptr, hasImage))    { requestSaveAsFile(); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_IOS_SHARE,   "Export..."), "Ctrl+E",       nullptr, hasImage))     { _openExportPopup = true; }
             if (ImGui::MenuItem(trLabel(ICON_MD_COLLECTIONS, "Batch Export..."), nullptr, nullptr, canStartBatchExport())) {
                 requestBatchExport(_library.selectionOrShown());
             }
             ImGui::Separator();
-            if (ImGui::MenuItem(ICON_MD_EXIT_TO_APP " Exit",      "Alt+F4"))                              { quit(); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_EXIT_TO_APP, "Exit"),      "Alt+F4"))                              { quit(); }
             ImGui::EndMenu();
         }
 
-        if (beginBarMenu("Edit")) {
+        if (beginBarMenu(trLabel("Edit"))) {
             menuOpen = true;
             editMenu();
             ImGui::EndMenu();
         }
 
-        if (beginBarMenu("Image")) {
+        if (beginBarMenu(trLabel("Image"))) {
             menuOpen = true;
 
-            if (ImGui::MenuItem(ICON_MD_ROTATE_LEFT  " Rotate 90\xc2\xb0 Left",  "Ctrl+[", nullptr, hasImage))   { _imageViewer.rotate90(false); }
-            if (ImGui::MenuItem(ICON_MD_ROTATE_RIGHT " Rotate 90\xc2\xb0 Right", "Ctrl+]", nullptr, hasImage))   { _imageViewer.rotate90(true); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_ROTATE_LEFT,  "Rotate 90\xc2\xb0 Left"),  "Ctrl+[", nullptr, hasImage))   { _imageViewer.rotate90(false); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_ROTATE_RIGHT, "Rotate 90\xc2\xb0 Right"), "Ctrl+]", nullptr, hasImage))   { _imageViewer.rotate90(true); }
             ImGui::Separator();
-            if (ImGui::MenuItem(ICON_MD_CROP_ROTATE  " Crop & Rotate", "R", _imageViewer.cropMode(), hasImage)) {
+            if (ImGui::MenuItem(trLabel(ICON_MD_CROP_ROTATE,  "Crop & Rotate"), "R", _imageViewer.cropMode(), hasImage)) {
                 _imageViewer.setCropMode(!_imageViewer.cropMode());
             }
-            if (ImGui::MenuItem(ICON_MD_RESTART_ALT  " Reset Crop",    nullptr, false, hasImage))              { _imageViewer.resetCrop(); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_RESTART_ALT,  "Reset Crop"),    nullptr, false, hasImage))              { _imageViewer.resetCrop(); }
             ImGui::EndMenu();
         }
 
-        if (beginBarMenu("Presets")) {
+        if (beginBarMenu(trLabel("Presets"))) {
             menuOpen = true;
             presetsMenu();
             ImGui::EndMenu();
         }
 
-        if (beginBarMenu("View")) {
+        if (beginBarMenu(trLabel("View"))) {
             menuOpen = true;
 
-            if (ImGui::MenuItem(ICON_MD_ZOOM_IN    " Zoom In",       "Ctrl++", nullptr, hasImage))                 { _imageViewer.zoomIn(); }
-            if (ImGui::MenuItem(ICON_MD_ZOOM_OUT   " Zoom Out",      "Ctrl+-", nullptr, hasImage))                 { _imageViewer.zoomOut(); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_ZOOM_IN,    "Zoom In"),       "Ctrl++", nullptr, hasImage))                 { _imageViewer.zoomIn(); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_ZOOM_OUT,   "Zoom Out"),      "Ctrl+-", nullptr, hasImage))                 { _imageViewer.zoomOut(); }
             ImGui::Separator();
-            if (ImGui::MenuItem(ICON_MD_FIT_SCREEN " Fit on Screen", "Ctrl+0", nullptr, hasImage))                 { _imageViewer.fitView(); }
-            if (ImGui::MenuItem(ICON_MD_PHOTO_SIZE_SELECT_ACTUAL " Actual Pixels (100%)", "Ctrl+1", nullptr, hasImage)) { _imageViewer.actualPixels(); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_FIT_SCREEN, "Fit on Screen"), "Ctrl+0", nullptr, hasImage))                 { _imageViewer.fitView(); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_PHOTO_SIZE_SELECT_ACTUAL, "Actual Pixels (100%)"), "Ctrl+1", nullptr, hasImage)) { _imageViewer.actualPixels(); }
             ImGui::Separator();
-            if (ImGui::MenuItem(ICON_MD_COMPARE    " Show Original", "B", _showOriginal, documentReady()))         { setShowOriginal(!_showOriginal); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_COMPARE,    "Show Original"), "B", _showOriginal, documentReady()))         { setShowOriginal(!_showOriginal); }
             hdrMenuItem();
-            if (ImGui::MenuItem(ICON_MD_HISTORY    " History",       nullptr, _showHistory))                       { _showHistory = !_showHistory; }
+            if (ImGui::MenuItem(trLabel(ICON_MD_HISTORY,    "History"),       nullptr, _showHistory))                       { _showHistory = !_showHistory; }
             if (ImGui::MenuItem(trLabel(ICON_MD_PHOTO_LIBRARY, "Library"),   nullptr, _showLibrary))                       { _showLibrary = !_showLibrary; }
             ImGui::Separator();
-            if (ImGui::MenuItem(trLabel(ICON_MD_ARROW_BACK,    "Previous Image"), "Left",  nullptr, !_library.shown().empty())) { openNeighbour(-1); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_ARROW_BACK,   "Previous Image"), "Left",  nullptr, !_library.shown().empty())) { openNeighbour(-1); }
             if (ImGui::MenuItem(trLabel(ICON_MD_ARROW_FORWARD, "Next Image"),     "Right", nullptr, !_library.shown().empty())) { openNeighbour(1); }
             ImGui::EndMenu();
         }
@@ -790,23 +804,23 @@ void GUI::menuBar()
 void GUI::hdrMenuItem()
 {
     // Can always be turned off, e.g. from a SDR display.
-    if (ImGui::MenuItem(ICON_MD_HDR_ON     " HDR Display",   nullptr, hdrEnabled(), hdrAvailable() || hdrEnabled())) {
+    if (ImGui::MenuItem(trLabel(ICON_MD_HDR_ON,     "HDR Display"),   nullptr, hdrEnabled(), hdrAvailable() || hdrEnabled())) {
         setHdrEnabled(!hdrEnabled());
         ImGui::MarkIniSettingsDirty();
     }
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
         if (hdrAvailable()) {
-            ImGui::SetTooltip(
+            ImGui::SetTooltip("%s", tr(
                 "Shows the highlights brighter than the white of the interface\n"
                 "The histogram and the exported images stay SDR"
-            );
+            ));
         }
         else {
-            ImGui::SetTooltip(
+            ImGui::SetTooltip("%s", tr(
                 "The display is not in HDR mode: the image is shown in SDR\n"
                 "HDR is turned on in the display settings of Windows"
-            );
+            ));
         }
     }
 }
@@ -931,36 +945,36 @@ void GUI::toolbar()
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
     );
 
-    if (toolbarButton(ICON_MD_FOLDER_OPEN, "Open...",    "Ctrl+O",       buttonSize))           { requestOpenFile(); }
-    if (toolbarButton(ICON_MD_SAVE,        "Save",       "Ctrl+S",       buttonSize, hasImage)) { requestSaveFile(); }
-    if (toolbarButton(ICON_MD_SAVE_AS,     "Save As...", "Ctrl+Shift+S", buttonSize, hasImage)) { requestSaveAsFile(); }
+    if (toolbarButton(ICON_MD_FOLDER_OPEN, tr("Open..."),    "Ctrl+O",       buttonSize))           { requestOpenFile(); }
+    if (toolbarButton(ICON_MD_SAVE,        tr("Save"),       "Ctrl+S",       buttonSize, hasImage)) { requestSaveFile(); }
+    if (toolbarButton(ICON_MD_SAVE_AS,     tr("Save As..."), "Ctrl+Shift+S", buttonSize, hasImage)) { requestSaveAsFile(); }
 
     toolbarSeparator();
 
-    if (toolbarButton(ICON_MD_UNDO,    "Undo",          "Ctrl+Z", buttonSize, documentReady() && _history.canUndo())) { undo(); }
-    if (toolbarButton(ICON_MD_REDO,    "Redo",          "Ctrl+Y", buttonSize, documentReady() && _history.canRedo())) { redo(); }
-    if (toolbarButton(ICON_MD_COMPARE, "Show Original", "B",      buttonSize, documentReady(), _showOriginal))        { setShowOriginal(!_showOriginal); }
+    if (toolbarButton(ICON_MD_UNDO,    tr("Undo"),          "Ctrl+Z", buttonSize, documentReady() && _history.canUndo())) { undo(); }
+    if (toolbarButton(ICON_MD_REDO,    tr("Redo"),          "Ctrl+Y", buttonSize, documentReady() && _history.canRedo())) { redo(); }
+    if (toolbarButton(ICON_MD_COMPARE, tr("Show Original"), "B",      buttonSize, documentReady(), _showOriginal))        { setShowOriginal(!_showOriginal); }
 
     // Only with a HDR display
-    if (hdrAvailable() && toolbarButton(ICON_MD_HDR_ON, "HDR Display", nullptr, buttonSize, true, hdrEnabled())) {
+    if (hdrAvailable() && toolbarButton(ICON_MD_HDR_ON, tr("HDR Display"), nullptr, buttonSize, true, hdrEnabled())) {
         setHdrEnabled(!hdrEnabled());
         ImGui::MarkIniSettingsDirty();
     }
 
     toolbarSeparator();
 
-    if (toolbarButton(ICON_MD_ROTATE_LEFT,  "Rotate 90\xc2\xb0 Left",  "Ctrl+[", buttonSize, hasImage))  { _imageViewer.rotate90(false); }
-    if (toolbarButton(ICON_MD_ROTATE_RIGHT, "Rotate 90\xc2\xb0 Right", "Ctrl+]", buttonSize, hasImage))  { _imageViewer.rotate90(true); }
-    if (toolbarButton(ICON_MD_CROP_ROTATE,  "Crop & Rotate",        "R",      buttonSize, hasImage, _imageViewer.cropMode())) {
+    if (toolbarButton(ICON_MD_ROTATE_LEFT,  tr("Rotate 90\xc2\xb0 Left"),  "Ctrl+[", buttonSize, hasImage))  { _imageViewer.rotate90(false); }
+    if (toolbarButton(ICON_MD_ROTATE_RIGHT, tr("Rotate 90\xc2\xb0 Right"), "Ctrl+]", buttonSize, hasImage))  { _imageViewer.rotate90(true); }
+    if (toolbarButton(ICON_MD_CROP_ROTATE,  tr("Crop & Rotate"),        "R",      buttonSize, hasImage, _imageViewer.cropMode())) {
         _imageViewer.setCropMode(!_imageViewer.cropMode());
     }
 
     toolbarSeparator();
 
-    if (toolbarButton(ICON_MD_ZOOM_OUT,    "Zoom Out",      "Ctrl+-", buttonSize, hasImage))  { _imageViewer.zoomOut(); }
-    if (toolbarButton(ICON_MD_ZOOM_IN,     "Zoom In",       "Ctrl++", buttonSize, hasImage))  { _imageViewer.zoomIn(); }
-    if (toolbarButton(ICON_MD_FIT_SCREEN,  "Fit on Screen", "Ctrl+0", buttonSize, hasImage))  { _imageViewer.fitView(); }
-    if (toolbarButton(ICON_MD_PHOTO_SIZE_SELECT_ACTUAL, "Actual Pixels (100%)", "Ctrl+1", buttonSize, hasImage)) {
+    if (toolbarButton(ICON_MD_ZOOM_OUT,    tr("Zoom Out"),      "Ctrl+-", buttonSize, hasImage))  { _imageViewer.zoomOut(); }
+    if (toolbarButton(ICON_MD_ZOOM_IN,     tr("Zoom In"),       "Ctrl++", buttonSize, hasImage))  { _imageViewer.zoomIn(); }
+    if (toolbarButton(ICON_MD_FIT_SCREEN,  tr("Fit on Screen"), "Ctrl+0", buttonSize, hasImage))  { _imageViewer.fitView(); }
+    if (toolbarButton(ICON_MD_PHOTO_SIZE_SELECT_ACTUAL, tr("Actual Pixels (100%)"), "Ctrl+1", buttonSize, hasImage)) {
         _imageViewer.actualPixels();
     }
 
@@ -1565,7 +1579,7 @@ void GUI::masksList()
 
     ImGui::BeginDisabled(masks.size() >= LOCAL_MASKS_MAX);
 
-    if (ImGui::Button(ICON_MD_ADD " Add Mask")) {
+    if (ImGui::Button(trLabel(ICON_MD_ADD, "Add Mask"))) {
         ImGui::OpenPopup("Add Mask");
     }
 
@@ -1573,27 +1587,27 @@ void GUI::masksList()
 
     ImGui::SameLine();
     ImGui::BeginDisabled(!selectedMask());
-    ImGui::Checkbox("Show Overlay", &_showMaskOverlay);
+    ImGui::Checkbox(trLabel("Show Overlay"), &_showMaskOverlay);
     ImGui::EndDisabled();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Shows the selected mask in red over the image (O)");
+        ImGui::SetTooltip("%s", tr("Shows the selected mask in red over the image (O)"));
     }
 
     if (ImGui::BeginPopup("Add Mask")) {
         // The depth is only in the images of recent versions of ED Screenshot.
-        if (ImGui::MenuItem(ICON_MD_AUTO_AWESOME " Space",            nullptr, false, _hasZBuffer)) { addMask(LocalMaskType::Space); }
-        if (ImGui::MenuItem(ICON_MD_ROCKET       " Ships & Planets",  nullptr, false, _hasZBuffer)) { addMask(LocalMaskType::Space, true); }
-        if (ImGui::MenuItem(ICON_MD_LAYERS       " Depth Range",      nullptr, false, _hasZBuffer)) { addMask(LocalMaskType::Depth); }
+        if (ImGui::MenuItem(trLabel(ICON_MD_AUTO_AWESOME, "Space"),            nullptr, false, _hasZBuffer)) { addMask(LocalMaskType::Space); }
+        if (ImGui::MenuItem(trLabel(ICON_MD_ROCKET,       "Ships & Planets"),  nullptr, false, _hasZBuffer)) { addMask(LocalMaskType::Space, true); }
+        if (ImGui::MenuItem(trLabel(ICON_MD_LAYERS,       "Depth Range"),      nullptr, false, _hasZBuffer)) { addMask(LocalMaskType::Depth); }
         ImGui::Separator();
-        if (ImGui::MenuItem(ICON_MD_GRADIENT     " Linear Gradient"))  { addMask(LocalMaskType::Linear); }
-        if (ImGui::MenuItem(ICON_MD_TONALITY     " Radial Gradient"))  { addMask(LocalMaskType::Radial); }
-        if (ImGui::MenuItem(ICON_MD_BRUSH        " Brush",            nullptr, false, brushCount < BRUSH_MASKS_MAX)) { addMask(LocalMaskType::Brush); }
+        if (ImGui::MenuItem(trLabel(ICON_MD_GRADIENT,     "Linear Gradient")))  { addMask(LocalMaskType::Linear); }
+        if (ImGui::MenuItem(trLabel(ICON_MD_TONALITY,     "Radial Gradient")))  { addMask(LocalMaskType::Radial); }
+        if (ImGui::MenuItem(trLabel(ICON_MD_BRUSH,        "Brush"),            nullptr, false, brushCount < BRUSH_MASKS_MAX)) { addMask(LocalMaskType::Brush); }
         ImGui::EndPopup();
     }
 
     if (masks.empty()) {
-        ImGui::TextDisabled("Adjust a part of the image only");
+        ImGui::TextDisabled("%s", tr("Adjust a part of the image only"));
         return;
     }
 
@@ -1608,7 +1622,7 @@ void GUI::masksList()
         const bool space = mask.type == LOCAL_MASK_SPACE;
 
         const std::string name =
-            std::string((space && mask.invert) ? "Ships & Planets" : localMaskTypeName((LocalMaskType)mask.type)) +
+            std::string(tr((space && mask.invert) ? "Ships & Planets" : localMaskTypeName((LocalMaskType)mask.type))) +
             " " + std::to_string(++numbers[mask.type]);
 
         ImGui::PushID(i);
@@ -1668,11 +1682,11 @@ void GUI::maskShapeControls(LocalMask& mask)
 
             changed |= amountSlider(trLabel("Feather"), &mask.depthFeather, 0.05f, 0.5f);
 
-            ImGui::TextDisabled("Click on the image to pick a depth.");
+            ImGui::TextDisabled("%s", tr("Click on the image to pick a depth."));
             break;
 
         case LocalMaskType::Linear:
-            ImGui::TextDisabled("Drag on the image to move the gradient.");
+            ImGui::TextDisabled("%s", tr("Drag on the image to move the gradient."));
             break;
 
         case LocalMaskType::Radial:
@@ -1683,15 +1697,15 @@ void GUI::maskShapeControls(LocalMask& mask)
             MaskTool::Brush& brush = _maskTool.brush();
             int mode = brush.erase ? 1 : 0;
 
-            ImGui::RadioButton("Paint", &mode, 0);
+            ImGui::RadioButton(trLabel("Paint"), &mode, 0);
             ImGui::SameLine();
-            ImGui::RadioButton("Erase", &mode, 1);
+            ImGui::RadioButton(trLabel("Erase"), &mode, 1);
             ImGui::SameLine();
             brush.erase = mode == 1;
 
             ImGui::BeginDisabled(mask.strokes.empty());
 
-            if (ImGui::SmallButton("Clear")) {
+            if (ImGui::SmallButton(trLabel("Clear"))) {
                 mask.strokes.clear();
                 changed = true;
             }
@@ -1709,7 +1723,7 @@ void GUI::maskShapeControls(LocalMask& mask)
                 brush.flow = std::max(brush.flow, 0.01f);
             }
 
-            ImGui::TextDisabled("Alt to erase, Ctrl + wheel for the size.");
+            ImGui::TextDisabled("%s", tr("Alt to erase, Ctrl + wheel for the size."));
             break;
         }
 
@@ -1717,7 +1731,7 @@ void GUI::maskShapeControls(LocalMask& mask)
             break;
     }
 
-    changed |= ImGui::Checkbox("Invert", &mask.invert);
+    changed |= ImGui::Checkbox(trLabel("Invert"), &mask.invert);
 
     if (changed) {
         // Show what the mask covers, until it changes the image.
@@ -1929,12 +1943,12 @@ void GUI::imageViewer()
             const ImVec2 contentMin = ImGui::GetWindowContentRegionMin();
 
             const ImVec2 min(windowPos.x + contentMin.x + style.WindowPadding.x, windowPos.y + contentMin.y + style.WindowPadding.y);
-            const ImVec2 textSize = ImGui::CalcTextSize("Original");
+            const ImVec2 textSize = ImGui::CalcTextSize(tr("Original"));
             const ImVec2 max(min.x + textSize.x + 2.0f * style.FramePadding.x, min.y + textSize.y + 2.0f * style.FramePadding.y);
 
             ImDrawList* drawList = ImGui::GetWindowDrawList();
             drawList->AddRectFilled(min, max, IM_COL32(0, 0, 0, 180), style.FrameRounding);
-            drawList->AddText(ImVec2(min.x + style.FramePadding.x, min.y + style.FramePadding.y), IM_COL32_WHITE, "Original");
+            drawList->AddText(ImVec2(min.x + style.FramePadding.x, min.y + style.FramePadding.y), IM_COL32_WHITE, tr("Original"));
         }
     }
 
@@ -2015,13 +2029,13 @@ void GUI::editMenu()
 {
     const bool ready = documentReady();
 
-    if (ImGui::MenuItem(ICON_MD_UNDO " Undo", "Ctrl+Z", nullptr, ready && _history.canUndo())) { undo(); }
-    if (ImGui::MenuItem(ICON_MD_REDO " Redo", "Ctrl+Y", nullptr, ready && _history.canRedo())) { redo(); }
+    if (ImGui::MenuItem(trLabel(ICON_MD_UNDO, "Undo"), "Ctrl+Z", nullptr, ready && _history.canUndo())) { undo(); }
+    if (ImGui::MenuItem(trLabel(ICON_MD_REDO, "Redo"), "Ctrl+Y", nullptr, ready && _history.canRedo())) { redo(); }
     ImGui::Separator();
-    if (ImGui::MenuItem(ICON_MD_CONTENT_COPY  " Copy Settings",  "Ctrl+Shift+C", nullptr, ready)) { copySettings(); }
-    if (ImGui::MenuItem(ICON_MD_CONTENT_PASTE " Paste Settings", "Ctrl+Shift+V", nullptr, ready)) { pasteSettings(); }
+    if (ImGui::MenuItem(trLabel(ICON_MD_CONTENT_COPY,  "Copy Settings"),  "Ctrl+Shift+C", nullptr, ready)) { copySettings(); }
+    if (ImGui::MenuItem(trLabel(ICON_MD_CONTENT_PASTE, "Paste Settings"), "Ctrl+Shift+V", nullptr, ready)) { pasteSettings(); }
     ImGui::Separator();
-    if (ImGui::MenuItem(ICON_MD_RESTART_ALT   " Reset Adjustments", nullptr, nullptr, ready)) {
+    if (ImGui::MenuItem(trLabel(ICON_MD_RESTART_ALT,   "Reset Adjustments"), nullptr, nullptr, ready)) {
         setAdjustments(_defaultSettings, "Reset Adjustments");
     }
     ImGui::Separator();
@@ -2058,16 +2072,16 @@ void GUI::presetsMenu()
     }
 
     if (_presets.names().empty()) {
-        ImGui::TextDisabled("No preset yet");
+        ImGui::TextDisabled("%s", tr("No preset yet"));
     }
 
     ImGui::Separator();
 
-    if (ImGui::MenuItem(ICON_MD_SAVE " Save Preset...", nullptr, nullptr, ready)) {
+    if (ImGui::MenuItem(trLabel(ICON_MD_SAVE, "Save Preset..."), nullptr, nullptr, ready)) {
         _openSavePresetPopup = true;
     }
 
-    if (ImGui::BeginMenu(ICON_MD_DELETE " Delete Preset", !_presets.names().empty())) {
+    if (ImGui::BeginMenu(trLabel(ICON_MD_DELETE, "Delete Preset"), !_presets.names().empty())) {
         for (const std::string& name : _presets.names()) {
             ImGui::PushID(name.c_str());
 
@@ -2093,7 +2107,7 @@ void GUI::presetsMenu()
         }
     }
     catch (const std::exception& e) {
-        setErrorMessage(e.what());
+        setErrorMessage(trPrefix(e.what()));
     }
 }
 
@@ -2108,24 +2122,24 @@ void GUI::savePresetPopup()
 
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 
-    if (ImGui::BeginPopupModal("Save Preset", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("The crop and the focus point are not part of the preset.");
+    if (ImGui::BeginPopupModal(trLabel("Save Preset"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted(tr("The crop and the focus point are not part of the preset."));
 
         if (ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();
         }
 
-        const bool entered = ImGui::InputText("Name", _presetName, sizeof(_presetName), ImGuiInputTextFlags_EnterReturnsTrue);
+        const bool entered = ImGui::InputText(trLabel("Name"), _presetName, sizeof(_presetName), ImGuiInputTextFlags_EnterReturnsTrue);
 
         const std::string name = _presetName;
         const bool valid = PresetLibrary::isValidName(name);
 
         // The line is always there so that the layout does not move.
         if (!name.empty() && !valid) {
-            ImGui::TextDisabled("This name cannot be used for a file");
+            ImGui::TextDisabled("%s", tr("This name cannot be used for a file"));
         }
         else if (_presets.contains(name)) {
-            ImGui::TextDisabled("The existing preset will be replaced");
+            ImGui::TextDisabled("%s", tr("The existing preset will be replaced"));
         }
         else {
             ImGui::NewLine();
@@ -2137,7 +2151,7 @@ void GUI::savePresetPopup()
 
         ImGui::SameLine();
 
-        const bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        const bool cancel = ImGui::Button(trLabel("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 
         if (cancel) {
             ImGui::CloseCurrentPopup();
@@ -2147,7 +2161,7 @@ void GUI::savePresetPopup()
                 _presets.save(name, _settings);
             }
             catch (const std::exception& e) {
-                setErrorMessage("Failed to save preset: " + std::string(e.what()));
+                setErrorMessage(tr("Failed to save preset: ") + trPrefix(e.what()));
             }
 
             ImGui::CloseCurrentPopup();
@@ -2169,9 +2183,9 @@ void GUI::historyPanel()
         ImGui::SetNextWindowDockID(controls->DockId, ImGuiCond_FirstUseEver);
     }
 
-    if (ImGui::Begin("History", &_showHistory)) {
+    if (ImGui::Begin(trLabel("History"), &_showHistory)) {
         if (!documentReady()) {
-            ImGui::TextDisabled("No image");
+            ImGui::TextDisabled("%s", tr("No image"));
         }
         else {
             const std::vector<EditHistory::Step>& steps = _history.steps();
@@ -2187,7 +2201,7 @@ void GUI::historyPanel()
                     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                 }
 
-                if (ImGui::Selectable(steps[i].name.c_str(), i == _history.currentStep())) {
+                if (ImGui::Selectable(editNameText(steps[i].name).c_str(), i == _history.currentStep())) {
                     selected = i;
                 }
 
@@ -2301,7 +2315,7 @@ void GUI::pasteSettings()
         setAdjustments(settings, "Paste Settings");
     }
     else {
-        setErrorMessage("There are no settings to paste: copy them from another image first.");
+        setErrorMessage(tr("There are no settings to paste: copy them from another image first."));
     }
 }
 
@@ -2595,7 +2609,7 @@ void GUI::cancelClose()
 
 void GUI::unsavedChangesPopup()
 {
-    const char* title = "Unsaved Changes";
+    const char* title = trLabel("Unsaved Changes");
 
     if (_closeConfirmation == CloseConfirmation::Asking && !ImGui::IsPopupOpen(title)) {
         ImGui::OpenPopup(title);
@@ -2604,8 +2618,8 @@ void GUI::unsavedChangesPopup()
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 
     if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::Text("Save the changes made to %s?", _documentPath.filename().u8string().c_str());
-        ImGui::TextUnformatted("Its settings will be lost otherwise.");
+        ImGui::Text(tr("Save the changes made to %s?"), _documentPath.filename().u8string().c_str());
+        ImGui::TextUnformatted(tr("Its settings will be lost otherwise."));
         ImGui::Spacing();
 
         if (primaryButton(trLabel("Save"))) {
@@ -2616,13 +2630,13 @@ void GUI::unsavedChangesPopup()
         ImGui::SetItemDefaultFocus();
         ImGui::SameLine();
 
-        if (ImGui::Button("Don't Save")) {
+        if (ImGui::Button(trLabel("Don't Save"))) {
             _closeConfirmation = CloseConfirmation::Discard;
         }
 
         ImGui::SameLine();
 
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        if (ImGui::Button(trLabel("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
             cancelClose();
         }
 
@@ -2644,7 +2658,7 @@ void GUI::exportPopup()
 
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 
-    if (ImGui::BeginPopupModal("Export", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (ImGui::BeginPopupModal(trLabel("Export"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::PushItemWidth(ImGui::GetFontSize() * 12.0f);
 
         exportNamingCombo();
@@ -2659,7 +2673,7 @@ void GUI::exportPopup()
         uint32_t height = crop.outputHeight();
         io::fitLongEdge(width, height, _exportSettings.outputLongEdge());
 
-        ImGui::TextDisabled("%u x %u pixels", width, height);
+        ImGui::TextDisabled(tr("%u x %u pixels"), width, height);
 
         ImGui::Separator();
 
@@ -2670,7 +2684,7 @@ void GUI::exportPopup()
 
         ImGui::SameLine();
 
-        if (ImGui::Button("Cancel") || ImGui::Shortcut(ImGuiKey_Escape)) {
+        if (ImGui::Button(trLabel("Cancel")) || ImGui::Shortcut(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();
         }
 
@@ -2699,13 +2713,13 @@ void GUI::errorPopup()
 
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 
-    if (ImGui::BeginPopupModal("Error", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (ImGui::BeginPopupModal(trLabel("Error"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         {
             std::scoped_lock lock(_errorMutex);
             ImGui::TextUnformatted(_errorMessage.c_str());
         }
 
-        if (ImGui::Button("OK")) {
+        if (ImGui::Button(trLabel("OK"))) {
             ImGui::CloseCurrentPopup();
         }
 
@@ -2860,7 +2874,7 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
                 delete _pDocument;
                 _pDocument = nullptr;
 
-                setErrorMessage("Failed to load image: " + std::string(e.what()));
+                setErrorMessage(tr("Failed to load image: ") + trPrefix(e.what()));
             }
 
             _documentLoading = false;
@@ -2869,7 +2883,7 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
     catch (const std::exception& e) {
         _documentLoading = false;
         --_backgroundTasks;
-        setErrorMessage("Failed to start loading image: " + std::string(e.what()));
+        setErrorMessage(tr("Failed to start loading image: ") + trPrefix(e.what()));
     }
 
     return true;
@@ -2886,7 +2900,7 @@ void GUI::saveDocument(const std::filesystem::path& filepath)
     const std::string ext = io::lowercaseExtension(filepath);
 
     if (ext != ".exr" && ext != ".tiff" && ext != ".tif") {
-        setErrorMessage("The image is saved with its settings in TIFF or EXR format.\nUse Export for the other formats.");
+        setErrorMessage(tr("The image is saved with its settings in TIFF or EXR format.\nUse Export for the other formats."));
 
         if (_closeConfirmation == CloseConfirmation::Saving) {
             cancelClose();
@@ -2943,7 +2957,7 @@ void GUI::saveDocument(const std::filesystem::path& filepath)
             std::error_code error;
             std::filesystem::remove(temporaryPath, error);
 
-            setErrorMessage("Failed to save image: " + std::string(e.what()));
+            setErrorMessage(tr("Failed to save image: ") + trPrefix(e.what()));
         }
 
         std::scoped_lock lock(_saveMutex);
@@ -3145,7 +3159,7 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
             writeExport(filepath, std::move(image), crop, settings, metadata);
         }
         catch (const std::exception& e) {
-            setErrorMessage("Failed to save image: " + std::string(e.what()));
+            setErrorMessage(tr("Failed to save image: ") + trPrefix(e.what()));
         }
     }).detach();
 }
@@ -3301,7 +3315,7 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
             writeExport(filepath, std::move(image), crop, settings, metadata);
         }
         catch (const std::exception& e) {
-            setErrorMessage("Failed to save image: " + std::string(e.what()));
+            setErrorMessage(tr("Failed to save image: ") + trPrefix(e.what()));
         }
     }).detach();
 }
