@@ -20,24 +20,16 @@ Compared to ED Screenshot v1 (a 3DMigoto fork):
 
 - High resolution captures (Alt+F10) are assembled on the GPU.
 
-Horizon leveling and panoramas are not available yet.
-
 ## Installation
 
-### Installer (recommended)
+The mod is in the installer of [ED Screenshot Studio](../README.md#installation).
 
-Download `EDScreenshot-Setup-X.Y.Z.exe` from the
-[releases](https://github.com/Siegfried-Origin/EDScreenshot/releases) and run it.
-It finds the game, installs ReShade with full add-on support if needed, and
-uninstalls ED Screenshot v1 (which restores EDHM's `d3d11.dll`).
-
-### Manual installation
+To install it by hand:
 
 1. Install **ReShade 6.8.0 or newer "with full add-on support"** for
    `EliteDangerous64.exe`, API **DirectX 10/11/12**. It installs `dxgi.dll`
    next to the game executable.
-2. Copy `EDScreenshot.addon64` from `EDScreenshot-X.Y.Z.zip` next to `dxgi.dll`.
-3. If ED Screenshot v1 is installed, restore EDHM's original `d3d11.dll`.
+2. Copy `EDScreenshot.addon64` next to `dxgi.dll`.
 
 Game folder (Steam): `C:\Program Files (x86)\Steam\steamapps\common\Elite Dangerous\Products\elite-dangerous-odyssey-64`
 
@@ -126,23 +118,14 @@ The version comes from the last `vX.Y.Z` git tag, or from
 `-DEDSCREENSHOT_VERSION=X.Y.Z` at configure time. It is written in the DLL
 version resource: ReShade shows it in its add-on list, with the author.
 
+`-DEDSCREENSHOT_EXPERIMENTAL_CAMERA=ON` adds the camera roll (level horizon,
+portrait, fixed angle), which changes the camera of the game. It is not tested
+enough yet: the releases are built without it, and only read the camera.
+
 The TIFF/EXR writers have a small test that also writes sample files in `build\tests`:
 
 ```
 ctest --test-dir build -C Release
-```
-
-## Releases
-
-Pushing a tag (e.g. `v2.0.0`) runs `.github/workflows/release_on_tag.yml`: it
-builds the add-on with the tag's version, runs the tests, builds the installer
-(`installer/EDScreenshot.iss`, Inno Setup 6) and attaches it with a zip of the
-add-on to a GitHub pre-release.
-
-The installer can be built locally after a Release build:
-
-```
-"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DAppVersion=2.0.0 installer\EDScreenshot.iss
 ```
 
 ## Source overview
@@ -160,8 +143,10 @@ The installer can be built locally after a Release build:
 | `src/capture/HdCapture.cpp` | Blends the high resolution tiles on the GPU, reads the result back by bands |
 | `src/shaders/` | Compute shaders of the high resolution capture, compiled by CMake with `fxc` |
 | `src/capture/ImageWriter.cpp` | Background thread: decoding and file writing |
-| `src/io/` | Pixel decoding, TIFF and EXR writers (no Windows dependency) |
+| `src/RollPatcher.cpp`, `src/Horizon.cpp` | Camera roll, only with the experimental option |
+| `src/io/` | Pixel decoding, camera metadata, TIFF and EXR writers (no Windows dependency) |
 
 ## License
 
-MIT, see `LICENSE`. Third-party components are listed in `THIRD_PARTY_NOTICES.md`.
+MIT, see `LICENSE`. Third-party components are listed in `THIRD_PARTY_NOTICES.md`,
+and their licenses are in the `THIRD-PARTY-NOTICES.txt` of the repository.

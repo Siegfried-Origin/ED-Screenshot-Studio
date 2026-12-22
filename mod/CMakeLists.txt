@@ -18,7 +18,7 @@ if (WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 endif()
 
 set(EDSCREENSHOT_AUTHOR "Siegfried-Origin")
-set(EDSCREENSHOT_URL "https://github.com/Siegfried-Origin/EDScreenshot")
+set(EDSCREENSHOT_URL "https://github.com/Siegfried-Origin/ED-Screenshot-Studio")
 
 include(cmake/Version.cmake)
 include(cmake/Dependencies.cmake)
