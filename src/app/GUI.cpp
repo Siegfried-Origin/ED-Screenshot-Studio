@@ -358,6 +358,8 @@ void GUI::render(
             applyRetouches();
         }
 
+        hideOutdatedMaskOverlay();
+
         if (_maskTool.takeChange() || maskOverlay() != _renderedMaskOverlay) {
             applyMasks();
         }
@@ -864,10 +866,14 @@ void GUI::registerSettingsHandler()
     };
 
     handler.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler*, void* entry, const char* line) {
-        int enabled = 0;
+        GUI* gui = static_cast<GUI*>(entry);
+        int value = 0;
 
-        if (std::sscanf(line, "HDR=%d", &enabled) == 1) {
-            static_cast<GUI*>(entry)->setHdrEnabled(enabled != 0);
+        if (std::sscanf(line, "HDR=%d", &value) == 1) {
+            gui->setHdrEnabled(value != 0);
+        }
+        else if (std::sscanf(line, "MaskHandles=%d", &value) == 1 && value >= 0 && value < MaskHandlesCount) {
+            gui->_maskHandles = value;
         }
     };
 
@@ -875,7 +881,8 @@ void GUI::registerSettingsHandler()
         const GUI* gui = static_cast<const GUI*>(handler->UserData);
 
         buffer->appendf("[%s][Main]\n", handler->TypeName);
-        buffer->appendf("HDR=%d\n\n", gui->hdrEnabled() ? 1 : 0);
+        buffer->appendf("HDR=%d\n", gui->hdrEnabled() ? 1 : 0);
+        buffer->appendf("MaskHandles=%d\n\n", gui->_maskHandles);
     };
 
     ImGui::AddSettingsHandler(&handler);
@@ -1232,6 +1239,7 @@ void GUI::shortcuts()
         }
         else if (selectedMask()) {
             if (ImGui::Shortcut(ImGuiKey_O, global)) { _showMaskOverlay = !_showMaskOverlay; }
+            if (_masksPanelVisible && ImGui::Shortcut(ImGuiKey_H, global)) { toggleMaskHandles(); }
 
             // Size of the brush, as in Lightroom
             if (ImGui::Shortcut(ImGuiKey_LeftBracket,  repeat)) { _maskTool.resizeBrush(-1); }
@@ -1755,18 +1763,28 @@ void GUI::masksPanel()
     }
 
     _masksPanelVisible = ImGui::Begin(trLabel("Masks")) && documentReady();
+    _maskShapeActive = false;
 
     if (_masksPanelVisible) {
         // Same spacing as the controls panel
         ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, std::floor(0.5f * ImGui::GetStyle().ItemSpacing.y));
         ImGui::BeginDisabled(_showOriginal);
 
+        ImGui::BeginGroup();
         masksList();
+        ImGui::EndGroup();
+
+        _maskShapeActive = ImGui::IsItemHovered();
 
         controlsSection(SettingsGroup::Cutout, ICON_MD_CONTENT_CUT, "Cutout", &GUI::cutoutControls);
 
         if (LocalMask* mask = selectedMask()) {
+            ImGui::BeginGroup();
             maskShapeControls(*mask);
+            ImGui::EndGroup();
+
+            _maskShapeActive |= ImGui::IsItemHovered() || ImGui::IsItemActive();
+
             maskAdjustmentControls(*mask);
         }
 
@@ -1964,6 +1982,16 @@ void GUI::maskShapeControls(LocalMask& mask)
 
     changed |= ImGui::Checkbox(trLabel("Invert"), &mask.invert);
 
+    if (mask.type == LOCAL_MASK_LINEAR || mask.type == LOCAL_MASK_RADIAL) {
+        comboRow(trLabel("Handles"), &_maskHandles, trItems("Automatic\0Always\0Never\0"));
+
+        itemTooltip(tr(
+            "When the handles of the gradient are shown over the image.\n"
+            "Automatic: only while the mouse is on the image, on the list of the masks or on these controls.\n"
+            "H hides them, or shows them again"
+        ));
+    }
+
     if (changed) {
         // Show what the mask covers, until it changes the image.
         const bool visible = mask.hasAdjustments() || (_settings.cutout.enabled && mask.cutout != CUTOUT_UNUSED);
@@ -2133,6 +2161,51 @@ void GUI::applyMasks()
 }
 
 
+void GUI::hideOutdatedMaskOverlay()
+{
+    if (maskOverlay() < 0) {
+        return;
+    }
+
+    // The edits of the masks decide by themselves, see their controls.
+    ImageSettings before = _history.current();
+    before.masks  = _settings.masks;
+    before.cutout = _settings.cutout;
+    before.crop   = _settings.crop;
+
+    if (_settings != before) {
+        _showMaskOverlay = false;
+    }
+}
+
+
+void GUI::toggleMaskHandles()
+{
+    if (_maskHandles == MaskHandlesNever) {
+        _maskHandles = _shownMaskHandles;
+    }
+    else {
+        _shownMaskHandles = _maskHandles;
+        _maskHandles = MaskHandlesNever;
+    }
+}
+
+
+bool GUI::maskHandlesVisible() const
+{
+    if (_maskHandles != MaskHandlesAutomatic) {
+        return _maskHandles == MaskHandlesAlways;
+    }
+
+    // The drag of a slider can go over the image: the viewer is not focused then.
+    const bool overImage =
+        ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+        (!ImGui::IsAnyItemActive() || ImGui::IsWindowFocused());
+
+    return overImage || _maskShapeActive;
+}
+
+
 int GUI::maskOverlay() const
 {
     const bool shown =
@@ -2299,6 +2372,7 @@ void GUI::imageViewer()
 
         _retouchTool.setSpots(retouching ? &_settings.retouches : nullptr, _pDocument);
         _maskTool.setMask(mask, _pDocument);
+        _maskTool.setHandlesVisible(maskHandlesVisible());
         _imageViewer.setTool(retouching ? static_cast<ViewerTool*>(&_retouchTool) : mask ? &_maskTool : nullptr);
         _imageViewer.setTransparent(!_showOriginal && _renderedMaskOverlay < 0 && _settings.cutout.transparent());
 

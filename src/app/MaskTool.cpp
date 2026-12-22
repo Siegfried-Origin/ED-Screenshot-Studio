@@ -89,6 +89,10 @@ MaskTool::Handle MaskTool::handleAt(const ViewTransform& view, const ImVec2& mou
                 return Handle::NewGradient;
             }
 
+            if (!_handlesVisible) {
+                return Handle::None;
+            }
+
             const ImVec2 start = view.toScreen(toImage(_mask->start));
             const ImVec2 end   = view.toScreen(toImage(_mask->end));
 
@@ -102,6 +106,10 @@ MaskTool::Handle MaskTool::handleAt(const ViewTransform& view, const ImVec2& mou
         case LocalMaskType::Radial:
             if (_drawGradient) {
                 return Handle::NewGradient;
+            }
+
+            if (!_handlesVisible) {
+                return Handle::None;
             }
 
             if (within(ellipsePoint(view, 0.0f, -1.0f, RotationHandleOffset * scale))) { return Handle::Rotation; }
@@ -295,17 +303,18 @@ void MaskTool::draw(ImDrawList* drawList, const ViewTransform& view, const ImVec
 
     // Highlighted handle: the one being dragged, or under the mouse.
     const Handle handle = _dragging ? _dragHandle : (hovered ? handleAt(view, mouse) : Handle::None);
+    const bool handlesVisible = (_handlesVisible || _dragging) && !_drawGradient;
     _dragging = false;
 
     switch (type()) {
         case LocalMaskType::Linear:
-            if (!_drawGradient) {
+            if (handlesVisible) {
                 drawLinear(drawList, view, handle);
             }
             break;
 
         case LocalMaskType::Radial:
-            if (!_drawGradient) {
+            if (handlesVisible) {
                 drawRadial(drawList, view, handle);
             }
             break;

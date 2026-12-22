@@ -25,6 +25,10 @@ public:
     // Sets the mask to edit. Both must stay valid until the next call.
     void setMask(LocalMask* mask, const Document* document);
 
+    // Shows the handles of the gradients. They cannot be used when hidden, but
+    // the one being dragged stays visible.
+    void setHandlesVisible(bool visible) { _handlesVisible = visible; }
+
     // The next drag draws the gradient from scratch.
     void drawNewGradient() { _drawGradient = true; }
 
@@ -88,6 +92,7 @@ private:
     float _imageHeight = 1.0f;
 
     Brush _brush;
+    bool _handlesVisible = true;
     bool _drawGradient = false;
     bool _changed = false;
 

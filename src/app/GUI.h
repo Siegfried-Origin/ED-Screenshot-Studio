@@ -166,6 +166,17 @@ private:
     // Index of the mask to show over the image, -1 for none.
     int maskOverlay() const;
 
+    // Hides the overlay when the whole image is being adjusted: it would hide
+    // the result.
+    void hideOutdatedMaskOverlay();
+
+    // Hides the handles of the masks, or shows them again.
+    void toggleMaskHandles();
+
+    // True when the handles of the selected mask are shown over the image. In
+    // the window of the viewer only.
+    bool maskHandlesVisible() const;
+
     // Selected mask, nullptr when there is none.
     LocalMask* selectedMask();
 
@@ -479,6 +490,26 @@ private:
     MaskTool _maskTool;
     bool _masksPanelVisible = false;
     bool _showMaskOverlay = false;
+
+    // When the handles of the gradients are over the image. Automatic: while
+    // the mouse is on the image, on the list of the masks or on the shape of
+    // the selected one, not to hide the result of the adjustments.
+    enum MaskHandles : int
+    {
+        MaskHandlesAutomatic = 0,
+        MaskHandlesAlways,
+        MaskHandlesNever,
+        MaskHandlesCount
+    };
+
+    int _maskHandles = MaskHandlesAutomatic;
+
+    // Mode to go back to when the handles are shown again with the keyboard.
+    int _shownMaskHandles = MaskHandlesAutomatic;
+
+    // The mouse is on the list of the masks or on the controls of the shape of
+    // the selected one, or drags one of them.
+    bool _maskShapeActive = false;
 
     // Retouched spots: tool editing them on the image, while enabled.
     RetouchTool _retouchTool;
