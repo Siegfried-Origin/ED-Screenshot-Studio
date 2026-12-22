@@ -18,7 +18,7 @@ PipelineMaskOverlay::PipelineMaskOverlay(
         mask_overlay_frag,
         {
             DescriptorSetUniformBuffer::         layoutBindings(stageFlags[LOCAL_MASKS_PARAMS]),
-            DescriptorSetCombinedImageSampler::  layoutBindings(stageFlags[LOCAL_MASKS_ZBUFFER]),
+            DescriptorSetCombinedImageSampler::  layoutBindings(stageFlags[LOCAL_MASKS_ZBUFFER], LOCAL_MASKS_ZBUFFER_IMAGES),
             DescriptorSetCombinedImageSampler::  layoutBindings(stageFlags[LOCAL_MASKS_BRUSH])
         }
     )

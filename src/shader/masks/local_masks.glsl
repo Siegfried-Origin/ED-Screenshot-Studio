@@ -2,19 +2,12 @@
 #define LOCAL_MASKS_GLSL
 
 #include "common/zbuffer.glsl"
-#include "masks/depth_range.glsl"
+#include "masks/mask_shapes.glsl"
 
 
 // Weights of the local masks, computed for each pixel from their description.
 // Only the painted masks are read from an image (see BrushMasks). The shader
 // must include bindings/masks/local_masks.h first.
-
-
-// Part of the mask covered by a raw depth.
-float depthCoverage(float depth, LocalMaskParams mask)
-{
-    return depthRangeCoverage(depth, mask.type, mask.shape);
-}
 
 
 float depthMask(vec2 position, LocalMaskParams mask)
@@ -23,45 +16,29 @@ float depthMask(vec2 position, LocalMaskParams mask)
     float coverage = 0.0;
 
     for (int i = 0; i < ZBUFFER_SAMPLES; ++i) {
-        coverage += zbufferWeight(i) * depthCoverage(zbufferDepth(i_masksZbuffer, ivec2(position), i), mask);
-    }
+        const float depth = zbufferDepth(i_masksZbuffer[0], ivec2(position), i);
 
-    // After the depth of field (see dof_composite.frag, alpha <= 0), the
-    // mask is blurred with the image, so it follows the blurred objects:
-    // only the sharp part of the pixel takes the mask of its own depth.
-    const vec4 pixel = texelFetch(i_masksZbuffer, ivec2(position), 0);
-
-    if (pixel.a <= 0.0 && mask.channel >= 0 && mask.channel < DOF_MASKS_MAX) {
-        const vec4 blurred = vec4(
-            unpackHalf2x16(floatBitsToUint(pixel.g)),
-            unpackHalf2x16(floatBitsToUint(pixel.b))
-        );
-
-        coverage = blurred[mask.channel] + -pixel.a * coverage;
+        coverage += zbufferWeight(i) * depthRangeCoverage(log_depth(depth), mask);
     }
 
     return coverage;
 }
 
 
-float linearMask(vec2 position, LocalMaskParams mask)
+// Weight of a mask blurred with the image by the depth of field, so it
+// follows the blurred objects (see dof_masks.frag): only the sharp part of
+// the pixel (see dof_composite.frag) takes the weight of its own position.
+float blurredMask(vec2 position, LocalMaskParams mask, float weight)
 {
-    const vec2 start = mask.geometry.xy;
-    const vec2 axis  = mask.geometry.zw - start;
+    const vec2 size = vec2(textureSize(i_masksZbuffer[0], 0));
+    const float sharp = texelFetch(i_masksZbuffer[0], ivec2(position), 0).g;
 
-    return 1.0 - smoothstep(0.0, 1.0, dot(position - start, axis) / max(dot(axis, axis), 1e-6));
-}
+    // The blurred masks are at the processing resolution of the depth of
+    // field, four per image.
+    const int image = 1 + mask.blurredChannel / 4;
+    const float blurred = texture(i_masksZbuffer[image], position / size)[mask.blurredChannel % 4];
 
-
-float radialMask(vec2 position, LocalMaskParams mask)
-{
-    const vec2 p = position - mask.geometry.xy;
-    const vec2 q = vec2(
-         mask.shape.x * p.x + mask.shape.y * p.y,
-        -mask.shape.y * p.x + mask.shape.x * p.y
-    );
-
-    return 1.0 - smoothstep(1.0 - mask.shape.z, 1.0, length(q / mask.geometry.zw));
+    return blurred + sharp * weight;
 }
 
 
@@ -87,6 +64,10 @@ float localMaskWeight(LocalMaskParams mask, vec2 position)
         case LOCAL_MASK_BRUSH:
             weight = texelFetch(i_brushMasks, ivec2(position), 0)[mask.channel];
             break;
+    }
+
+    if (_localMasks.params.depthOfField != 0 && mask.blurredChannel >= 0) {
+        weight = blurredMask(position, mask, weight);
     }
 
     return mix(weight, 1.0 - weight, mask.invert) * mask.amount;

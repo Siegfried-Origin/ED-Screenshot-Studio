@@ -29,12 +29,4 @@ layout(set = SET_BLURRED, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform samp
 #endif
 
 
-#define SET_MASKS 3
-#include "../common/set_combined_image_sampler.h"
-
-#ifndef __cplusplus
-layout(set = SET_MASKS, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_masks;
-#endif
-
-
 #endif // SHADER_BINDINGS_DOF_COMPOSITE_H

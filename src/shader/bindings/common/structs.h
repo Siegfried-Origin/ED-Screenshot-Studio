@@ -44,9 +44,6 @@ struct MixParams
 };
 
 
-// Depth and space masks blurred with the image by the depth of field.
-#define DOF_MASKS_MAX 4
-
 struct DepthOfFieldParams
 {
     // Raw ZBuffer depth at the focus point, > 0. The ZBuffer of Elite
@@ -88,18 +85,6 @@ struct DepthOfFieldParams
     float ringSpacing;
     float maxRings;
     float layerCount;
-
-    // The vec4 below start at a multiple of 16 bytes.
-    float padding0;
-    float padding1;
-    float padding2;
-
-    // Depth and space masks blurred with the image, so they follow the
-    // blurred objects (see dof_gather.frag): LOCAL_MASK_* type of each one
-    // (< 0 for none) and its shape (see LocalMaskParams::shape). A local mask
-    // uses the one of its channel.
-    vec4 masksType;
-    vec4 masksShape[DOF_MASKS_MAX];
 };
 
 
@@ -271,8 +256,7 @@ struct LocalMaskParams
     // One of the LOCAL_MASK_* values.
     int type;
 
-    // Channel of a painted mask, or of a depth or space mask blurred by the
-    // depth of field (see DepthOfFieldParams::masksType), < 0 for none.
+    // Channel of a painted mask, < 0 for none.
     int channel;
 
     // 1 to apply the adjustments outside of the mask, 0 otherwise.
@@ -290,10 +274,13 @@ struct LocalMaskParams
     // One of the CUTOUT_* values, only read by cutout_mask.frag.
     int cutout;
 
+    // Channel of the mask blurred with the image by the depth of field, so it
+    // follows the blurred objects (see dof_masks.frag), < 0 for none.
+    int blurredChannel;
+
     // The size must be a multiple of the one of a vec4.
     int padding0;
     int padding1;
-    int padding2;
 };
 
 struct LocalMasksParams
@@ -304,6 +291,29 @@ struct LocalMasksParams
     LocalMaskParams overlay;
 
     // Number of masks in use.
+    int count;
+
+    // 1 when the masks are read after the depth of field: the masks ZBuffer
+    // and the blurred masks are the ones of DepthOfFieldResources, 0
+    // otherwise.
+    int depthOfField;
+};
+
+
+// Masks blurred with the image by the depth of field, one per channel.
+#define DOF_BLURRED_MASKS_MAX       LOCAL_MASKS_MAX
+
+// They are stored four per image.
+#define DOF_BLURRED_MASKS_IMAGES    (DOF_BLURRED_MASKS_MAX / 4)
+
+struct DepthOfFieldMasksParams
+{
+    // Mask of each channel. Only the description of its shape is read: the
+    // weights are blurred before the inversion and the amount, which apply
+    // the same way to the blurred weights.
+    LocalMaskParams masks[DOF_BLURRED_MASKS_MAX];
+
+    // Number of channels used.
     int count;
 };
 

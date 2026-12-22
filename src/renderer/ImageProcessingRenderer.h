@@ -301,6 +301,9 @@ private:
     DescriptorSetCombinedImageSampler* _imageInputDescriptor    = nullptr;
     DescriptorSetCombinedImageSampler* _imageZbufferDescriptor  = nullptr;
 
+    // ZBuffer of the masks without a depth of field (see local_masks.h).
+    DescriptorSetCombinedImageSampler* _masksZbufferDescriptor  = nullptr;
+
     // 1 extra descriptor is used for bloom effect
     std::array<DescriptorSetCombinedImageSampler*, 3> _imageProcessedDescriptor = { nullptr };
 
@@ -315,6 +318,7 @@ private:
     DescriptorSetUniformBuffer* _finishingParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _depthFogParamsDescriptor = nullptr;
     DescriptorSetUniformBuffer* _localMasksParamsDescriptor = nullptr;
+    DescriptorSetUniformBuffer* _depthOfFieldMasksParamsDescriptor = nullptr;
 
     // Painted masks
     DescriptorSetCombinedImageSampler* _brushMasksDescriptor = nullptr;
@@ -393,6 +397,16 @@ private:
     GPU::Buffer* _depthOfFieldParamsBuffer = nullptr;
     DepthOfFieldParams* _mappedDepthOfFieldParams = nullptr;
     DepthOfFieldResources* _depthOfFieldResources = nullptr;
+
+    // Local masks blurred with the image by the depth of field, rendered
+    // apart from the scene.
+    DepthOfFieldMasksParams _depthOfFieldMasksParams = {};
+    GPU::Buffer* _depthOfFieldMasksParamsBuffer = nullptr;
+    DepthOfFieldMasksParams* _mappedDepthOfFieldMasksParams = nullptr;
+    bool _depthOfFieldMasksOutdated = true;
+
+    // The blurred masks are a preview, with fewer samples.
+    bool _depthOfFieldMasksPreview = false;
 
     // Lens resources. The spikes and the halation are kept between two renders,
     // as the luminance layers.
@@ -502,6 +516,9 @@ private:
 
     const VkShaderStageFlags DEPTH_FOG_PARAMS_STAGE_FLAGS =
         PipelineDepthFog::stageFlagsForParam(PipelineDepthFog::DEPTH_FOG_PARAMS);
+
+    const VkShaderStageFlags DEPTH_OF_FIELD_MASKS_PARAMS_STAGE_FLAGS =
+        DepthOfField::stageFlagsForParam(DepthOfField::MASKS_PARAMS);
 
     const VkShaderStageFlags LOCAL_MASKS_PARAMS_STAGE_FLAGS =
         PipelineStandardAdjustments::stageFlagsForParam(PipelineStandardAdjustments::LOCAL_MASKS_PARAMS) |

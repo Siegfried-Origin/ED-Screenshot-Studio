@@ -19,8 +19,12 @@ layout(set = SET_MASKS, binding = BINDING_UNIFORM) uniform _LocalMasks {
 
 #include "../common/set_combined_image_sampler.h"
 
+// Images of the masks ZBuffer set: the ZBuffer, then the masks blurred by the
+// depth of field (see LocalMasksParams::depthOfField).
+#define LOCAL_MASKS_ZBUFFER_IMAGES (1 + DOF_BLURRED_MASKS_IMAGES)
+
 #ifndef __cplusplus
-layout(set = SET_MASKS_ZBUFFER, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_masksZbuffer;
+layout(set = SET_MASKS_ZBUFFER, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_masksZbuffer[LOCAL_MASKS_ZBUFFER_IMAGES];
 layout(set = SET_MASKS_BRUSH,   binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_brushMasks;
 #endif
 

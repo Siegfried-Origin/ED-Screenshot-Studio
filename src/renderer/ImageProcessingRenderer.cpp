@@ -96,6 +96,8 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         DescriptorSetUniformBuffer::layoutBindings(FINISHING_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(DEPTH_FOG_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(LOCAL_MASKS_PARAMS_STAGE_FLAGS),
+        DescriptorSetUniformBuffer::layoutBindings(DEPTH_OF_FIELD_MASKS_PARAMS_STAGE_FLAGS),
+        DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS, LOCAL_MASKS_ZBUFFER_IMAGES), // Masks zbuffer
         DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Painted masks
         DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS)  // Retouched image
     };
@@ -137,6 +139,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     // Create descriptor sets
     _imageInputDescriptor   = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
     _imageZbufferDescriptor = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
+    _masksZbufferDescriptor = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS, LOCAL_MASKS_ZBUFFER_IMAGES);
 
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         _imageProcessedDescriptor[i] = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
@@ -149,6 +152,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _depthOfFieldParamsDescriptor           = new DescriptorSetUniformBuffer(device, *_descriptorPool, DEPTH_OF_FIELD_PARAMS_STAGE_FLAGS);
     _depthFogParamsDescriptor               = new DescriptorSetUniformBuffer(device, *_descriptorPool, DEPTH_FOG_PARAMS_STAGE_FLAGS);
     _localMasksParamsDescriptor             = new DescriptorSetUniformBuffer(device, *_descriptorPool, LOCAL_MASKS_PARAMS_STAGE_FLAGS);
+    _depthOfFieldMasksParamsDescriptor      = new DescriptorSetUniformBuffer(device, *_descriptorPool, DEPTH_OF_FIELD_MASKS_PARAMS_STAGE_FLAGS);
     _brushMasksDescriptor                   = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
     _retouchDescriptor                      = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
 
@@ -215,6 +219,8 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         depthOfFieldStageFlags[DepthOfField::INPUT_IMAGE] = IMAGE_PROCESSED_STAGE_FLAGS;
         depthOfFieldStageFlags[DepthOfField::INPUT_ZBUFFER] = IMAGE_PROCESSED_STAGE_FLAGS;
         depthOfFieldStageFlags[DepthOfField::DOF_PARAMS] = DEPTH_OF_FIELD_PARAMS_STAGE_FLAGS;
+        depthOfFieldStageFlags[DepthOfField::MASKS_PARAMS] = DEPTH_OF_FIELD_MASKS_PARAMS_STAGE_FLAGS;
+        depthOfFieldStageFlags[DepthOfField::INPUT_BRUSH_MASKS] = IMAGE_PROCESSED_STAGE_FLAGS;
 
         _pipelineDepthOfField = new DepthOfField(device, pipelineCache, COMPOSITING_FORMAT, depthOfFieldStageFlags);
     }
@@ -419,6 +425,19 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _localMasksParamsBuffer->bind();
     _mappedLocalMasksParams = (LocalMasksParams*)(_localMasksParamsBuffer->mappedMemory());
 
+    // Create parameters buffer of the masks blurred by the depth of field
+    _depthOfFieldMasksParamsBuffer = new GPU::Buffer(
+        device,
+        sizeof(DepthOfFieldMasksParams),
+        _depthOfFieldMasksParamsDescriptor->bufferUsage(),
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+    );
+
+    _depthOfFieldMasksParamsDescriptor->update(*_depthOfFieldMasksParamsBuffer);
+
+    _depthOfFieldMasksParamsBuffer->bind();
+    _mappedDepthOfFieldMasksParams = (DepthOfFieldMasksParams*)(_depthOfFieldMasksParamsBuffer->mappedMemory());
+
     _depthOfFieldParams.focusDepth = 1.0f;
     _depthOfFieldParams.blurRadius = 0.0f;
     _depthOfFieldParams.focusRange = 0.0f;
@@ -429,7 +448,6 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _depthOfFieldParams.bladeRotation = 0.0f;
     _depthOfFieldParams.bladeCurvature = 0.0f;
     _depthOfFieldParams.apertureAreaRatio = 1.0f;
-    _depthOfFieldParams.masksType = glm::vec4(-1.0f);
     setDepthOfFieldSampling();
 
     setDefaultParameters();
@@ -450,6 +468,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _finishingParamsDescriptor;
     delete _depthFogParamsDescriptor;
     delete _localMasksParamsDescriptor;
+    delete _depthOfFieldMasksParamsDescriptor;
     delete _brushMasksDescriptor;
     delete _retouchDescriptor;
 
@@ -459,6 +478,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     
     delete _imageInputDescriptor;
     delete _imageZbufferDescriptor;
+    delete _masksZbufferDescriptor;
     delete _descriptorPool;
 
     vkDestroySampler(_device.device(), _samplerProcessed, nullptr);
@@ -492,6 +512,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _finishingParamsBuffer;
     delete _depthFogParamsBuffer;
     delete _localMasksParamsBuffer;
+    delete _depthOfFieldMasksParamsBuffer;
 
     delete _smaaResources;
     delete _bloomResources;
@@ -513,12 +534,17 @@ void ImageProcessingRenderer::setDocument(Document& document)
 
     if (document.hasZBuffer()) {
         _inputZbuffer = &document.imageZ();
-        _imageZbufferDescriptor->update(_samplerProcessed, *_inputZbuffer);
     }
-    else {
-        // The standard adjustments always bind a ZBuffer, for the masks. It is
-        // not read without a depth: any image will do.
-        _imageZbufferDescriptor->update(_samplerProcessed, *_inputImage);
+
+    // The standard adjustments always bind a ZBuffer, for the masks. It is
+    // not read without a depth: any image will do. Nor are the blurred masks
+    // without a depth of field.
+    const GPU::Image& zbuffer = _inputZbuffer ? *_inputZbuffer : *_inputImage;
+
+    _imageZbufferDescriptor->update(_samplerProcessed, zbuffer);
+
+    for (uint32_t i = 0; i < LOCAL_MASKS_ZBUFFER_IMAGES; ++i) {
+        _masksZbufferDescriptor->update(_samplerProcessed, zbuffer, i);
     }
 
     // Same for the painted masks, until there is one.
@@ -878,6 +904,11 @@ void ImageProcessingRenderer::setPreview(bool preview)
     // Final quality after a preview.
     if (!_preview && depthOfFieldEnabled()) {
         updateDepthOfFieldQuality(_depthOfFieldHighQuality);
+
+        if (_depthOfFieldMasksPreview) {
+            _depthOfFieldMasksOutdated = true;
+            _needsRender = true;
+        }
     }
 }
 
@@ -902,7 +933,7 @@ void ImageProcessingRenderer::updateDepthOfFieldQuality(bool highQuality)
 
 const DescriptorSetCombinedImageSampler& ImageProcessingRenderer::masksZbufferDescriptor() const
 {
-    return depthOfFieldEnabled() ? _depthOfFieldResources->masksZbufferSource() : *_imageZbufferDescriptor;
+    return depthOfFieldEnabled() ? _depthOfFieldResources->masksZbufferSource() : *_masksZbufferDescriptor;
 }
 
 
@@ -982,11 +1013,9 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
     std::vector<LocalMaskParams> cutoutMasks;
     int channel = 0;
 
-    // The depth and space masks in use are blurred with the image by the
-    // depth of field, up to DOF_MASKS_MAX of them.
-    glm::vec4 dofMasksType(-1.0f);
-    glm::vec4 dofMasksShape[DOF_MASKS_MAX] = {};
-    int dofChannel = 0;
+    // The depth and space masks in use and the one shown are blurred with the
+    // image by the depth of field, one channel each.
+    DepthOfFieldMasksParams dofMasks = {};
 
     for (size_t i = 0; i < masks.size(); ++i) {
         const LocalMask& mask = masks[i];
@@ -1010,10 +1039,15 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
 
         const bool inUse = mask.enabled && mask.amount > 0.0f && mask.hasAdjustments();
 
-        if (mask.needsZBuffer() && (inUse || (int)i == overlay) && dofChannel < DOF_MASKS_MAX) {
-            dofMasksType[dofChannel] = (float)mask.type;
-            dofMasksShape[dofChannel] = params.shape;
-            params.channel = dofChannel++;
+        if (mask.needsZBuffer() && (inUse || (int)i == overlay) && dofMasks.count < DOF_BLURRED_MASKS_MAX) {
+            LocalMaskParams& blurred = dofMasks.masks[dofMasks.count];
+
+            blurred.geometry = params.geometry;
+            blurred.shape    = params.shape;
+            blurred.type     = params.type;
+            blurred.channel  = params.channel;
+
+            params.blurredChannel = dofMasks.count++;
         }
 
         if ((int)i == overlay) {
@@ -1042,23 +1076,12 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
     std::memcpy(_mappedLocalMasksParams, &_localMasksParams, sizeof(LocalMasksParams));
     _needsRender = true;
 
-    // Only a change of the blurred masks renders the depth of field again,
-    // not a change of their adjustments.
-    bool dofMasksChanged = dofMasksType != _depthOfFieldParams.masksType;
-
-    for (int i = 0; i < DOF_MASKS_MAX; ++i) {
-        dofMasksChanged |= dofMasksShape[i] != _depthOfFieldParams.masksShape[i];
-        _depthOfFieldParams.masksShape[i] = dofMasksShape[i];
-    }
-
-    _depthOfFieldParams.masksType = dofMasksType;
-
-    if (dofMasksChanged) {
-        std::memcpy(_mappedDepthOfFieldParams, &_depthOfFieldParams, sizeof(DepthOfFieldParams));
-
-        if (depthOfFieldEnabled()) {
-            invalidateScene();
-        }
+    // Only a change of the shapes of the blurred masks blurs them again, not
+    // a change of their adjustments. The image keeps its blur.
+    if (std::memcmp(&dofMasks, &_depthOfFieldMasksParams, sizeof(DepthOfFieldMasksParams)) != 0) {
+        _depthOfFieldMasksParams = dofMasks;
+        std::memcpy(_mappedDepthOfFieldMasksParams, &_depthOfFieldMasksParams, sizeof(DepthOfFieldMasksParams));
+        _depthOfFieldMasksOutdated = true;
     }
 }
 
@@ -1113,6 +1136,7 @@ LocalMaskParams ImageProcessingRenderer::localMaskParams(const LocalMask& mask, 
     params.invert  = mask.invert ? 1.0f : 0.0f;
     params.amount  = mask.amount;
     params.cutout  = mask.cutout;
+    params.blurredChannel = -1;
 
     params.tone   = glm::vec4(mask.exposure, mask.contrast, mask.highlights, mask.shadows);
     params.detail = glm::vec4(mask.whites, mask.blacks, mask.texture, mask.clarity);
@@ -1615,6 +1639,9 @@ void ImageProcessingRenderer::cmdRender(
     if (_sceneOutdated) {
         cmdRenderScene(commandBuffer);
         _sceneOutdated = false;
+
+        // Blurred with the new blur of the image.
+        _depthOfFieldMasksOutdated = true;
     }
 
     GPU::Image* src = _scene.image;
@@ -1684,6 +1711,43 @@ void ImageProcessingRenderer::cmdRender(
         if (_brushMasks->image() != previousImage) {
             _brushMasksDescriptor->update(_samplerProcessed, *_brushMasks->image());
         }
+
+        _depthOfFieldMasksOutdated = true;
+    }
+
+    // Masks blurred by the depth of field, when they or the blur changed.
+    // They are bound even when they are not used (see setDocument()).
+    const int depthOfField = depthOfFieldEnabled() ? 1 : 0;
+
+    if (_localMasksParams.depthOfField != depthOfField) {
+        _localMasksParams.depthOfField = depthOfField;
+        _mappedLocalMasksParams->depthOfField = depthOfField;
+    }
+
+    if (depthOfField && _depthOfFieldMasksOutdated) {
+        if (_depthOfFieldMasksParams.count > 0) {
+            if (_brushMasks->image()) {
+                _brushMasks->image()->cmdBarrierTransition(
+                    commandBuffer,
+                    PipelineDepthOfFieldMasks::inputStageMask(),
+                    PipelineDepthOfFieldMasks::inputAccessMask(),
+                    PipelineDepthOfFieldMasks::inputLayout()
+                );
+            }
+
+            _pipelineDepthOfField->cmdRenderMasks(
+                commandBuffer,
+                *_depthOfFieldParamsDescriptor,
+                *_depthOfFieldMasksParamsDescriptor,
+                *_brushMasksDescriptor,
+                _depthOfFieldMasksParams.count,
+                _preview,
+                *_depthOfFieldResources
+            );
+        }
+
+        _depthOfFieldMasksOutdated = false;
+        _depthOfFieldMasksPreview = _preview;
     }
 
     // Standard adjustments pass, with the local masks
@@ -1699,9 +1763,19 @@ void ImageProcessingRenderer::cmdRender(
 
         // Bound even when they are not used. The input image takes the place
         // of the missing ones, see setDocument().
-        GPU::Image* masksZbufferImage = _inputZbuffer ? &masksZbuffer() : nullptr;
+        std::vector<GPU::Image*> inputs = { _luminanceLayers, _inputImage, _brushMasks->image() };
 
-        for (GPU::Image* input : { _luminanceLayers, _inputImage, masksZbufferImage, _brushMasks->image() }) {
+        if (_inputZbuffer) {
+            inputs.push_back(&masksZbuffer());
+        }
+
+        if (depthOfField) {
+            for (size_t i = 0; i < DOF_BLURRED_MASKS_IMAGES; ++i) {
+                inputs.push_back(&_depthOfFieldResources->blurredMasks(i));
+            }
+        }
+
+        for (GPU::Image* input : inputs) {
             if (input) {
                 input->cmdBarrierTransition(
                     commandBuffer,
@@ -1778,7 +1852,7 @@ void ImageProcessingRenderer::cmdRender(
             );
         }
 
-        _cutout->cmdRenderCoverage(commandBuffer, *_imageZbufferDescriptor, *_brushMasksDescriptor);
+        _cutout->cmdRenderCoverage(commandBuffer, *_masksZbufferDescriptor, *_brushMasksDescriptor);
 
         src->cmdBarrierTransition(
             commandBuffer,

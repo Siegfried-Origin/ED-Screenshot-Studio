@@ -22,6 +22,11 @@ constexpr float DOF_MAX_RADIUS_RATIO = 0.02f;
 constexpr DepthOfField::Sampling DOF_SAMPLING_FAST = { 2.0f, 16.0f, 17.0f };
 constexpr DepthOfField::Sampling DOF_SAMPLING_HIGH = { 1.5f, 24.0f, 33.0f };
 
+// Spacing of the rings of samples of the blurred masks during a preview,
+// relative to the one of the image: a quarter of the samples. Each group of
+// four masks costs about as much as the image.
+constexpr float DOF_MASKS_PREVIEW_RING_SPACING = 2.0f;
+
 } // namespace
 
 
@@ -64,12 +69,22 @@ DepthOfField::DepthOfField(
         { internalFlags, internalFlags, internalFlags, stageFlags[DOF_PARAMS], internalFlags, internalFlags }
     );
 
+    _pipelineMasks = new PipelineDepthOfFieldMasks(
+        _device,
+        _pipelineCache,
+        DepthOfFieldResources::BLURRED_MASKS_FORMAT,
+        {
+            internalFlags, internalFlags, internalFlags, stageFlags[DOF_PARAMS], internalFlags, internalFlags,
+            stageFlags[MASKS_PARAMS], stageFlags[INPUT_BRUSH_MASKS]
+        }
+    );
+
     _pipelineComposite = new PipelineDepthOfFieldComposite(
         _device,
         _pipelineCache,
         outputFormat,
         DepthOfFieldResources::MASKS_ZBUFFER_FORMAT,
-        { stageFlags[INPUT_IMAGE], stageFlags[INPUT_ZBUFFER], internalFlags, internalFlags }
+        { stageFlags[INPUT_IMAGE], stageFlags[INPUT_ZBUFFER], internalFlags }
     );
 }
 
@@ -80,6 +95,7 @@ DepthOfField::~DepthOfField()
     delete _pipelineBackground;
     delete _pipelineTiles;
     delete _pipelineGather;
+    delete _pipelineMasks;
     delete _pipelineComposite;
 }
 
@@ -96,6 +112,7 @@ void DepthOfField::resize(uint32_t width, uint32_t height, bool highQuality)
     _pipelineBackground ->resize(processingWidth, processingHeight);
     _pipelineTiles      ->resize((processingWidth + tile - 1) / tile, (processingHeight + tile - 1) / tile);
     _pipelineGather     ->resize(processingWidth, processingHeight);
+    _pipelineMasks      ->resize(processingWidth, processingHeight);
     _pipelineComposite  ->resize(width, height);
 }
 
@@ -114,11 +131,11 @@ void DepthOfField::cmdRender(
     GPU::Image& backgroundDepth = internalResources.backgroundDepth();
     GPU::Image& tiles           = internalResources.tiles();
     GPU::Image& blurred         = internalResources.blurred();
-    GPU::Image& masks           = internalResources.masks();
     GPU::Image& masksZbuffer    = internalResources.masksZbuffer();
 
-    // All the internal images are entirely overwritten.
-    for (GPU::Image* image : { &prepared, &depth, &background, &backgroundDepth, &tiles, &blurred, &masks, &masksZbuffer }) {
+    // All the internal images are entirely overwritten, but the blurred
+    // masks, rendered apart.
+    for (GPU::Image* image : { &prepared, &depth, &background, &backgroundDepth, &tiles, &blurred, &masksZbuffer }) {
         image->resetImageAccess();
     }
 
@@ -140,9 +157,9 @@ void DepthOfField::cmdRender(
         depth.imageView()
     );
 
-    // The prepared image is read by the background reconstruction, the tiles
-    // and the gather, its depth by the background reconstruction and the
-    // gather.
+    // The prepared image is read by the background reconstruction, the tiles,
+    // the gather and the masks, its depth by the background reconstruction
+    // and the masks.
     GPU::Image::cmdBarrierTransition(
         { &prepared, &depth },
         commandBuffer,
@@ -200,8 +217,7 @@ void DepthOfField::cmdRender(
     );
 
     // Bokeh filter
-    GPU::Image::cmdBarrierTransition(
-        { &blurred, &masks },
+    blurred.cmdBarrierTransition(
         commandBuffer,
         PipelineDepthOfFieldGather::targetStageMask(),
         PipelineDepthOfFieldGather::targetAccessMask(),
@@ -216,12 +232,10 @@ void DepthOfField::cmdRender(
         dofParams,
         internalResources.backgroundSource(),
         internalResources.backgroundDepthSource(),
-        blurred.imageView(),
-        masks.imageView()
+        blurred.imageView()
     );
 
-    GPU::Image::cmdBarrierTransition(
-        { &blurred, &masks },
+    blurred.cmdBarrierTransition(
         commandBuffer,
         PipelineDepthOfFieldComposite::inputStageMask(),
         PipelineDepthOfFieldComposite::inputAccessMask(),
@@ -241,10 +255,49 @@ void DepthOfField::cmdRender(
         input,
         zbuffer,
         internalResources.blurredSource(),
-        internalResources.masksSource(),
         target,
         masksZbuffer.imageView()
     );
+}
+
+
+void DepthOfField::cmdRenderMasks(
+    VkCommandBuffer commandBuffer,
+    const DescriptorSetUniformBuffer& dofParams,
+    const DescriptorSetUniformBuffer& masksParams,
+    const DescriptorSetCombinedImageSampler& brushMasks,
+    int channelCount,
+    bool preview,
+    DepthOfFieldResources& internalResources) const
+{
+    // The inputs are the ones of the gather, still ready to be read.
+    for (int first = 0; first < channelCount; first += 4) {
+        GPU::Image& target = internalResources.blurredMasks(first / 4);
+
+        target.resetImageAccess();
+
+        target.cmdBarrierTransition(
+            commandBuffer,
+            PipelineDepthOfFieldMasks::targetStageMask(),
+            PipelineDepthOfFieldMasks::targetAccessMask(),
+            PipelineDepthOfFieldMasks::targetLayout()
+        );
+
+        _pipelineMasks->cmdRender(
+            commandBuffer,
+            internalResources.preparedSource(),
+            internalResources.depthSource(),
+            internalResources.tilesSource(),
+            dofParams,
+            internalResources.backgroundSource(),
+            internalResources.backgroundDepthSource(),
+            masksParams,
+            brushMasks,
+            first,
+            preview ? DOF_MASKS_PREVIEW_RING_SPACING : 1.0f,
+            target.imageView()
+        );
+    }
 }
 
 
@@ -322,8 +375,7 @@ DepthOfFieldResources::DepthOfFieldResources(
         &_backgroundDescriptor,
         &_backgroundDepthDescriptor,
         &_tilesDescriptor,
-        &_blurredDescriptor,
-        &_masksDescriptor }) {
+        &_blurredDescriptor }) {
         *descriptor = new DescriptorSetCombinedImageSampler(
             _device,
             descriptorPool,
@@ -332,7 +384,7 @@ DepthOfFieldResources::DepthOfFieldResources(
     }
 
     // Read by the masks in place of the ZBuffer: same stages.
-    _masksZbufferDescriptor = new DescriptorSetCombinedImageSampler(_device, descriptorPool, masksZbufferStageFlags);
+    _masksZbufferDescriptor = new DescriptorSetCombinedImageSampler(_device, descriptorPool, masksZbufferStageFlags, LOCAL_MASKS_ZBUFFER_IMAGES);
 }
 
 
@@ -348,7 +400,6 @@ DepthOfFieldResources::~DepthOfFieldResources()
     delete _backgroundDepthDescriptor;
     delete _tilesDescriptor;
     delete _blurredDescriptor;
-    delete _masksDescriptor;
     delete _masksZbufferDescriptor;
 }
 
@@ -363,11 +414,11 @@ void DepthOfFieldResources::resize(uint32_t width, uint32_t height, bool highQua
 std::vector<std::vector<VkDescriptorSetLayoutBinding>> DepthOfFieldResources::layoutBindings(VkShaderStageFlags masksZbufferStageFlags)
 {
     std::vector<std::vector<VkDescriptorSetLayoutBinding>> bindings(
-        7,  // Prepared, depth, background, background depth, tiles, blurred, masks
+        6,  // Prepared, depth, background, background depth, tiles, blurred
         DescriptorSetCombinedImageSampler::layoutBindings(DepthOfField::internalStageFlags())
     );
 
-    bindings.push_back(DescriptorSetCombinedImageSampler::layoutBindings(masksZbufferStageFlags));
+    bindings.push_back(DescriptorSetCombinedImageSampler::layoutBindings(masksZbufferStageFlags, LOCAL_MASKS_ZBUFFER_IMAGES));
 
     return bindings;
 }
@@ -388,7 +439,10 @@ void DepthOfFieldResources::createImages(uint32_t width, uint32_t height, bool h
     _background = new GPU::Image("DepthOfFieldBackground", _device, usage, _format,     processingWidth, processingHeight);
     _backgroundDepth = new GPU::Image("DepthOfFieldBackgroundDepth", _device, usage, BACKGROUND_DEPTH_FORMAT, processingWidth, processingHeight);
     _blurred    = new GPU::Image("DepthOfFieldBlurred",  _device, usage, _format,       processingWidth, processingHeight);
-    _masks      = new GPU::Image("DepthOfFieldMasks",    _device, usage, _format,       processingWidth, processingHeight);
+
+    for (GPU::Image*& image : _blurredMasks) {
+        image = new GPU::Image("DepthOfFieldBlurredMasks", _device, usage, BLURRED_MASKS_FORMAT, processingWidth, processingHeight);
+    }
 
     _tiles = new GPU::Image(
         "DepthOfFieldTiles",
@@ -407,15 +461,23 @@ void DepthOfFieldResources::createImages(uint32_t width, uint32_t height, bool h
     _backgroundDepthDescriptor->update(_sampler, *_backgroundDepth);
     _tilesDescriptor        ->update(_sampler, *_tiles);
     _blurredDescriptor      ->update(_sampler, *_blurred);
-    _masksDescriptor        ->update(_sampler, *_masks);
     _masksZbufferDescriptor ->update(_sampler, *_masksZbuffer);
+
+    for (uint32_t i = 0; i < DOF_BLURRED_MASKS_IMAGES; ++i) {
+        _masksZbufferDescriptor->update(_sampler, *_blurredMasks[i], 1 + i);
+    }
 }
 
 
 void DepthOfFieldResources::destroyImages()
 {
-    for (GPU::Image** image : { &_prepared, &_depth, &_background, &_backgroundDepth, &_tiles, &_blurred, &_masks, &_masksZbuffer }) {
+    for (GPU::Image** image : { &_prepared, &_depth, &_background, &_backgroundDepth, &_tiles, &_blurred, &_masksZbuffer }) {
         delete *image;
         *image = nullptr;
+    }
+
+    for (GPU::Image*& image : _blurredMasks) {
+        delete image;
+        image = nullptr;
     }
 }
