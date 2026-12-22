@@ -246,3 +246,5 @@ target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdpar
 
 # Files of the installer: cmake --install <build> --component Application
 install(TARGETS EDScreenshotStudio zlib RUNTIME DESTINATION . COMPONENT Application)
+install(FILES ${CMAKE_SOURCE_DIR}/LICENSE DESTINATION . RENAME LICENSE.txt COMPONENT Application)
+install(FILES ${CMAKE_SOURCE_DIR}/THIRD-PARTY-NOTICES.txt DESTINATION . COMPONENT Application)
