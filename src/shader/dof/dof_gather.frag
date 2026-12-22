@@ -7,7 +7,6 @@ layout(location = 1) out vec4 o_masks;
 
 #include "bindings/dof/dof_gather.h"
 #include "dof/dof_common.glsl"
-#include "masks/depth_range.glsl"
 
 
 // Bokeh filter at the processing resolution, with the layered rendering of
@@ -50,20 +49,19 @@ float layer_coc(int layer, int centerLayer, float maxCoc)
 
 
 // Coverage of the depth and space masks blurred with the image, for the
-// log2 of a depth.
-vec4 masks_coverage(float logDepth)
+// log2 of a depth: depthRangeCoverage() (see masks/depth_range.glsl) of the
+// four masks at once, 0 for the channels without mask.
+vec4 masks_coverage(float logDepth, mat4 shapes)
 {
-    const float depth = (logDepth <= SKY_LOG_DEPTH) ? 0.f : exp2(logDepth);
-
-    vec4 coverage = vec4(0.f);
-
-    for (int i = 0; i < DOF_MASKS_MAX; i++) {
-        if (_dof.params.masksType[i] >= 0.f) {
-            coverage[i] = depthRangeCoverage(depth, int(_dof.params.masksType[i]), _dof.params.masksShape[i]);
-        }
+    if (logDepth <= SKY_LOG_DEPTH) {
+        return vec4(equal(_dof.params.masksType, vec4(LOCAL_MASK_SPACE)));
     }
 
-    return coverage;
+    const vec4 d = vec4(logDepth);
+
+    return vec4(equal(_dof.params.masksType, vec4(LOCAL_MASK_DEPTH)))
+        * smoothstep(shapes[0] - shapes[2], shapes[0], d)
+        * (1.f - smoothstep(shapes[1], shapes[1] + shapes[2], d));
 }
 
 
@@ -121,9 +119,19 @@ void main()
     const int centerLayer = (int(_dof.params.layerCount) - 1) / 2;
     const int lastLayer = 2 * centerLayer;
 
+    // The arrays are the slowest part of the shader: they are only accessed
+    // when needed.
+    const bool hasMasks = any(greaterThanEqual(_dof.params.masksType, vec4(0.f)));
+
+    // Shapes of the masks: one vec4 per value instead of one per mask.
+    const mat4 masksShapes = transpose(mat4(
+        _dof.params.masksShape[0], _dof.params.masksShape[1],
+        _dof.params.masksShape[2], _dof.params.masksShape[3]
+    ));
+
     // Accumulators: rgb = sum of colors in the layer, a = sum of weights.
-    // Hidden: part of the layer from the background hidden behind the
-    // visible image, rgb = sum of colors, a = sum of weights.
+    // Hidden: part of the in focus layers from the background hidden behind
+    // the visible image, rgb = sum of colors, a = sum of weights.
     // Masks: sum of the weighted masks coverages, without the visible samples
     // of the in focus layers.
     vec4 layers[DOF_MAX_LAYER_COUNT];
@@ -133,7 +141,12 @@ void main()
     for (int i = 0; i <= lastLayer; i++) {
         layers[i] = vec4(0.f);
         layersHidden[i] = vec4(0.f);
-        layersMasks[i] = vec4(0.f);
+    }
+
+    if (hasMasks) {
+        for (int i = 0; i <= lastLayer; i++) {
+            layersMasks[i] = vec4(0.f);
+        }
     }
 
     for (int iRing = 0; iRing <= nRings; iRing++) {
@@ -169,10 +182,7 @@ void main()
                 }
 
                 const vec4 hiddenSample = isHidden ? texelFetch(i_background, texel, 0) : vec4(0.f);
-                const vec3 sampleColor = isHidden ? hiddenSample.rgb : textureLod(i_image, uv, 0.f).rgb;
                 const float sampleCoc = isHidden ? hiddenSample.a : texelFetch(i_image, texel, 0).a;
-                const float logDepth = isHidden ? hidden.x : texelFetch(i_depth, texel, 0).r;
-                const vec4 sampleMasks = masks_coverage(logDepth);
 
                 // The sample belongs to the two layers closest to its CoC.
                 const float position = layer_position(sampleCoc, centerLayer, maxCoc);
@@ -190,19 +200,36 @@ void main()
 
                 // Blur of each layer with its own aperture: the sample counts
                 // when this pixel is inside the aperture of the layer.
-                for (int i = layer; i <= layer + 1; i++) {
-                    const float layerRadius = max(abs(layer_coc(i, centerLayer, maxCoc)) * shape, minLayerRadius);
-                    const float coverage = clamp((layerRadius - r) / ringSpacing + 0.5f, 0.f, 1.f);
-                    const float w = ((i == layer) ? 1.f - weight : weight) * coverage * (isHidden ? hidden.y : 1.f);
+                const vec2 layerCoc = abs(vec2(layer_coc(layer, centerLayer, maxCoc), layer_coc(layer + 1, centerLayer, maxCoc)));
+                const vec2 layerRadius = max(layerCoc * shape, vec2(minLayerRadius));
+                const vec2 coverage = clamp((layerRadius - r) / ringSpacing + 0.5f, 0.f, 1.f);
+                const vec2 w = vec2(1.f - weight, weight) * coverage * (isHidden ? hidden.y : 1.f);
 
-                    layers[i] += vec4(sampleColor, 1.f) * w;
+                // Most of the samples do not reach this pixel.
+                if (w.x + w.y <= 0.f) {
+                    continue;
+                }
 
-                    if (isHidden) {
-                        layersHidden[i] += vec4(sampleColor, 1.f) * w;
+                const vec4 sampleColor = vec4(isHidden ? hiddenSample.rgb : textureLod(i_image, uv, 0.f).rgb, 1.f);
+                const bvec2 inFocus = lessThan(layerCoc, vec2(SHARP_LAYER_RADIUS));
+
+                layers[layer]     += sampleColor * w.x;
+                layers[layer + 1] += sampleColor * w.y;
+
+                if (isHidden && any(inFocus)) {
+                    layersHidden[layer]     += sampleColor * w.x;
+                    layersHidden[layer + 1] += sampleColor * w.y;
+                }
+
+                if (hasMasks && (isHidden || !all(inFocus))) {
+                    const vec4 sampleMasks = masks_coverage(isHidden ? hidden.x : texelFetch(i_depth, texel, 0).r, masksShapes);
+
+                    if (isHidden || !inFocus.x) {
+                        layersMasks[layer] += sampleMasks * w.x;
                     }
 
-                    if (isHidden || abs(layer_coc(i, centerLayer, maxCoc)) >= SHARP_LAYER_RADIUS) {
-                        layersMasks[i] += sampleMasks * w;
+                    if (isHidden || !inFocus.y) {
+                        layersMasks[layer + 1] += sampleMasks * w.y;
                     }
                 }
             }
@@ -230,13 +257,16 @@ void main()
         const float scale = 1.f / max(layers[i].a, taps);
 
         const vec4 layer = layers[i] * scale;
-        const vec4 hidden = layersHidden[i] * scale;
         const bool inFocus = abs(layerCoc) < SHARP_LAYER_RADIUS;
+        const vec4 hidden = inFocus ? layersHidden[i] * scale : vec4(0.f);
 
         color.rgb = (inFocus ? hidden.rgb : layer.rgb) + (1.f - layer.a) * color.rgb;
         color.a   = layer.a + (1.f - layer.a) * color.a;
         sharp     = (inFocus ? layer.a - hidden.a : 0.f) + (1.f - layer.a) * sharp;
-        masks     = layersMasks[i] * scale + (1.f - layer.a) * masks;
+
+        if (hasMasks) {
+            masks = layersMasks[i] * scale + (1.f - layer.a) * masks;
+        }
     }
 
     // Where the hidden background is missing (beyond the reach of its
