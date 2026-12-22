@@ -114,6 +114,10 @@ void main()
         layersEdges[i] = vec2(0.f, SKY_LOG_DEPTH);
     }
 
+    // Objects behind this pixel's one, around it: x = number of samples,
+    // y = log2 depth of the nearest one.
+    vec2 behind = vec2(0.f, SKY_LOG_DEPTH);
+
     for (int iRing = 0; iRing <= nRings; iRing++) {
         const float r = float(iRing) * ringSpacing;
         const int nRingSamples = max(8 * iRing, 1);
@@ -133,6 +137,10 @@ void main()
             const float sampleCoc = texelFetch(i_image, texel, 0).a;
             const float logDepth = texelFetch(i_depth, texel, 0).r;
             const float edge = depth_edge(logDepth, ownLogDepth);
+
+            if (edge > 0.f && logDepth < ownLogDepth) {
+                behind = vec2(behind.x + edge, max(behind.y, logDepth));
+            }
 
             // Extent of the sample's aperture shape toward this pixel (the
             // opposite direction of the offset).
@@ -209,12 +217,26 @@ void main()
     }
 
     // Depth of the edges: the one of the layer which weighs the most.
-    const float edgesDepth = layersEdges[dominantLayer].y;
+    float edgesDepth = layersEdges[dominantLayer].y;
 
     // The layers do not hold what is hidden behind the foreground:
     // normalize by the total coverage.
     const float coverage = max(color.a, 1e-6f);
 
+    // The part of the pixel which the layers do not cover is the hidden
+    // background seen through the blurred edges of a foreground object: for
+    // the masks, it is the nearest object behind, so they go on smoothly
+    // from the background over these edges. The color is not reconstructed.
+    const float hiddenCoverage = (behind.x > 0.f) ? clamp(1.f - color.a, 0.f, 1.f) : 0.f;
+
+    edgesCoverage /= coverage;
+
+    if (hiddenCoverage > edgesCoverage) {
+        edgesDepth = behind.y;
+    }
+
+    edgesCoverage = min(edgesCoverage + hiddenCoverage, 1.f);
+
     o_color = vec4(color.rgb / coverage, sharp / coverage);
-    o_edges = vec4(edgesDepth, 1.f, 0.f, 0.f) * (edgesCoverage / coverage);
+    o_edges = vec4(edgesDepth, 1.f, 0.f, 0.f) * edgesCoverage;
 }
