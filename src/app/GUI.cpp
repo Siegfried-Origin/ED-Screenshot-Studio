@@ -1502,7 +1502,7 @@ void GUI::glowControls()
     if (amountSlider(trLabel("Bloom"), &_settings.bloomMix, 0.0f, 0.2f)) { _imageProcessingRenderer->setBloomMix(_settings.bloomMix); }
     itemTooltip(tr("Soft glow around the bright areas"));
 
-    if (amountSlider(trLabel("Halation"), &_settings.halation)) { _imageProcessingRenderer->setHalation(_settings.halation); }
+    if (amountSlider(trLabel("Halation"), &_settings.halation, 0.0f, 0.25f, 2.0f)) { _imageProcessingRenderer->setHalation(_settings.halation); }
     itemTooltip(tr("Red glow of the film around the bright lights"));
 
     // A circular aperture does not make any spike.
@@ -1561,8 +1561,8 @@ void GUI::vignetteControls()
 
 void GUI::lensAndFilmControls()
 {
-    if (amountSlider(trLabel("Aberration"), &_settings.chromaticAberration)) { _imageProcessingRenderer->setChromaticAberration(_settings.chromaticAberration); }
-    itemTooltip(tr("Chromatic aberration: color fringes toward the borders of the image"));
+    if (amountSlider(trLabel("Aberration"), &_settings.chromaticAberration, 0.0f, 5.0f)) { _imageProcessingRenderer->setChromaticAberration(_settings.chromaticAberration); }
+    itemTooltip(tr("Chromatic aberration: color fringes, none at the center of the image and stronger toward its corners"));
 
     bool grainChanged = amountSlider(trLabel("Grain"), &_settings.grain);
 

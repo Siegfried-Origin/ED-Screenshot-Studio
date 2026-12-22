@@ -79,7 +79,7 @@ void visitAdjustments(Visitor&& visit)
     visit("spikes",             "Diffraction Spikes", [](auto& s) -> auto& { return s.diffractionSpikes; },  0.0f, 1.0f);
     visit("spikes.length",      "Spikes Length",    [](auto& s) -> auto& { return s.diffractionLength; },    0.0f, 1.0f);
     visit("glare.threshold",    "Light Threshold",  [](auto& s) -> auto& { return s.glareThreshold; },       0.0f, 4.0f);
-    visit("lens.aberration",    "Chromatic Aberration", [](auto& s) -> auto& { return s.chromaticAberration; }, 0.0f, 1.0f);
+    visit("lens.aberration",    "Chromatic Aberration", [](auto& s) -> auto& { return s.chromaticAberration; }, 0.0f, 5.0f);
 
     visit("vignette",           "Vignette",         [](auto& s) -> auto& { return s.vignette; },            -1.0f, 1.0f);
     visit("vignette.midpoint",  "Vignette Midpoint", [](auto& s) -> auto& { return s.vignetteMidpoint; },    0.0f, 1.0f);

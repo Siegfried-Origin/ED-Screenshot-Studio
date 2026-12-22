@@ -7,10 +7,13 @@ layout(location = 0) out vec4 o_color;
 #include "common/color_transform.glsl"
 
 
-// Largest shift of the red and of the blue in the corners, as a fraction of
-// their distance to the center
+// Shift of the red and of the blue in the corners for an aberration of 1, as a
+// fraction of their distance to the center
 const float CHROMATIC_ABERRATION_RANGE = 0.006;
-const int   CHROMATIC_ABERRATION_MAX_SAMPLES = 16;
+
+// Enough for one sample per pixel up to the corners of a 4K image with the
+// strongest aberration: with less, the stars turn into dotted lines.
+const int CHROMATIC_ABERRATION_MAX_SAMPLES = 136;
 
 const float SPIKES_RANGE    = 0.5;
 const float HALATION_RANGE  = 2.0;

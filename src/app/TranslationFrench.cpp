@@ -182,7 +182,7 @@ const TranslationCatalog& frenchCatalog()
         { "Brightness from which a light makes halation and spikes", "Luminosité à partir de laquelle une lumière produit halation et aigrettes" },
         { "Chromatic Aberration",         "Aberration chromatique" },
         { "Aberration",                   "Aberration" },
-        { "Chromatic aberration: color fringes toward the borders of the image", "Aberration chromatique : franges colorées vers les bords de l'image" },
+        { "Chromatic aberration: color fringes, none at the center of the image and stronger toward its corners", "Aberration chromatique : franges colorées, nulles au centre de l'image et plus fortes vers ses coins" },
         { "Vignette",                     "Vignettage" },
         { "Darkens or lightens the corners of the cropped image", "Assombrit ou éclaircit les coins de l'image recadrée" },
         { "Vignette Midpoint",            "Milieu du vignettage" },

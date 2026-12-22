@@ -120,7 +120,7 @@ struct StandardAdjustmentsParams
 // Effects of the lens and of the film, on the linear image.
 struct LensParams
 {
-    // Lateral chromatic aberration, in [0, 1].
+    // Lateral chromatic aberration, in [0, 5].
     float chromaticAberration;
 
     // Strength of the diffraction spikes and of the halation, 0 to disable
