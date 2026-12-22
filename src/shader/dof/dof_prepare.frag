@@ -19,10 +19,6 @@ layout(location = 1) out float o_depth;
 // - o_depth: log2 of the raw depth that goes with the CoC.
 
 
-// log2 of the depth of the sky (raw depth 0).
-const float SKY_LOG_DEPTH = -126.f;
-
-
 // Average color of the full resolution pixels in [origin + from, origin + to).
 vec3 average_color(ivec2 origin, int from, int to)
 {
@@ -82,5 +78,5 @@ void main()
     const int from = (downscale - size) / 2;
 
     o_color = vec4(average_color(origin, from, from + size), coc);
-    o_depth = (depth > 0.f) ? log2(depth) : SKY_LOG_DEPTH;
+    o_depth = log_depth(depth);
 }

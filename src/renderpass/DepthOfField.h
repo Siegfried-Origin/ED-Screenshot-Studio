@@ -230,6 +230,7 @@ public:
             | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_TILES)
             | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_BLURRED)
             | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_EDGES)
+            | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_DEPTH)
             | VK_SHADER_STAGE_FRAGMENT_BIT;
     }
 

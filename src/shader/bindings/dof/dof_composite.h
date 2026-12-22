@@ -37,4 +37,12 @@ layout(set = SET_EDGES, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sample
 #endif
 
 
+#define SET_DEPTH 4
+#include "../common/set_combined_image_sampler.h"
+
+#ifndef __cplusplus
+layout(set = SET_DEPTH, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_depth;
+#endif
+
+
 #endif // SHADER_BINDINGS_DOF_COMPOSITE_H

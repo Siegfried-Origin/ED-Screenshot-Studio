@@ -26,9 +26,9 @@ layout(location = 1) out vec4 o_edges;
 // Output:
 // - o_color: rgb = blurred color without the in focus layers, a = part of
 //   the in focus layers, taken from the full resolution image.
-// - o_edges: blurred edges of the other layers than this pixel's own one,
-//   which its depth does not describe (see dof_composite.frag): r = log2 of
-//   their depth premultiplied by their coverage, g = their coverage.
+// - o_edges: blurred edges of the other objects than this pixel's one, which
+//   its depth does not describe (see dof_composite.frag): r = log2 of their
+//   depth premultiplied by their coverage, g = their coverage.
 
 
 // Layers whose CoC is under this radius (processing resolution pixels) are
@@ -61,6 +61,7 @@ void main()
     const vec2 texelSize = 1.f / vec2(size);
     const ivec2 pixel = ivec2(gl_FragCoord.xy);
     const float cocCenter = texelFetch(i_image, pixel, 0).a;
+    const float ownLogDepth = texelFetch(i_depth, pixel, 0).r;
 
     // Largest CoC which can reach this pixel: the max CoC of the 3x3
     // neighboring tiles (tiles are at least as large as the CoC limit).
@@ -100,14 +101,15 @@ void main()
     const int centerLayer = (int(_dof.params.layerCount) - 1) / 2;
     const int lastLayer = 2 * centerLayer;
 
-    // Accumulators: rgb = sum of colors in the layer, a = sum of weights, and
-    // sum of the weighted log2 depths.
+    // Accumulators: rgb = sum of colors in the layer, a = sum of weights.
+    // Edges: samples of other objects than this pixel's one, x = sum of
+    // weights, y = sum of the weighted log2 depths.
     vec4 layers[DOF_MAX_LAYER_COUNT];
-    float layersDepth[DOF_MAX_LAYER_COUNT];
+    vec2 layersEdges[DOF_MAX_LAYER_COUNT];
 
     for (int i = 0; i <= lastLayer; i++) {
         layers[i] = vec4(0.f);
-        layersDepth[i] = 0.f;
+        layersEdges[i] = vec2(0.f);
     }
 
     for (int iRing = 0; iRing <= nRings; iRing++) {
@@ -128,6 +130,7 @@ void main()
             const vec3 sampleColor = textureLod(i_image, uv, 0.f).rgb;
             const float sampleCoc = texelFetch(i_image, texel, 0).a;
             const float logDepth = texelFetch(i_depth, texel, 0).r;
+            const float edge = depth_edge(logDepth, ownLogDepth);
 
             // Extent of the sample's aperture shape toward this pixel (the
             // opposite direction of the offset).
@@ -146,7 +149,7 @@ void main()
                 const float w = ((i == layer) ? 1.f - weight : weight) * coverage;
 
                 layers[i]      += vec4(sampleColor, 1.f) * w;
-                layersDepth[i] += logDepth * w;
+                layersEdges[i] += vec2(1.f, logDepth) * (w * edge);
             }
         }
     }
@@ -175,30 +178,28 @@ void main()
         sharp     = (inFocus ? layer.a : 0.f) + (1.f - layer.a) * sharp;
 
         layersAlpha[i] = layer.a;
-        layersDepth[i] = (layers[i].a > 0.f) ? layersDepth[i] / layers[i].a : 0.f;
     }
 
-    // Blurred edges of the other layers than this pixel's own one, which its
+    // Blurred edges of the other objects than this pixel's one, which its
     // depth does not describe: the edges of a foreground object over this
     // pixel, or the background seen through the edges of this pixel's
-    // object. A layer is less and less this pixel's own one as its distance
-    // to the pixel's layer position grows, so the edges have no seam.
-    // Each layer weighs its part of the composite: its coverage times the
-    // transmittance of the layers in front of it.
-    const float ownPosition = layer_position(cocCenter, centerLayer, maxCoc);
+    // object. Each layer weighs its part of the composite (its coverage times
+    // the transmittance of the layers in front of it) times the part of its
+    // samples which are other objects.
+    float layersPart[DOF_MAX_LAYER_COUNT];
 
     float transmittance = 1.f;
     float edgesCoverage = 0.f;
     int dominantLayer = 0;
 
     for (int i = 0; i <= lastLayer; i++) {
-        const float part = layersAlpha[i] * transmittance;
+        const float edgesPart = (layers[i].a > 0.f) ? layersEdges[i].x / layers[i].a : 0.f;
+
+        layersPart[i] = layersAlpha[i] * transmittance * edgesPart;
         transmittance *= 1.f - layersAlpha[i];
+        edgesCoverage += layersPart[i];
 
-        layersAlpha[i] = part * clamp(abs(float(i) - ownPosition) - 0.5f, 0.f, 1.f);
-        edgesCoverage += layersAlpha[i];
-
-        if (layersAlpha[i] > layersAlpha[dominantLayer]) {
+        if (layersPart[i] > layersPart[dominantLayer]) {
             dominantLayer = i;
         }
     }
@@ -210,8 +211,10 @@ void main()
     float edgesWeight = 0.f;
 
     for (int i = max(dominantLayer - 1, 0); i <= min(dominantLayer + 1, lastLayer); i++) {
-        edgesDepth  += layersDepth[i] * layersAlpha[i];
-        edgesWeight += layersAlpha[i];
+        if (layersEdges[i].x > 0.f) {
+            edgesDepth  += layersEdges[i].y / layersEdges[i].x * layersPart[i];
+            edgesWeight += layersPart[i];
+        }
     }
 
     edgesDepth = (edgesWeight > 0.f) ? edgesDepth / edgesWeight : 0.f;

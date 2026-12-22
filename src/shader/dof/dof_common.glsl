@@ -25,6 +25,29 @@ float circle_of_confusion(float depth, DepthOfFieldParams params)
 
 
 
+// log2 of the depth of the sky (raw depth 0).
+const float SKY_LOG_DEPTH = -126.f;
+
+
+// log2 of a raw ZBuffer depth: the depth of the blurred edges is averaged in
+// log space, where the near and the far objects have the same precision.
+float log_depth(float depth)
+{
+    return (depth > 0.f) ? log2(depth) : SKY_LOG_DEPTH;
+}
+
+
+// How much an object at a log2 depth is another object than the one at a
+// reference log2 depth: 0 for the same surface, 1 beyond a depth ratio of
+// about 1.4. The masks see the depth of another object through the blurred
+// edges.
+float depth_edge(float logDepth, float referenceLogDepth)
+{
+    return smoothstep(0.1f, 0.5f, abs(logDepth - referenceLogDepth));
+}
+
+
+
 const float PI = 3.14159265358979f;
 
 

@@ -18,6 +18,7 @@ public:
         INPUT_ZBUFFER,
         INPUT_BLURRED,
         INPUT_EDGES,
+        INPUT_DEPTH,
         N_PARAMS
     };
 
@@ -35,6 +36,7 @@ public:
         const DescriptorSetCombinedImageSampler& zbuffer,
         const DescriptorSetCombinedImageSampler& blurred,
         const DescriptorSetCombinedImageSampler& edges,
+        const DescriptorSetCombinedImageSampler& depth,
         VkImageView target,
         VkImageView targetMasksZbuffer
     ) const;
@@ -46,6 +48,7 @@ public:
             case INPUT_ZBUFFER:     return VK_SHADER_STAGE_FRAGMENT_BIT;
             case INPUT_BLURRED:     return VK_SHADER_STAGE_FRAGMENT_BIT;
             case INPUT_EDGES:       return VK_SHADER_STAGE_FRAGMENT_BIT;
+            case INPUT_DEPTH:       return VK_SHADER_STAGE_FRAGMENT_BIT;
             default:                return 0;
         }
     }

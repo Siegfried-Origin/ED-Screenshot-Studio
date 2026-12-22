@@ -61,7 +61,7 @@ DepthOfField::DepthOfField(
         _pipelineCache,
         outputFormat,
         DepthOfFieldResources::MASKS_ZBUFFER_FORMAT,
-        { stageFlags[INPUT_IMAGE], stageFlags[INPUT_ZBUFFER], internalFlags, internalFlags }
+        { stageFlags[INPUT_IMAGE], stageFlags[INPUT_ZBUFFER], internalFlags, internalFlags, internalFlags }
     );
 }
 
@@ -201,6 +201,7 @@ void DepthOfField::cmdRender(
         zbuffer,
         internalResources.blurredSource(),
         internalResources.edgesSource(),
+        internalResources.depthSource(),
         target,
         masksZbuffer.imageView()
     );

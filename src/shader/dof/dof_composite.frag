@@ -6,6 +6,7 @@ layout(location = 0) out vec4 o_color;
 layout(location = 1) out vec4 o_depth;
 
 #include "bindings/dof/dof_composite.h"
+#include "dof/dof_common.glsl"
 
 
 // Composites the blurred layers, upscaled from the processing resolution,
@@ -21,6 +22,12 @@ layout(location = 1) out vec4 o_depth;
 // - g: log2 of the depth of the blurred edges over the pixel;
 // - b: coverage of these edges;
 // - a: 0, which tells this image from a plain ZBuffer (a = 1).
+//
+// The edges are relative to the object of the processing resolution pixel,
+// which may be another one than the full resolution pixel's object (the
+// foreground has priority when downscaling). Then the blurred part of that
+// object is an edge over this pixel, and the edges at this pixel's depth are
+// not.
 void main()
 {
     const ivec2 p = ivec2(gl_FragCoord.xy);
@@ -33,10 +40,25 @@ void main()
     // focus layers where the sharp image shows through.
     o_color = vec4(blurred.rgb + blurred.a * sharp, 1.f);
 
+    const float logDepth = log_depth(texelFetch(i_zbuffer, p, 0).r);
+    const float referenceLogDepth = texelFetch(i_depth, ivec2(i_uv * vec2(textureSize(i_depth, 0))), 0).r;
+    const float otherObject = depth_edge(logDepth, referenceLogDepth);
+
+    // Edges relative to the reference object, without this pixel's object.
+    const float edgesDepth = (edges.g > 0.f) ? edges.r / edges.g : 0.f;
+    const float edgesCoverage = edges.g * depth_edge(edgesDepth, logDepth);
+
+    // Blurred part of the reference object, out of the sharp part (which
+    // is this pixel's) and of the edges.
+    const float referenceCoverage = otherObject * clamp(1.f - edges.g - blurred.a, 0.f, 1.f);
+
+    // Only one depth is kept for the edges: the one which covers the most.
+    const bool reference = referenceCoverage > edgesCoverage;
+
     o_depth = vec4(
         texelFetch(i_zbuffer, p, 0).r,
-        (edges.g > 0.f) ? edges.r / edges.g : 0.f,
-        edges.g,
+        reference ? referenceLogDepth : edgesDepth,
+        edgesCoverage + referenceCoverage,
         0.f
     );
 }
