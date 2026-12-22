@@ -12,6 +12,7 @@
 #include <app/MaskTool.h>
 #include <app/PresetLibrary.h>
 #include <app/RetouchTool.h>
+#include <app/SessionRecovery.h>
 #include <app/ThumbnailCache.h>
 #include <app/ToneCurveEditor.h>
 #include <io/Document.h>
@@ -264,6 +265,12 @@ private:
     // Asks what to do with the unsaved changes before closing the document.
     void unsavedChangesPopup();
 
+    // Asks whether to get back the settings of an interrupted session.
+    void recoveryPopup();
+
+    // Keeps the unsaved settings aside, in case the application crashes.
+    void updateRecovery();
+
     // Sends the settings to the renderer: all of them, or none of the
     // adjustments while the original image is shown.
     void applySettings();
@@ -506,6 +513,18 @@ private:
 
     CloseConfirmation _closeConfirmation = CloseConfirmation::None;
     bool _quitRequested = false;
+
+    // Settings of an interrupted session, found at startup. They are kept until
+    // the user answers and their image is opened.
+    enum class RecoveryState
+    {
+        None,
+        Asking,
+        Opening     // Applied once the image is loaded
+    };
+
+    SessionRecovery _recovery;
+    RecoveryState _recoveryState = _recovery.interrupted() ? RecoveryState::Asking : RecoveryState::None;
 
     // Export options, kept from one export to the next.
     enum ExportNaming : int

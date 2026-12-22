@@ -395,6 +395,7 @@ void GUI::render(
     stopBatchExportPopup();
     savePresetPopup();
     unsavedChangesPopup();
+    recoveryPopup();
     aboutPopup();
     errorPopup();
 
@@ -597,6 +598,25 @@ void GUI::initDocument()
 
     _history.reset(_settings);
     _editName.clear();
+
+    if (_recoveryState == RecoveryState::Opening) {
+        const SessionRecovery::Session& session = *_recovery.interrupted();
+
+        // Another image may have been opened meanwhile.
+        if (_documentPath == session.filepath) {
+            _recoveryState = RecoveryState::None;
+
+            settings = _defaultSettings;
+            parseSettings(session.settings, settings);
+
+            // An unsaved edit, like the ones it replaces.
+            _editName = "Recovered Settings";
+            setSettings(settings);
+        }
+        else {
+            _recoveryState = RecoveryState::Asking;
+        }
+    }
 }
 
 
@@ -2887,6 +2907,8 @@ void GUI::eventBeforeFrame()
             _closeConfirmation = CloseConfirmation::None;
         }
     }
+
+    updateRecovery();
 }
 
 
@@ -2959,6 +2981,69 @@ void GUI::unsavedChangesPopup()
         }
 
         ImGui::EndPopup();
+    }
+}
+
+
+void GUI::recoveryPopup()
+{
+    const char* title = trLabel("Unsaved Settings Found");
+
+    // After the other dialogs, such as the error of an image which could not be
+    // opened. The windows created by the first frames would close the popup.
+    if (_recoveryState == RecoveryState::Asking && ImGui::GetFrameCount() > 2 && !_hasErrorMessage &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+        ImGui::OpenPopup(title);
+    }
+
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const std::filesystem::path& filepath = _recovery.interrupted()->filepath;
+
+        ImGui::TextUnformatted(tr("The application did not close normally last time."));
+        ImGui::Text(tr("Recover the unsaved settings of %s?"), filepath.filename().u8string().c_str());
+        ImGui::Spacing();
+
+        if (primaryButton(trLabel("Recover"))) {
+            _recoveryState = RecoveryState::Opening;
+            _pendingOpenPath = filepath;
+        }
+
+        ImGui::SetItemDefaultFocus();
+        ImGui::SameLine();
+
+        if (ImGui::Button(trLabel("Don't Recover"))) {
+            _recoveryState = RecoveryState::None;
+        }
+
+        if (_recoveryState != RecoveryState::Asking) {
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+}
+
+
+void GUI::updateRecovery()
+{
+    // The image could not be loaded: it may have been moved, or be on a drive
+    // which is not connected.
+    if (_recoveryState == RecoveryState::Opening && _pendingOpenPath.empty() && !_documentLoading && !_documentLoaded) {
+        _recoveryState = RecoveryState::Asking;
+    }
+
+    // The settings found at startup are left where they are until then.
+    if (_recoveryState != RecoveryState::None) {
+        return;
+    }
+
+    if (hasUnsavedChanges() && _closeConfirmation != CloseConfirmation::Discard) {
+        _recovery.keep(_documentPath, _settings);
+    }
+    else {
+        _recovery.clear();
     }
 }
 

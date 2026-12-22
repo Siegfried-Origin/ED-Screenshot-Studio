@@ -108,6 +108,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/RenderSettings.cpp
     app/RetouchSource.cpp
     app/RetouchTool.cpp
+    app/SessionRecovery.cpp
     app/ThumbnailCache.cpp
     app/ToneCurveEditor.cpp
     app/Translation.cpp
@@ -124,6 +125,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
 
     io/DateTime.cpp
     io/Document.cpp
+    io/FileLock.cpp
     io/FileName.cpp
     io/GameJournal.cpp
     io/Image.cpp

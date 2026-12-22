@@ -35,6 +35,7 @@ TABLES = {
         rf"toolButton\(ICON_MD_\w+, ({LITERAL}), ({LITERAL})",
         rf"MixerTab\{{ ({LITERAL})",
         rf"setAdjustments\([^;]*?({LITERAL})",
+        rf"_editName = ({LITERAL})",
         rf"^    ({LITERAL})(?:, ({LITERAL}))(?:, ({LITERAL}))(?:, ({LITERAL}))(?:, ({LITERAL}))(?:, ({LITERAL}))(?:, ({LITERAL}))(?:, ({LITERAL}))$",
     ],
     "app/ToneCurveEditor.cpp": [rf"curveItem\(({LITERAL})"],
