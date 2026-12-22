@@ -227,7 +227,7 @@ const TranslationCatalog& frenchCatalog()
         { "Mask",                         "Masque" },
         { "Add Mask",                     "Ajouter un masque" },
         { "Delete Mask",                  "Supprimer le masque" },
-        { "Show Overlay",                 "Afficher le masque" },
+        { "Show Overlay",                 "Voir le masque" },
         { "Shows the selected mask in red over the image (O)", "Affiche le masque sélectionné en rouge sur l'image (O)" },
         { "Adjust a part of the image only", "Régler une partie de l'image seulement" },
         { "Click on the image to pick a depth.", "Cliquez sur l'image pour choisir une profondeur." },
