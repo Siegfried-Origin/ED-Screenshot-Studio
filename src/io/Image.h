@@ -24,14 +24,15 @@ namespace io
             bool& hasZBuffer
         );
 
-        // Write a TIFF file with the ZBuffer if present. settings, if any, is
-        // stored in the metadata (see load_settings()).
+        // Write a TIFF file with the ZBuffer if present. settings and camera, if
+        // any, are stored in the metadata (see load_settings(), load_camera()).
         static void save_tiff(
             const std::filesystem::path& filepath,
             const std::vector<float>& rgb,
             const std::vector<float>& z,
             uint32_t width, uint32_t height,
-            const std::string& settings = {}
+            const std::string& settings = {},
+            const std::string& camera = {}
         );
 
         // Reads a screenshot taken with ED Screenshot or saved from this program
@@ -46,18 +47,24 @@ namespace io
 
         // Write a EXR file with the ZBuffer if present. With settings, stored
         // in the metadata (see load_settings()), the image is an original to
-        // edit again: it is kept at full precision.
+        // edit again: it is kept at full precision. camera: see load_camera().
         static void save_exr(
             const std::filesystem::path& filepath,
             const std::vector<float>& rgb,
             const std::vector<float>& z,
             uint32_t width, uint32_t height,
-            const std::string& settings = {}
+            const std::string& settings = {},
+            const std::string& camera = {}
         );
 
         // Reads the settings stored in the metadata of a TIFF or EXR file
         // saved from this program. Empty when there is none.
         static std::string load_settings(const std::filesystem::path& filepath);
+
+        // Reads the camera of the game stored by the ED Screenshot mod in the
+        // metadata of a TIFF or EXR file. Empty when there is none. This text
+        // is not interpreted, only kept when the image is saved again.
+        static std::string load_camera(const std::filesystem::path& filepath);
 
         // Replaces the settings stored in the metadata of a TIFF or EXR file,
         // none when empty. Room is left for them: most of the time, they are

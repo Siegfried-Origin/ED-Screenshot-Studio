@@ -517,6 +517,10 @@ private:
     // the document is marked as loaded.
     std::string _documentSettings;
 
+    // Camera of the game found there too, kept when the image is written again
+    // (see io::Image::load_camera()). Protected by _documentMutex.
+    std::string _documentCamera;
+
     // Incremented for each opened document.
     unsigned int _documentIndex = 0;
 

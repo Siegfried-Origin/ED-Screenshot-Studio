@@ -3535,6 +3535,7 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
             waitForQueue(Queue::Graphics);
 
             _documentSettings = io::Image::load_settings(filepath);
+            _documentCamera = io::Image::load_camera(filepath);
 
             _pDocument = new Document(
                 device(),
@@ -3654,6 +3655,7 @@ void GUI::saveDocument(const std::filesystem::path& filepath)
                 std::vector<float> z;
                 uint32_t width = 0;
                 uint32_t height = 0;
+                std::string camera;
 
                 {
                     std::scoped_lock lock(_documentMutex);
@@ -3665,14 +3667,15 @@ void GUI::saveDocument(const std::filesystem::path& filepath)
                     z = _pDocument->zbuffer();
                     width  = _pDocument->width();
                     height = _pDocument->height();
+                    camera = _documentCamera;
                 }
 
                 io::replaceFile(save.filepath, [&](const std::filesystem::path& temporaryPath) {
                     if (isExr) {
-                        io::Image::save_exr(temporaryPath, rgb, z, width, height, settings);
+                        io::Image::save_exr(temporaryPath, rgb, z, width, height, settings, camera);
                     }
                     else {
-                        io::Image::save_tiff(temporaryPath, rgb, z, width, height, settings);
+                        io::Image::save_tiff(temporaryPath, rgb, z, width, height, settings, camera);
                     }
                 });
             }

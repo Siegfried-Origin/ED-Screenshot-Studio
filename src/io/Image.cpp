@@ -9,6 +9,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -35,6 +36,10 @@ namespace {
 constexpr uint32_t TiffTagSettings = 65210;
 constexpr const char* ExrAttributeSettings = "edScreenshotStudioSettings";
 
+// Same for the camera of the game, written by the ED Screenshot mod.
+constexpr uint32_t TiffTagCamera = 65211;
+constexpr const char* ExrAttributeCamera = "edScreenshotCamera";
+
 
 // Declares the private tags to libtiff, for every file it opens.
 void registerTiffTags(TIFF* tif)
@@ -43,10 +48,14 @@ void registerTiffTags(TIFF* tif)
         {
             TiffTagSettings, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_ASCII,
             FIELD_CUSTOM, 1, 0, const_cast<char*>("EDScreenshotStudioSettings")
+        },
+        {
+            TiffTagCamera, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_ASCII,
+            FIELD_CUSTOM, 1, 0, const_cast<char*>("EDScreenshotCamera")
         }
     };
 
-    TIFFMergeFieldInfo(tif, fields, 1);
+    TIFFMergeFieldInfo(tif, fields, (uint32_t)std::size(fields));
 }
 
 
@@ -785,6 +794,56 @@ void copyExrWithSettings(
     }
 }
 
+
+// Reads a text of the metadata of a TIFF or EXR file. Empty when there is none.
+std::string readMetadataText(const std::filesystem::path& filepath, uint32_t tiffTag, const char* exrAttribute)
+{
+    const std::string ext = lowercaseExtension(filepath);
+    std::string text;
+
+    if (ext == ".tiff" || ext == ".tif") {
+        if (TIFF* tif = openTiff(filepath, "r")) {
+            const char* value = nullptr;
+
+            if (TIFFGetField(tif, tiffTag, &value) && value) {
+                text = value;
+            }
+
+            TIFFClose(tif);
+        }
+    }
+    else if (ext == ".exr") {
+        const std::string filename = filepath.u8string();
+
+        EXRVersion version;
+        EXRHeader header;
+        InitEXRHeader(&header);
+
+        const char* err = nullptr;
+
+        if (ParseEXRVersionFromFile(&version, filename.c_str()) != TINYEXR_SUCCESS || version.multipart) {
+            return text;
+        }
+
+        if (ParseEXRHeaderFromFile(&header, &version, filename.c_str(), &err) != TINYEXR_SUCCESS) {
+            FreeEXRErrorMessage(err);
+            return text;
+        }
+
+        for (int i = 0; i < header.num_custom_attributes; i++) {
+            const EXRAttribute& attribute = header.custom_attributes[i];
+
+            if (strcmp(attribute.name, exrAttribute) == 0) {
+                text.assign(reinterpret_cast<const char*>(attribute.value), attribute.size);
+            }
+        }
+
+        FreeEXRHeader(&header);
+    }
+
+    return text;
+}
+
 } // namespace
 
 
@@ -856,7 +915,8 @@ void Image::save_tiff(
     const std::vector<float>& rgb,
     const std::vector<float>& z,
     uint32_t width, uint32_t height,
-    const std::string& settings)
+    const std::string& settings,
+    const std::string& camera)
 {
     TIFF* tif = openTiff(filepath, "w");
 
@@ -882,6 +942,10 @@ void Image::save_tiff(
 
     if (!settings.empty()) {
         TIFFSetField(tif, TiffTagSettings, settings.c_str());
+    }
+
+    if (!camera.empty()) {
+        TIFFSetField(tif, TiffTagCamera, camera.c_str());
     }
 
     if (hasZBuffer) {
@@ -1065,7 +1129,8 @@ void Image::save_exr(
     const std::vector<float>& rgb,
     const std::vector<float>& z,
     uint32_t width, uint32_t height,
-    const std::string& settings)
+    const std::string& settings,
+    const std::string& camera)
 {
     const bool hasZBuffer = !z.empty();
     const int numChannels = hasZBuffer ? 5 : 4;
@@ -1141,17 +1206,27 @@ void Image::save_exr(
         header.requested_pixel_types[4] = TINYEXR_PIXELTYPE_FLOAT;
     }
 
-    EXRAttribute settingsAttribute = {};
+    EXRAttribute attributes[2] = {};
+    int attributeCount = 0;
 
-    if (!settings.empty()) {
-        strcpy(settingsAttribute.name, ExrAttributeSettings);
-        strcpy(settingsAttribute.type, "string");
-        settingsAttribute.value = reinterpret_cast<unsigned char*>(const_cast<char*>(settings.data()));
-        settingsAttribute.size = static_cast<int>(settings.size());
+    const auto addAttribute = [&](const char* name, const std::string& text) {
+        if (text.empty()) {
+            return;
+        }
 
-        header.custom_attributes = &settingsAttribute;
-        header.num_custom_attributes = 1;
-    }
+        EXRAttribute& attribute = attributes[attributeCount++];
+
+        strcpy(attribute.name, name);
+        strcpy(attribute.type, "string");
+        attribute.value = reinterpret_cast<unsigned char*>(const_cast<char*>(text.data()));
+        attribute.size = static_cast<int>(text.size());
+    };
+
+    addAttribute(ExrAttributeSettings, settings);
+    addAttribute(ExrAttributeCamera, camera);
+
+    header.custom_attributes = attributes;
+    header.num_custom_attributes = attributeCount;
 
     const char* err = nullptr;
 
@@ -1180,50 +1255,13 @@ void Image::save_exr(
 
 std::string Image::load_settings(const std::filesystem::path& filepath)
 {
-    const std::string ext = lowercaseExtension(filepath);
-    std::string settings;
+    return trimSettings(readMetadataText(filepath, TiffTagSettings, ExrAttributeSettings));
+}
 
-    if (ext == ".tiff" || ext == ".tif") {
-        if (TIFF* tif = openTiff(filepath, "r")) {
-            const char* value = nullptr;
 
-            if (TIFFGetField(tif, TiffTagSettings, &value) && value) {
-                settings = value;
-            }
-
-            TIFFClose(tif);
-        }
-    }
-    else if (ext == ".exr") {
-        const std::string filename = filepath.u8string();
-
-        EXRVersion version;
-        EXRHeader header;
-        InitEXRHeader(&header);
-
-        const char* err = nullptr;
-
-        if (ParseEXRVersionFromFile(&version, filename.c_str()) != TINYEXR_SUCCESS || version.multipart) {
-            return settings;
-        }
-
-        if (ParseEXRHeaderFromFile(&header, &version, filename.c_str(), &err) != TINYEXR_SUCCESS) {
-            FreeEXRErrorMessage(err);
-            return settings;
-        }
-
-        for (int i = 0; i < header.num_custom_attributes; i++) {
-            const EXRAttribute& attribute = header.custom_attributes[i];
-
-            if (strcmp(attribute.name, ExrAttributeSettings) == 0) {
-                settings.assign(reinterpret_cast<const char*>(attribute.value), attribute.size);
-            }
-        }
-
-        FreeEXRHeader(&header);
-    }
-
-    return trimSettings(settings);
+std::string Image::load_camera(const std::filesystem::path& filepath)
+{
+    return readMetadataText(filepath, TiffTagCamera, ExrAttributeCamera);
 }
 
 
