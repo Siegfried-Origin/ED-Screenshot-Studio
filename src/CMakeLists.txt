@@ -93,6 +93,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/DisplayLuminance.cpp
     app/EditHistory.cpp
     app/ExportSettings.cpp
+    app/FileManager.cpp
     app/GUIBase.cpp
     app/GUI.cpp
     app/GUILibrary.cpp
@@ -105,6 +106,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/PanelSections.cpp
     app/Preferences.cpp
     app/PresetLibrary.cpp
+    app/RecentFiles.cpp
     app/RenderSettings.cpp
     app/RetouchSource.cpp
     app/RetouchTool.cpp

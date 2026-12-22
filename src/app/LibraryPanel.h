@@ -26,7 +26,8 @@ public:
         OpenCapture,    // The only target
         Rate,           // Gives rating() to the targets
         Rename,
-        Export
+        Export,
+        ShowInFolder
     };
 
     // Renders the panel in the current window. current is the file opened in

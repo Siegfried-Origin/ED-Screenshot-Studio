@@ -414,6 +414,7 @@ void LibraryPanel::contextMenu(const CaptureLibrary& library, const Capture& cap
 
     if (ImGui::MenuItem(trLabel(ICON_MD_DRIVE_FILE_RENAME_OUTLINE, "Rename with Date and Place..."))) { setAction(Action::Rename, targets()); }
     if (ImGui::MenuItem(trLabel(ICON_MD_IOS_SHARE, "Export...")))                                     { setAction(Action::Export, targets()); }
+    if (ImGui::MenuItem(trLabel(ICON_MD_FOLDER_OPEN, "Show in Explorer")))                            { setAction(Action::ShowInFolder, targets()); }
 
     ImGui::EndPopup();
 }

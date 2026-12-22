@@ -11,6 +11,7 @@
 #include <app/LibraryPanel.h>
 #include <app/MaskTool.h>
 #include <app/PresetLibrary.h>
+#include <app/RecentFiles.h>
 #include <app/RetouchTool.h>
 #include <app/SessionRecovery.h>
 #include <app/ThumbnailCache.h>
@@ -189,6 +190,19 @@ private:
 
     // Invites to open an image, in place of the viewer.
     void welcomeScreen();
+
+    // Links to the recent files, centered in the current window, for the
+    // welcome screen.
+    void recentFileLinks(size_t count);
+
+    // Items of the menu of the recent files.
+    void recentFilesMenu();
+
+    // Opens a file asked by the user, which becomes a recent one once loaded.
+    void requestOpenRecent(const std::filesystem::path& filepath);
+
+    // Shows files in the file manager of the system.
+    void showInFolder(const std::vector<std::filesystem::path>& filepaths);
 
     // Hides the tab of the viewer window, which begins next.
     static void setNextViewerDocking();
@@ -418,6 +432,10 @@ private:
     // Document to open as soon as the previous load or export is done.
     // Main thread only.
     std::filesystem::path _pendingOpenPath;
+
+    // File to add to the recent ones as soon as it is loaded.
+    std::filesystem::path _openedPath;
+    RecentFiles _recentFiles;
 
     // Pan / zoom viewer with crop & rotate tool.
     ImageViewer _imageViewer;

@@ -1,5 +1,6 @@
 #include <app/GUI.h>
 #include <app/AppIcon.h>
+#include <app/FileManager.h>
 #include <app/LanguageMenu.h>
 #include <app/RenderSettings.h>
 #include <app/Translation.h>
@@ -748,12 +749,18 @@ void GUI::menuBar()
             menuOpen = true;
 
             if (ImGui::MenuItem(trLabel(ICON_MD_FOLDER_OPEN, "Open..."),   "Ctrl+O"))                              { requestOpenFile(); }
+            if (ImGui::BeginMenu(trLabel(ICON_MD_HISTORY, "Open Recent"), !_recentFiles.paths().empty())) {
+                recentFilesMenu();
+                ImGui::EndMenu();
+            }
             if (ImGui::MenuItem(trLabel(ICON_MD_SAVE,        "Save"),      "Ctrl+S",       nullptr, hasImage))     { requestSaveFile(); }
             if (ImGui::MenuItem(trLabel(ICON_MD_SAVE_AS,     "Save As..."), "Ctrl+Shift+S", nullptr, hasImage))    { requestSaveAsFile(); }
             if (ImGui::MenuItem(trLabel(ICON_MD_IOS_SHARE,   "Export..."), "Ctrl+E",       nullptr, hasImage))     { _openExportPopup = true; }
             if (ImGui::MenuItem(trLabel(ICON_MD_COLLECTIONS, "Batch Export..."), nullptr, nullptr, canStartBatchExport())) {
                 requestBatchExport(_library.selectionOrShown());
             }
+            ImGui::Separator();
+            if (ImGui::MenuItem(trLabel(ICON_MD_FOLDER_OPEN, "Show in Explorer"), nullptr, nullptr, hasImage))     { showInFolder({ _documentPath }); }
             ImGui::Separator();
             if (ImGui::MenuItem(trLabel(ICON_MD_EXIT_TO_APP, "Exit"),      "Alt+F4"))                              { quit(); }
             ImGui::EndMenu();
@@ -2315,7 +2322,15 @@ void GUI::welcomeScreen()
             const std::string openLabel = trLabel(ICON_MD_FOLDER_OPEN, "Open an Image...");
             const ImVec2 buttonSize(ImGui::CalcTextSize(openLabel.c_str(), nullptr, true).x + 2.0f * fontSize, 2.2f * fontSize);
 
-            ImGui::SetCursorPosY(std::max(std::floor(0.5f * windowSize.y - iconSize - 3.0f * fontSize), style.WindowPadding.y));
+            // As many recent files as the window has room for
+            constexpr float MaxRecentFiles = 5.0f;
+
+            const float lineHeight = ImGui::GetTextLineHeightWithSpacing();
+            const float freeHeight = windowSize.y - iconSize - 11.0f * fontSize;
+            const size_t recentCount = std::min(_recentFiles.paths().size(), (size_t)std::clamp(freeHeight / lineHeight - 1.0f, 0.0f, MaxRecentFiles));
+            const float recentHeight = (recentCount > 0) ? (float)(recentCount + 1) * lineHeight + fontSize : 0.0f;
+
+            ImGui::SetCursorPosY(std::max(std::floor(0.5f * (windowSize.y - recentHeight) - iconSize - 3.0f * fontSize), style.WindowPadding.y));
 
             const ImVec2 cursor = ImGui::GetCursorScreenPos();
             const ImVec2 iconPos(ImGui::GetWindowPos().x + std::floor(0.5f * (windowSize.x - iconSize)), cursor.y);
@@ -2337,10 +2352,111 @@ void GUI::welcomeScreen()
             }
 
             centeredText("TIFF, OpenEXR", true);
+
+            if (recentCount > 0) {
+                ImGui::Dummy(ImVec2(0.0f, fontSize - style.ItemSpacing.y));
+                centeredText(tr("Recent Files"), true);
+                recentFileLinks(recentCount);
+            }
         }
     }
 
     ImGui::End();
+}
+
+
+void GUI::recentFileLinks(size_t count)
+{
+    // Opened after the loop, which goes through the list.
+    std::filesystem::path opened;
+
+    for (size_t i = 0; i < count; ++i) {
+        const std::filesystem::path& filepath = _recentFiles.paths()[i];
+        const std::string name = filepath.filename().u8string();
+        const ImVec2 size = ImGui::CalcTextSize(name.c_str());
+
+        ImGui::PushID((int)i);
+        ImGui::SetCursorPosX(std::max(std::floor(0.5f * (ImGui::GetWindowWidth() - size.x)), ImGui::GetStyle().WindowPadding.x));
+
+        // The names are free text: "##" must not be cut from the label.
+        const ImVec2 position = ImGui::GetCursorScreenPos();
+
+        if (ImGui::InvisibleButton("##File", size)) {
+            opened = filepath;
+        }
+
+        const bool hovered = ImGui::IsItemHovered();
+
+        if (hovered) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        }
+
+        ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextLink), name.c_str());
+        itemTooltip(filepath.u8string().c_str());
+        ImGui::PopID();
+    }
+
+    if (!opened.empty()) {
+        requestOpenRecent(opened);
+    }
+}
+
+
+void GUI::recentFilesMenu()
+{
+    // Opened after the loop, which goes through the list.
+    std::filesystem::path opened;
+
+    for (const std::filesystem::path& filepath : _recentFiles.paths()) {
+        const std::string fullPath = filepath.u8string();
+
+        // The names are free text: "##" must not be cut from the label.
+        ImGui::PushID(fullPath.c_str());
+
+        if (ImGui::Selectable("##File")) {
+            opened = filepath;
+        }
+
+        itemTooltip(fullPath.c_str());
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::TextUnformatted(filepath.filename().u8string().c_str());
+        ImGui::PopID();
+    }
+
+    ImGui::Separator();
+
+    if (ImGui::MenuItem(trLabel(ICON_MD_DELETE, "Clear the List"))) {
+        _recentFiles.clear();
+    }
+
+    if (!opened.empty()) {
+        requestOpenRecent(opened);
+    }
+}
+
+
+void GUI::requestOpenRecent(const std::filesystem::path& filepath)
+{
+    std::error_code error;
+
+    if (std::filesystem::exists(filepath, error)) {
+        open(filepath);
+    }
+    else {
+        _recentFiles.remove(filepath);
+        setErrorMessage(tr("This file no longer exists: ") + filepath.u8string());
+    }
+}
+
+
+void GUI::showInFolder(const std::vector<std::filesystem::path>& filepaths)
+{
+    try {
+        showInFileManager(filepaths);
+    }
+    catch (const std::exception& e) {
+        setErrorMessage(trPrefix(e.what()));
+    }
 }
 
 
@@ -2680,6 +2796,7 @@ void GUI::eventFileDropped(const std::filesystem::path& filepath)
     else if (CaptureLibrary::isSupported(filepath)) {
         // Opened before the next frame, see eventBeforeFrame()
         _pendingOpenPath = filepath;
+        _openedPath = filepath;
     }
     else {
         setErrorMessage(tr("Unsupported image format: ") + filepath.filename().u8string());
@@ -2839,6 +2956,7 @@ void GUI::eventBeforeFrame()
         if (!_dialogOpenPath.empty()) {
             _pendingOpenPath.swap(_dialogOpenPath);
             _dialogOpenPath.clear();
+            _openedPath = _pendingOpenPath;
         }
 
         savePath.swap(_dialogSavePath);
@@ -2871,7 +2989,19 @@ void GUI::eventBeforeFrame()
             _documentPath = saveResult->filepath;
         }
 
+        if (saveResult->success) {
+            _recentFiles.add(saveResult->filepath);
+        }
+
         saveCancelled |= !saveResult->success;
+    }
+
+    if (_documentPath == _openedPath && !_openedPath.empty() && !_documentLoading) {
+        if (_documentLoaded) {
+            _recentFiles.add(_openedPath);
+        }
+
+        _openedPath.clear();
     }
 
     // Never close the document on a failed or cancelled save.
@@ -2940,6 +3070,7 @@ void GUI::cancelClose()
     _closeConfirmation = CloseConfirmation::None;
     _quitRequested = false;
     _pendingOpenPath.clear();
+    _openedPath.clear();
 }
 
 

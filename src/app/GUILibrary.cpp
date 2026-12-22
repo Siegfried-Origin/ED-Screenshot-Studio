@@ -114,6 +114,17 @@ void GUI::libraryPanel()
         case LibraryPanel::Action::Export:
             requestBatchExport(_libraryPanel.targets());
             break;
+
+        case LibraryPanel::Action::ShowInFolder: {
+            std::vector<std::filesystem::path> filepaths;
+
+            for (const Capture& capture : _libraryPanel.targets()) {
+                filepaths.push_back(capture.filepath);
+            }
+
+            showInFolder(filepaths);
+            break;
+        }
     }
 }
 
@@ -270,6 +281,7 @@ void GUI::renameCaptures()
     for (const Capture& capture : _renamedCaptures) {
         try {
             const std::filesystem::path renamed = _library.rename(capture.filepath);
+            _recentFiles.rename(capture.filepath, renamed);
 
             // The current image follows its file.
             if (_documentPath == capture.filepath) {
