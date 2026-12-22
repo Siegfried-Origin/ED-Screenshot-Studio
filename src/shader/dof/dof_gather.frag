@@ -3,7 +3,7 @@
 layout(location = 0) in vec2 i_uv;
 
 layout(location = 0) out vec4 o_color;
-layout(location = 1) out vec4 o_front;
+layout(location = 1) out vec4 o_edges;
 
 #include "bindings/dof/dof_gather.h"
 #include "dof/dof_common.glsl"
@@ -26,9 +26,9 @@ layout(location = 1) out vec4 o_front;
 // Output:
 // - o_color: rgb = blurred color without the in focus layers, a = part of
 //   the in focus layers, taken from the full resolution image.
-// - o_front: layers in front of this pixel's own one, which its depth does
-//   not describe (see dof_composite.frag): r = log2 of their depth
-//   premultiplied by their coverage, g = their coverage.
+// - o_edges: blurred edges of the other layers than this pixel's own one,
+//   which its depth does not describe (see dof_composite.frag): r = log2 of
+//   their depth premultiplied by their coverage, g = their coverage.
 
 
 // Layers whose CoC is under this radius (processing resolution pixels) are
@@ -78,7 +78,7 @@ void main()
     // Nothing blurry around: the pixel is in focus.
     if (radius < 0.5f) {
         o_color = vec4(0.f, 0.f, 0.f, 1.f);
-        o_front = vec4(0.f);
+        o_edges = vec4(0.f);
         return;
     }
 
@@ -121,17 +121,20 @@ void main()
             const float angle = 2.f * PI * (float(iSample) + angleOffset) / float(nRingSamples);
             const vec2 uv = i_uv + r * vec2(cos(angle), sin(angle)) * texelSize;
 
-            const vec4 s = textureLod(i_image, uv, 0.f);
-            // Nearest: an interpolation between an object and the sky has no
-            // meaning.
-            const float logDepth = texelFetch(i_depth, clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0).r;
+            // Nearest CoC and depth: an interpolation between an object and
+            // what is behind it would put the object in a layer between the
+            // two, at a depth where it is not.
+            const ivec2 texel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
+            const vec3 sampleColor = textureLod(i_image, uv, 0.f).rgb;
+            const float sampleCoc = texelFetch(i_image, texel, 0).a;
+            const float logDepth = texelFetch(i_depth, texel, 0).r;
 
             // Extent of the sample's aperture shape toward this pixel (the
             // opposite direction of the offset).
             const float shape = aperture_radius(angle + PI, _dof.params);
 
             // The sample belongs to the two layers closest to its CoC.
-            const float position = layer_position(s.a, centerLayer, maxCoc);
+            const float position = layer_position(sampleCoc, centerLayer, maxCoc);
             const int layer = min(int(position), lastLayer - 1);
             const float weight = position - float(layer);
 
@@ -142,7 +145,7 @@ void main()
                 const float coverage = clamp((layerRadius - r) / ringSpacing + 0.5f, 0.f, 1.f);
                 const float w = ((i == layer) ? 1.f - weight : weight) * coverage;
 
-                layers[i]      += vec4(s.rgb, 1.f) * w;
+                layers[i]      += vec4(sampleColor, 1.f) * w;
                 layersDepth[i] += logDepth * w;
             }
         }
@@ -150,14 +153,11 @@ void main()
 
     // Composite the blurred layers from the farthest to the nearest
     // (premultiplied alpha). The in focus layers only count their part:
-    // their color is taken from the full resolution image. The layers in
-    // front of this pixel's own one are also composited apart, for the depth
-    // of their blurred edges.
-    const int ownLayer = int(round(layer_position(cocCenter, centerLayer, maxCoc)));
+    // their color is taken from the full resolution image.
+    float layersAlpha[DOF_MAX_LAYER_COUNT];
 
     vec4 color = vec4(0.f);
     float sharp = 0.f;
-    vec2 front = vec2(0.f);
 
     for (int i = lastLayer; i >= 0; i--) {
         const float layerCoc = layer_coc(i, centerLayer, maxCoc);
@@ -174,17 +174,52 @@ void main()
         color.a   = layer.a + (1.f - layer.a) * color.a;
         sharp     = (inFocus ? layer.a : 0.f) + (1.f - layer.a) * sharp;
 
-        if (i < ownLayer && layers[i].a > 0.f) {
-            const float layerDepth = layersDepth[i] / layers[i].a;
+        layersAlpha[i] = layer.a;
+        layersDepth[i] = (layers[i].a > 0.f) ? layersDepth[i] / layers[i].a : 0.f;
+    }
 
-            front = vec2(layerDepth * layer.a, layer.a) + (1.f - layer.a) * front;
+    // Blurred edges of the other layers than this pixel's own one, which its
+    // depth does not describe: the edges of a foreground object over this
+    // pixel, or the background seen through the edges of this pixel's
+    // object. A layer is less and less this pixel's own one as its distance
+    // to the pixel's layer position grows, so the edges have no seam.
+    // Each layer weighs its part of the composite: its coverage times the
+    // transmittance of the layers in front of it.
+    const float ownPosition = layer_position(cocCenter, centerLayer, maxCoc);
+
+    float transmittance = 1.f;
+    float edgesCoverage = 0.f;
+    int dominantLayer = 0;
+
+    for (int i = 0; i <= lastLayer; i++) {
+        const float part = layersAlpha[i] * transmittance;
+        transmittance *= 1.f - layersAlpha[i];
+
+        layersAlpha[i] = part * clamp(abs(float(i) - ownPosition) - 0.5f, 0.f, 1.f);
+        edgesCoverage += layersAlpha[i];
+
+        if (layersAlpha[i] > layersAlpha[dominantLayer]) {
+            dominantLayer = i;
         }
     }
+
+    // Depth of the edges: the depth of the layer which weighs the most, with
+    // its neighbors (an object spans two layers). An average over all the
+    // layers would give a depth between the objects, where none is.
+    float edgesDepth = 0.f;
+    float edgesWeight = 0.f;
+
+    for (int i = max(dominantLayer - 1, 0); i <= min(dominantLayer + 1, lastLayer); i++) {
+        edgesDepth  += layersDepth[i] * layersAlpha[i];
+        edgesWeight += layersAlpha[i];
+    }
+
+    edgesDepth = (edgesWeight > 0.f) ? edgesDepth / edgesWeight : 0.f;
 
     // The layers do not hold what is hidden behind the foreground:
     // normalize by the total coverage.
     const float coverage = max(color.a, 1e-6f);
 
     o_color = vec4(color.rgb / coverage, sharp / coverage);
-    o_front = vec4(front / coverage, 0.f, 0.f);
+    o_edges = vec4(edgesDepth, 1.f, 0.f, 0.f) * (edgesCoverage / coverage);
 }

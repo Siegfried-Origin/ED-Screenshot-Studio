@@ -38,13 +38,13 @@ float depthMask(vec2 position, LocalMaskParams mask)
     }
 
     // After the depth of field, the ZBuffer also has the blurred edges of the
-    // objects in front of the pixel (see dof_composite.frag, alpha 0): on
-    // their coverage, the mask follows their depth instead of the pixel's,
-    // so the edges are not adjusted as what is behind them.
-    const vec4 front = texelFetch(i_masksZbuffer, ivec2(position), 0);
+    // objects over the pixel (see dof_composite.frag, alpha 0): on their
+    // coverage, the mask follows their depth instead of the pixel's, so the
+    // edges are not adjusted as what is around them.
+    const vec4 edges = texelFetch(i_masksZbuffer, ivec2(position), 0);
 
-    if (front.a == 0.0 && front.b > 0.0) {
-        coverage = mix(coverage, depthCoverage(exp2(front.g), mask), front.b);
+    if (edges.a == 0.0 && edges.b > 0.0) {
+        coverage = mix(coverage, depthCoverage(exp2(edges.g), mask), edges.b);
     }
 
     return coverage;

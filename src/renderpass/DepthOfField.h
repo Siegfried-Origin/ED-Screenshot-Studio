@@ -24,8 +24,8 @@
 // Internal resources for the depth of field effect
 // ------------------------------------------------
 // Intermediate images at the processing resolution: prepared image (color +
-// CoC) and its depth, max CoC tiles, blurred layers and layers in front of
-// each pixel. At full resolution: the ZBuffer of the masks applied after the
+// CoC) and its depth, max CoC tiles, blurred layers and their blurred edges
+// over each pixel. At full resolution: the ZBuffer of the masks applied after the
 // depth of field.
 // ----------------------------------------------------------------------------
 
@@ -48,14 +48,14 @@ public:
     GPU::Image& depth()         const { return *_depth; }
     GPU::Image& tiles()         const { return *_tiles; }
     GPU::Image& blurred()       const { return *_blurred; }
-    GPU::Image& front()         const { return *_front; }
+    GPU::Image& edges()         const { return *_edges; }
     GPU::Image& masksZbuffer()  const { return *_masksZbuffer; }
 
     const DescriptorSetCombinedImageSampler& preparedSource()       const { return *_preparedDescriptor; }
     const DescriptorSetCombinedImageSampler& depthSource()          const { return *_depthDescriptor; }
     const DescriptorSetCombinedImageSampler& tilesSource()          const { return *_tilesDescriptor; }
     const DescriptorSetCombinedImageSampler& blurredSource()        const { return *_blurredDescriptor; }
-    const DescriptorSetCombinedImageSampler& frontSource()          const { return *_frontDescriptor; }
+    const DescriptorSetCombinedImageSampler& edgesSource()          const { return *_edgesDescriptor; }
     const DescriptorSetCombinedImageSampler& masksZbufferSource()   const { return *_masksZbufferDescriptor; }
 
     static std::vector<std::vector<VkDescriptorSetLayoutBinding>> layoutBindings();
@@ -82,14 +82,14 @@ private:
     GPU::Image* _depth          = nullptr;
     GPU::Image* _tiles          = nullptr;
     GPU::Image* _blurred        = nullptr;
-    GPU::Image* _front          = nullptr;
+    GPU::Image* _edges          = nullptr;
     GPU::Image* _masksZbuffer   = nullptr;
 
     DescriptorSetCombinedImageSampler* _preparedDescriptor      = nullptr;
     DescriptorSetCombinedImageSampler* _depthDescriptor         = nullptr;
     DescriptorSetCombinedImageSampler* _tilesDescriptor         = nullptr;
     DescriptorSetCombinedImageSampler* _blurredDescriptor       = nullptr;
-    DescriptorSetCombinedImageSampler* _frontDescriptor         = nullptr;
+    DescriptorSetCombinedImageSampler* _edgesDescriptor         = nullptr;
     DescriptorSetCombinedImageSampler* _masksZbufferDescriptor  = nullptr;
 };
 
@@ -229,7 +229,7 @@ public:
             | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_DEPTH)
             | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_TILES)
             | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_BLURRED)
-            | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_FRONT)
+            | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_EDGES)
             | VK_SHADER_STAGE_FRAGMENT_BIT;
     }
 

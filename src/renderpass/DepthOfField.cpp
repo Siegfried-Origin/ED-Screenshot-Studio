@@ -102,11 +102,11 @@ void DepthOfField::cmdRender(
     GPU::Image& depth           = internalResources.depth();
     GPU::Image& tiles           = internalResources.tiles();
     GPU::Image& blurred         = internalResources.blurred();
-    GPU::Image& front           = internalResources.front();
+    GPU::Image& edges           = internalResources.edges();
     GPU::Image& masksZbuffer    = internalResources.masksZbuffer();
 
     // All the internal images are entirely overwritten.
-    for (GPU::Image* image : { &prepared, &depth, &tiles, &blurred, &front, &masksZbuffer }) {
+    for (GPU::Image* image : { &prepared, &depth, &tiles, &blurred, &edges, &masksZbuffer }) {
         image->resetImageAccess();
     }
 
@@ -162,7 +162,7 @@ void DepthOfField::cmdRender(
 
     // Bokeh filter
     GPU::Image::cmdBarrierTransition(
-        { &blurred, &front },
+        { &blurred, &edges },
         commandBuffer,
         PipelineDepthOfFieldGather::targetStageMask(),
         PipelineDepthOfFieldGather::targetAccessMask(),
@@ -176,11 +176,11 @@ void DepthOfField::cmdRender(
         internalResources.tilesSource(),
         dofParams,
         blurred.imageView(),
-        front.imageView()
+        edges.imageView()
     );
 
     GPU::Image::cmdBarrierTransition(
-        { &blurred, &front },
+        { &blurred, &edges },
         commandBuffer,
         PipelineDepthOfFieldComposite::inputStageMask(),
         PipelineDepthOfFieldComposite::inputAccessMask(),
@@ -200,7 +200,7 @@ void DepthOfField::cmdRender(
         input,
         zbuffer,
         internalResources.blurredSource(),
-        internalResources.frontSource(),
+        internalResources.edgesSource(),
         target,
         masksZbuffer.imageView()
     );
@@ -279,7 +279,7 @@ DepthOfFieldResources::DepthOfFieldResources(
         &_depthDescriptor,
         &_tilesDescriptor,
         &_blurredDescriptor,
-        &_frontDescriptor,
+        &_edgesDescriptor,
         &_masksZbufferDescriptor }) {
         *descriptor = new DescriptorSetCombinedImageSampler(
             _device,
@@ -300,7 +300,7 @@ DepthOfFieldResources::~DepthOfFieldResources()
     delete _depthDescriptor;
     delete _tilesDescriptor;
     delete _blurredDescriptor;
-    delete _frontDescriptor;
+    delete _edgesDescriptor;
     delete _masksZbufferDescriptor;
 }
 
@@ -315,7 +315,7 @@ void DepthOfFieldResources::resize(uint32_t width, uint32_t height, bool highQua
 std::vector<std::vector<VkDescriptorSetLayoutBinding>> DepthOfFieldResources::layoutBindings()
 {
     return std::vector<std::vector<VkDescriptorSetLayoutBinding>>(
-        6,  // Prepared, depth, tiles, blurred, front, masks ZBuffer
+        6,  // Prepared, depth, tiles, blurred, edges, masks ZBuffer
         DescriptorSetCombinedImageSampler::layoutBindings(DepthOfField::internalStageFlags())
     );
 }
@@ -334,7 +334,7 @@ void DepthOfFieldResources::createImages(uint32_t width, uint32_t height, bool h
     _prepared   = new GPU::Image("DepthOfFieldPrepared", _device, usage, _format,       processingWidth, processingHeight);
     _depth      = new GPU::Image("DepthOfFieldDepth",    _device, usage, DEPTH_FORMAT,  processingWidth, processingHeight);
     _blurred    = new GPU::Image("DepthOfFieldBlurred",  _device, usage, _format,       processingWidth, processingHeight);
-    _front      = new GPU::Image("DepthOfFieldFront",    _device, usage, _format,       processingWidth, processingHeight);
+    _edges      = new GPU::Image("DepthOfFieldEdges",    _device, usage, _format,       processingWidth, processingHeight);
 
     _tiles = new GPU::Image(
         "DepthOfFieldTiles",
@@ -351,14 +351,14 @@ void DepthOfFieldResources::createImages(uint32_t width, uint32_t height, bool h
     _depthDescriptor        ->update(_sampler, *_depth);
     _tilesDescriptor        ->update(_sampler, *_tiles);
     _blurredDescriptor      ->update(_sampler, *_blurred);
-    _frontDescriptor        ->update(_sampler, *_front);
+    _edgesDescriptor        ->update(_sampler, *_edges);
     _masksZbufferDescriptor ->update(_sampler, *_masksZbuffer);
 }
 
 
 void DepthOfFieldResources::destroyImages()
 {
-    for (GPU::Image** image : { &_prepared, &_depth, &_tiles, &_blurred, &_front, &_masksZbuffer }) {
+    for (GPU::Image** image : { &_prepared, &_depth, &_tiles, &_blurred, &_edges, &_masksZbuffer }) {
         delete *image;
         *image = nullptr;
     }

@@ -9,7 +9,7 @@
 
 
 // Layered bokeh filter, renders the blurred layers composited together, and
-// the layers in front of each pixel, at the processing resolution.
+// their blurred edges over each pixel, at the processing resolution.
 class PipelineDepthOfFieldGather : public IPipelineQuad
 {
 public:
@@ -36,7 +36,7 @@ public:
         const DescriptorSetCombinedImageSampler& tiles,
         const DescriptorSetUniformBuffer& dofParams,
         VkImageView targetColor,
-        VkImageView targetFront
+        VkImageView targetEdges
     ) const;
 
     static constexpr VkShaderStageFlags stageFlagsForParam(Params param)

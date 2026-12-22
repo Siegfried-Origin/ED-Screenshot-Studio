@@ -23,7 +23,7 @@ PipelineDepthOfFieldComposite::PipelineDepthOfFieldComposite(
             DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_IMAGE]),
             DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_ZBUFFER]),
             DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_BLURRED]),
-            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_FRONT])
+            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_EDGES])
         }
     )
 {
@@ -38,7 +38,7 @@ void PipelineDepthOfFieldComposite::cmdRender(
     const DescriptorSetCombinedImageSampler& input,
     const DescriptorSetCombinedImageSampler& zbuffer,
     const DescriptorSetCombinedImageSampler& blurred,
-    const DescriptorSetCombinedImageSampler& front,
+    const DescriptorSetCombinedImageSampler& edges,
     VkImageView target,
     VkImageView targetMasksZbuffer) const
 {
@@ -46,7 +46,7 @@ void PipelineDepthOfFieldComposite::cmdRender(
         { SET_IMAGE,      &input },
         { SET_ZBUFFER,    &zbuffer },
         { SET_BLURRED,    &blurred },
-        { SET_FRONT,      &front }
+        { SET_EDGES,      &edges }
     }) {
         descriptorSet->bind(
             commandBuffer,

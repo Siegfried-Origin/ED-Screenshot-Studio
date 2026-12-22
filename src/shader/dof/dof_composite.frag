@@ -12,13 +12,14 @@ layout(location = 1) out vec4 o_depth;
 // with the sharp full resolution image.
 //
 // Also writes the ZBuffer of the masks applied after the depth of field (see
-// local_masks.glsl): the blurred edges of a foreground object spread over
-// the pixels behind it, whose depth does not describe them. A depth mask
-// uses the depth of these edges on their coverage, so it follows the blurred
-// object instead of making a halo around it.
+// local_masks.glsl): the blurred edges of an object spread over the pixels
+// around it, whose depth does not describe them (a foreground object over
+// the background, the background seen through the edges of an object). A
+// depth mask uses the depth of these edges on their coverage, so it follows
+// the blurred objects instead of making a halo around them.
 // - r: raw depth of the pixel, as the ZBuffer;
-// - g: log2 of the depth of the layers in front of the pixel;
-// - b: coverage of these layers;
+// - g: log2 of the depth of the blurred edges over the pixel;
+// - b: coverage of these edges;
 // - a: 0, which tells this image from a plain ZBuffer (a = 1).
 void main()
 {
@@ -26,7 +27,7 @@ void main()
 
     const vec3 sharp = texelFetch(i_image, p, 0).rgb;
     const vec4 blurred = texture(i_blurred, i_uv);
-    const vec2 front = texture(i_front, i_uv).rg;
+    const vec2 edges = texture(i_edges, i_uv).rg;
 
     // The layers are already composited, alpha is the coverage of the in
     // focus layers where the sharp image shows through.
@@ -34,8 +35,8 @@ void main()
 
     o_depth = vec4(
         texelFetch(i_zbuffer, p, 0).r,
-        (front.g > 0.f) ? front.r / front.g : 0.f,
-        front.g,
+        (edges.g > 0.f) ? edges.r / edges.g : 0.f,
+        edges.g,
         0.f
     );
 }

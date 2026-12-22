@@ -17,7 +17,7 @@ public:
         INPUT_IMAGE = 0,
         INPUT_ZBUFFER,
         INPUT_BLURRED,
-        INPUT_FRONT,
+        INPUT_EDGES,
         N_PARAMS
     };
 
@@ -34,7 +34,7 @@ public:
         const DescriptorSetCombinedImageSampler& input,
         const DescriptorSetCombinedImageSampler& zbuffer,
         const DescriptorSetCombinedImageSampler& blurred,
-        const DescriptorSetCombinedImageSampler& front,
+        const DescriptorSetCombinedImageSampler& edges,
         VkImageView target,
         VkImageView targetMasksZbuffer
     ) const;
@@ -45,7 +45,7 @@ public:
             case INPUT_IMAGE:       return VK_SHADER_STAGE_FRAGMENT_BIT;
             case INPUT_ZBUFFER:     return VK_SHADER_STAGE_FRAGMENT_BIT;
             case INPUT_BLURRED:     return VK_SHADER_STAGE_FRAGMENT_BIT;
-            case INPUT_FRONT:       return VK_SHADER_STAGE_FRAGMENT_BIT;
+            case INPUT_EDGES:       return VK_SHADER_STAGE_FRAGMENT_BIT;
             default:                return 0;
         }
     }
