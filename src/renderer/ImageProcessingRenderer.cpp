@@ -100,6 +100,14 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS)  // Retouched image
     };
 
+    std::vector<std::vector<VkDescriptorSetLayoutBinding>> smaaBindings = SMAAResources::layoutBindings();
+
+    descriptorSetLayoutBindings.insert(
+        descriptorSetLayoutBindings.end(),
+        smaaBindings.begin(),
+        smaaBindings.end()
+    );
+
     std::vector<std::vector<VkDescriptorSetLayoutBinding>> bloomBindings = BloomResources::layoutBindings(BLOOM_MAX_STEPS);
 
     descriptorSetLayoutBindings.insert(
@@ -265,6 +273,14 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         _retouch = new Retouch(device, pipelineCache, COMPOSITING_FORMAT, retouchStageFlags);
     }
 
+    {
+        std::array<VkShaderStageFlags, SMAA::N_PARAMS> smaaStageFlags;
+        smaaStageFlags[SMAA::INPUT_IMAGE] = IMAGE_PROCESSED_STAGE_FLAGS;
+        smaaStageFlags[SMAA::INPUT_DEPTH] = IMAGE_PROCESSED_STAGE_FLAGS;
+
+        _pipelineSMAA = new SMAA(device, pipelineCache, COMPOSITING_FORMAT, smaaStageFlags);
+    }
+
     _cutout = new Cutout(
         device,
         pipelineCache,
@@ -299,6 +315,9 @@ ImageProcessingRenderer::ImageProcessingRenderer(
 
     _toneMappingParamsBuffer->bind();
     _mappedToneMappingParams = (ToneMappingParams*)(_toneMappingParamsBuffer->mappedMemory());
+
+    // Create antialiasing resources
+    _smaaResources = new SMAAResources(device, *_descriptorPool);
 
     // Create bloom resources
     _bloomResources = new BloomResources(device, *_descriptorPool, COMPOSITING_FORMAT, BLOOM_MAX_STEPS);
@@ -461,6 +480,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _pipelineMaskOverlayHDR;
     delete _brushMasks;
     delete _retouch;
+    delete _pipelineSMAA;
     delete _cutout;
 
     delete _standardAdjustmentsParamsBuffer;
@@ -473,6 +493,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _depthFogParamsBuffer;
     delete _localMasksParamsBuffer;
 
+    delete _smaaResources;
     delete _bloomResources;
     delete _depthOfFieldResources;
     delete _glareResources;
@@ -514,6 +535,9 @@ void ImageProcessingRenderer::setDocument(Document& document)
     _pipelineToExtendedSRGB     ->resize(document.width(), document.height());
     _pipelineMix                ->resize(document.width(), document.height());
 
+    _pipelineSMAA               ->resize(document.width(), document.height());
+    _smaaResources              ->resize(document.width(), document.height());
+
     _pipelineBloom              ->resize(document.width(), document.height());
     _bloomResources             ->resize(document.width(), document.height());
 
@@ -540,6 +564,16 @@ void ImageProcessingRenderer::setDocument(Document& document)
 void ImageProcessingRenderer::setRetouches(const std::vector<RetouchSpot>& spots)
 {
     if (_retouch->setSpots(spots)) {
+        invalidateSceneEffects();
+        _needsRender = true;
+    }
+}
+
+
+void ImageProcessingRenderer::setAntialiasing(bool antialiasing)
+{
+    if (antialiasing != _antialiasing) {
+        _antialiasing = antialiasing;
         invalidateSceneEffects();
         _needsRender = true;
     }
@@ -1272,6 +1306,7 @@ void ImageProcessingRenderer::setDefaultParameters()
     setFogColor     (glm::vec3(0.75f, 0.8f, 0.85f));
     setFogSky       (0.0f);
 
+    setAntialiasing (false);
     setLocalMasks   ({});
     setRetouches    ({});
     setCutout       ({});
@@ -1308,7 +1343,45 @@ void ImageProcessingRenderer::cmdRenderScene(VkCommandBuffer commandBuffer)
         srcDescriptor = _retouchDescriptor;
     }
 
-    // Fog pass. First: it belongs to the scene, in front of the lens.
+    // Antialiasing pass. First, on the edges as the game drew them: the next
+    // passes would blur them or change their contrast.
+    if (_antialiasing) {
+        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
+
+        iPingPong = 1 - iPingPong;
+
+        // Without a ZBuffer, the input image is bound in its place, see
+        // setDocument().
+        for (GPU::Image* input : { src, _inputZbuffer ? _inputZbuffer : _inputImage }) {
+            input->cmdBarrierTransition(
+                commandBuffer,
+                SMAA::inputStageMask(),
+                SMAA::inputAccessMask(),
+                SMAA::inputLayout()
+            );
+        }
+
+        dst.cmdBarrierTransition(
+            commandBuffer,
+            SMAA::targetStageMask(),
+            SMAA::targetAccessMask(),
+            SMAA::targetLayout()
+        );
+
+        _pipelineSMAA->cmdRender(
+            commandBuffer,
+            *srcDescriptor,
+            *_imageZbufferDescriptor,
+            _inputZbuffer != nullptr,
+            *_smaaResources,
+            dst.imageView()
+        );
+
+        src = _imageProcessed[iPingPong];
+        srcDescriptor = _imageProcessedDescriptor[iPingPong];
+    }
+
+    // Fog pass. Before the lens: it belongs to the scene.
     if (depthFogEnabled()) {
         GPU::Image& dst = *_imageProcessed[1 - iPingPong];
 

@@ -4,6 +4,7 @@
 void applyAdjustments(ImageProcessingRenderer& renderer, const ImageSettings& settings)
 {
     renderer.setRetouches(settings.retouches);
+    renderer.setAntialiasing(settings.antialiasing);
 
     renderer.setTemperature(settings.temperature);
     renderer.setTint(settings.tint);

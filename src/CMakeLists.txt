@@ -21,6 +21,7 @@ function(compile_shader shader_source shader_output)
             Vulkan::glslc ${src_input}
             --target-env=vulkan1.4
             -I${CMAKE_CURRENT_SOURCE_DIR}/shader
+            -I${CMAKE_SOURCE_DIR}/3rdparty/smaa
             -MD -MF ${spirv}.d
             -o ${spirv}
         DEPENDS ${src_input}
@@ -76,6 +77,10 @@ set(SHADERS
     shader/masks/mask_overlay.frag
 
     shader/retouch/retouch.comp
+
+    shader/smaa/smaa_edge_detection.frag
+    shader/smaa/smaa_blending_weight.frag
+    shader/smaa/smaa_neighborhood_blending.frag
 )
 
 foreach(SHADER ${SHADERS})
@@ -174,6 +179,10 @@ set(ED_SCREENSHOT_STUDIO_SRC
 
     pipeline/retouch/PipelineRetouch.cpp
 
+    pipeline/smaa/PipelineSMAAEdgeDetection.cpp
+    pipeline/smaa/PipelineSMAABlendingWeight.cpp
+    pipeline/smaa/PipelineSMAANeighborhoodBlending.cpp
+
     renderer/ImageProcessingRenderer.cpp
     renderer/ToneCurve.cpp
 
@@ -186,6 +195,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     renderpass/Glare.cpp
     renderpass/HDROutput.cpp
     renderpass/Retouch.cpp
+    renderpass/SMAA.cpp
 
     vkutils/Buffer.cpp
     vkutils/CommandPool.cpp
@@ -230,6 +240,7 @@ endif()
 
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr)
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/stb)
+target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/smaa)
 
 # Files of the installer: cmake --install <build> --component Application
 install(TARGETS EDScreenshotStudio zlib RUNTIME DESTINATION . COMPONENT Application)

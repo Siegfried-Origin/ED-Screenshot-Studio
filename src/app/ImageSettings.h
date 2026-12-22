@@ -44,6 +44,9 @@ struct ImageSettings
     // Value of ToneMapping, as an int for the combo box.
     int toneMapping     = 0;
 
+    // Smooths the jagged edges of the game.
+    bool antialiasing   = false;
+
     // Curve of all the channels, then red, green and blue ones.
     enum ToneCurveChannel
     {

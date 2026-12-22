@@ -118,6 +118,8 @@ const TranslationCatalog& frenchCatalog()
         { "Contrast of the small details", "Contraste des petits détails" },
         { "Clarity",                    "Clarté" },
         { "Contrast of the large shapes", "Contraste des grandes formes" },
+        { "Antialiasing",               "Anticrénelage" },
+        { "Smooths the jagged edges of the game (SMAA), without blurring the textures", "Lisse les bords en escalier du jeu (SMAA), sans rendre les textures floues" },
         { "Vibrance",                   "Vibrance" },
         { "Saturates the dull colors more than the vivid ones", "Sature davantage les couleurs ternes que les couleurs vives" },
         { "Saturation",                 "Saturation" },

@@ -1486,6 +1486,9 @@ void GUI::detailControls()
     itemTooltip(tr("Contrast of the small details"));
     if (adjustmentSlider(trLabel("Clarity"),     &_settings.clarity))     { _imageProcessingRenderer->setClarity(_settings.clarity); }
     itemTooltip(tr("Contrast of the large shapes"));
+
+    if (checkboxRow(trLabel("Antialiasing"), &_settings.antialiasing)) { _imageProcessingRenderer->setAntialiasing(_settings.antialiasing); }
+    itemTooltip(tr("Smooths the jagged edges of the game (SMAA), without blurring the textures"));
 }
 
 

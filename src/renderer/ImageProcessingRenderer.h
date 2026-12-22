@@ -25,6 +25,7 @@
 #include <renderpass/DepthOfField.h>
 #include <renderpass/Glare.h>
 #include <renderpass/Retouch.h>
+#include <renderpass/SMAA.h>
 
 #include <shader/bindings/common/structs.h>
 
@@ -67,6 +68,9 @@ public:
     // Spots replaced in the original image, before any other effect. The
     // ZBuffer is left as is.
     void setRetouches(const std::vector<RetouchSpot>& spots);
+
+    // Smooths the jagged edges of the image, before any effect.
+    void setAntialiasing(bool antialiasing);
 
     // Adjustments of the Basic panel of Lightroom. exposure is in stops, gamma
     // is a power > 0 (1 by default), the other parameters are in [-1, 1]
@@ -190,6 +194,8 @@ public:
     float vibrance()    const { return _standardAdjustmentsParams.vibrance; }
     float saturation()  const { return _standardAdjustmentsParams.saturation; }
     float gamma()       const { return _standardAdjustmentsParams.gamma; }
+
+    bool antialiasing() const { return _antialiasing; }
 
     ToneMapping toneMapping() const { return (ToneMapping)_toneMappingParams.toneMapping; }
 
@@ -332,6 +338,7 @@ private:
     PipelineMaskOverlay*            _pipelineMaskOverlayHDR         = nullptr;
     BrushMasks*                     _brushMasks                     = nullptr;
     Retouch*                        _retouch                        = nullptr;
+    SMAA*                           _pipelineSMAA                   = nullptr;
     Cutout*                         _cutout                         = nullptr;
 
     // Original image and its depth, owned by the document (no depth: nullptr)
@@ -368,6 +375,10 @@ private:
     ToneMappingParams _toneMappingParams = { TONE_MAPPING_NONE, 1.0f };
     GPU::Buffer* _toneMappingParamsBuffer = nullptr;
     ToneMappingParams* _mappedToneMappingParams = nullptr;
+
+    // Antialiasing resources
+    SMAAResources* _smaaResources = nullptr;
+    bool _antialiasing = false;
 
     // Bloom resources
     BloomResources* _bloomResources = nullptr;
@@ -444,6 +455,8 @@ private:
 
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
         Retouch::           stageFlagsForParam(Retouch::            SCRATCH)        |
+        SMAA::              stageFlagsForParam(SMAA::               INPUT_IMAGE)    |
+        SMAA::              stageFlagsForParam(SMAA::               INPUT_DEPTH)    |
         PipelineDepthFog::  stageFlagsForParam(PipelineDepthFog::   INPUT_RENDER)   |
         PipelineDepthFog::  stageFlagsForParam(PipelineDepthFog::   INPUT_ZBUFFER)  |
         DepthOfField::      stageFlagsForParam(DepthOfField::       INPUT_IMAGE)    |

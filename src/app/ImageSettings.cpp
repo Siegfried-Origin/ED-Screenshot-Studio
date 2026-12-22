@@ -58,6 +58,8 @@ void visitAdjustments(Visitor&& visit)
     visit("gamma",              "Gamma",            [](auto& s) -> auto& { return s.gamma; },                0.1f, 4.0f);
     visit("toneMapping",        "Tone Mapping",     [](auto& s) -> auto& { return s.toneMapping; },          0, 3);
 
+    visit("antialiasing",       "Antialiasing",     [](auto& s) -> auto& { return s.antialiasing; },         false, true);
+
     const ToneCurve identity;
 
     visit("curve.rgb",          "Tone Curve",       [](auto& s) -> auto& { return s.toneCurves[ImageSettings::CurveRGB]; },   identity, identity);
@@ -206,7 +208,7 @@ void visitGroup(SettingsGroup group, Visitor&& visit)
             break;
 
         case SettingsGroup::Detail:
-            visitAll(&ImageSettings::texture, &ImageSettings::clarity);
+            visitAll(&ImageSettings::texture, &ImageSettings::clarity, &ImageSettings::antialiasing);
             break;
 
         case SettingsGroup::ToneCurve:
