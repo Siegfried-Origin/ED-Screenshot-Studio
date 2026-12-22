@@ -21,9 +21,10 @@ SOURCES = Path(__file__).resolve().parent.parent / "src"
 LITERAL = r'"(?:[^"\\]|\\.)*"'
 LITERALS = rf"{LITERAL}(?:\s*{LITERAL})*"
 
-# Translated when shown: name of the settings in the history, crop ratios,
-# sections of the panels, colors of the mixer, errors.
+# Translated when shown: names of the built-in presets, name of the settings in
+# the history, crop ratios, sections of the panels, colors of the mixer, errors.
 TABLES = {
+    "app/BuiltInPresets.cpp": [rf"\{{ ({LITERAL}),\s*\w+\(\) \}}"],
     "app/ImageSettings.cpp": [
         rf"visit\({LITERAL},\s*({LITERAL})",
         rf"{LITERAL}, ({LITERAL}), {LITERAL}, ({LITERAL}), {LITERAL}, ({LITERAL})",

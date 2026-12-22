@@ -1,6 +1,7 @@
 #pragma once
 
 #include <app/BatchExporter.h>
+#include <app/BuiltInPresets.h>
 #include <app/CaptureLibrary.h>
 #include <app/EditHistory.h>
 #include <app/ExportSettings.h>
@@ -566,10 +567,11 @@ private:
     bool _openRenamePopup = false;
     bool _openAboutPopup = false;
 
-    // Batch export: captures, preset (empty for the settings of each image) and
-    // folder (empty for the default one).
+    // Batch export: captures, preset (none and empty for the settings of each
+    // image) and folder (empty for the default one).
     BatchExporter* _batchExporter = nullptr;
     std::vector<Capture> _batchCaptures;
+    const BuiltInPreset* _batchBuiltInPreset = nullptr;
     std::string _batchPreset;
     std::filesystem::path _batchFolder;
     bool _openBatchPopup = false;

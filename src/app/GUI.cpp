@@ -169,13 +169,13 @@ constexpr SliderGradient MIXER_LUMINANCE_GRADIENTS[COLOR_MIXER_COLORS] = {
 
 
 // Name of an edit in the history, in the current language. The one of a preset
-// is left as it is.
+// of the user is left as it is.
 std::string editNameText(const std::string& name)
 {
-    const std::string reset = "Reset: ";
-
-    if (name.compare(0, reset.size(), reset) == 0) {
-        return std::string(tr("Reset: ")) + tr(name.substr(reset.size()).c_str());
+    for (const std::string prefix : { "Reset: ", "Built-in preset: " }) {
+        if (name.compare(0, prefix.size(), prefix) == 0) {
+            return std::string(tr(prefix.c_str())) + tr(name.substr(prefix.size()).c_str());
+        }
     }
 
     return trPrefix(name);
@@ -2498,6 +2498,20 @@ void GUI::editMenu()
 void GUI::presetsMenu()
 {
     const bool ready = documentReady();
+
+    ImGui::SeparatorText(tr("Built-in Presets"));
+
+    // Not the same IDs as the presets of the user, which can have these names.
+    ImGui::PushID("BuiltIn");
+
+    for (const BuiltInPreset& preset : builtInPresets()) {
+        if (ImGui::Selectable(trLabel(preset.name), false, ready ? 0 : ImGuiSelectableFlags_Disabled)) {
+            setAdjustments(preset.settings, std::string("Built-in preset: ") + preset.name);
+        }
+    }
+
+    ImGui::PopID();
+    ImGui::SeparatorText(tr("My Presets"));
 
     // Applied or deleted after the loop, which goes through the names.
     std::string applied;

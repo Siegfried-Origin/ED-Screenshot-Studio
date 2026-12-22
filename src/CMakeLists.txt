@@ -88,6 +88,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/AppIcon.cpp
     app/BatchExporter.cpp
     app/BorderlessWindow.cpp
+    app/BuiltInPresets.cpp
     app/CaptureLibrary.cpp
     app/CompositionGrid.cpp
     app/DisplayLuminance.cpp

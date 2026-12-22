@@ -395,21 +395,42 @@ void GUI::batchExportPopup()
         }
 
         const char* ownSettings = tr("Settings of each image");
+        const bool usesOwnSettings = _batchBuiltInPreset == nullptr && _batchPreset.empty();
+        const char* batchPresetName = _batchBuiltInPreset != nullptr ? tr(_batchBuiltInPreset->name) : _batchPreset.c_str();
 
         rowLabel(trLabel("Preset"));
 
-        if (ImGui::BeginCombo("##BatchPreset", _batchPreset.empty() ? ownSettings : _batchPreset.c_str())) {
-            if (ImGui::Selectable(ownSettings, _batchPreset.empty())) {
+        if (ImGui::BeginCombo("##BatchPreset", usesOwnSettings ? ownSettings : batchPresetName)) {
+            if (ImGui::Selectable(ownSettings, usesOwnSettings)) {
+                _batchBuiltInPreset = nullptr;
                 _batchPreset.clear();
             }
 
-            ImGui::Separator();
+            ImGui::SeparatorText(tr("Built-in Presets"));
+
+            // Not the same IDs as the presets of the user, which can have these
+            // names.
+            ImGui::PushID("BuiltIn");
+
+            for (const BuiltInPreset& preset : builtInPresets()) {
+                if (ImGui::Selectable(trLabel(preset.name), &preset == _batchBuiltInPreset)) {
+                    _batchBuiltInPreset = &preset;
+                    _batchPreset.clear();
+                }
+            }
+
+            ImGui::PopID();
+
+            if (!_presets.names().empty()) {
+                ImGui::SeparatorText(tr("My Presets"));
+            }
 
             for (const std::string& name : _presets.names()) {
                 // The names are free text: "##" must not be cut from the label.
                 ImGui::PushID(name.c_str());
 
                 if (ImGui::Selectable("##Preset", name == _batchPreset)) {
+                    _batchBuiltInPreset = nullptr;
                     _batchPreset = name;
                 }
 
@@ -449,7 +470,7 @@ void GUI::batchExportPopup()
         ImGui::TextUnformatted(folder.c_str());
 
         // The settings are read from the files.
-        const bool unsaved = _batchPreset.empty() && hasUnsavedChanges() &&
+        const bool unsaved = _batchBuiltInPreset == nullptr && _batchPreset.empty() && hasUnsavedChanges() &&
             std::any_of(_batchCaptures.begin(), _batchCaptures.end(), [&](const Capture& capture) { return capture.filepath == _documentPath; });
 
         if (unsaved) {
@@ -479,7 +500,10 @@ void GUI::startBatchExport()
     try {
         BatchExporter::Job job;
 
-        if (!_batchPreset.empty()) {
+        if (_batchBuiltInPreset != nullptr) {
+            job.preset = _batchBuiltInPreset->settings;
+        }
+        else if (!_batchPreset.empty()) {
             job.preset = _presets.load(_batchPreset);
         }
 

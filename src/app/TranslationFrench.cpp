@@ -35,6 +35,12 @@ const TranslationCatalog& frenchCatalog()
         { "Save Preset...",               "Enregistrer un préréglage..." },
         { "Save Preset",                  "Enregistrer un préréglage" },
         { "Delete Preset",                "Supprimer un préréglage" },
+        { "Built-in Presets",             "Préréglages fournis" },
+        { "My Presets",                   "Mes préréglages" },
+        { "Nebula",                       "Nébuleuse" },
+        { "Night Cockpit",                "Cockpit de nuit" },
+        { "Surface",                      "Surface" },
+        { "Station",                      "Station" },
         { "No preset yet",                "Aucun préréglage" },
         { "Name",                         "Nom" },
         { "The crop and the focus point are not part of the preset.", "Le recadrage et le point de mise au point ne font pas partie du préréglage." },
@@ -72,6 +78,7 @@ const TranslationCatalog& frenchCatalog()
         { "Open",                         "Ouverture" },
         { "Reset: ",                      "Réinitialisation : " },
         { "Preset: ",                     "Préréglage : " },
+        { "Built-in preset: ",            "Préréglage fourni : " },
         { "No image",                     "Aucune image" },
 
         // Status bar and welcome screen
