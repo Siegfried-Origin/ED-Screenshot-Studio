@@ -171,6 +171,82 @@ void visitImageSettings(Visitor&& visit)
 }
 
 
+// Lists the members of a group of adjustments.
+template<typename Visitor>
+void visitGroup(SettingsGroup group, Visitor&& visit)
+{
+    const auto visitAll = [&](auto... members) { (visit(members), ...); };
+
+    switch (group) {
+        case SettingsGroup::Light:
+            visitAll(
+                &ImageSettings::exposure, &ImageSettings::contrast,
+                &ImageSettings::highlights, &ImageSettings::shadows,
+                &ImageSettings::whites, &ImageSettings::blacks,
+                &ImageSettings::gamma, &ImageSettings::toneMapping
+            );
+            break;
+
+        case SettingsGroup::Color:
+            visitAll(
+                &ImageSettings::temperature, &ImageSettings::tint,
+                &ImageSettings::vibrance, &ImageSettings::saturation
+            );
+            break;
+
+        case SettingsGroup::Detail:
+            visitAll(&ImageSettings::texture, &ImageSettings::clarity);
+            break;
+
+        case SettingsGroup::ToneCurve:
+            visitAll(&ImageSettings::toneCurves);
+            break;
+
+        case SettingsGroup::ColorMixer:
+            visitAll(&ImageSettings::mixerHue, &ImageSettings::mixerSaturation, &ImageSettings::mixerLuminance);
+            break;
+
+        case SettingsGroup::Glow:
+            visitAll(
+                &ImageSettings::bloomMix, &ImageSettings::halation,
+                &ImageSettings::diffractionSpikes, &ImageSettings::diffractionLength,
+                &ImageSettings::glareThreshold
+            );
+            break;
+
+        case SettingsGroup::Vignette:
+            visitAll(
+                &ImageSettings::vignette, &ImageSettings::vignetteMidpoint,
+                &ImageSettings::vignetteFeather, &ImageSettings::vignetteRoundness
+            );
+            break;
+
+        case SettingsGroup::LensAndFilm:
+            visitAll(
+                &ImageSettings::chromaticAberration,
+                &ImageSettings::grain, &ImageSettings::grainSize, &ImageSettings::grainRoughness
+            );
+            break;
+
+        case SettingsGroup::DepthOfField:
+            visitAll(
+                &ImageSettings::depthOfFieldBlur, &ImageSettings::depthOfFieldRange,
+                &ImageSettings::depthOfFieldQuality,
+                &ImageSettings::apertureBlades, &ImageSettings::apertureBladeCount,
+                &ImageSettings::apertureRotation, &ImageSettings::apertureCurvature
+            );
+            break;
+
+        case SettingsGroup::Fog:
+            visitAll(
+                &ImageSettings::fogAmount, &ImageSettings::fogDistance, &ImageSettings::fogSoftness,
+                &ImageSettings::fogColor, &ImageSettings::fogSky
+            );
+            break;
+    }
+}
+
+
 template<typename T>
 bool sameValue(const T& a, const T& b) { return a == b; }
 
@@ -451,6 +527,22 @@ void parseMasks(const std::unordered_map<std::string, std::string>& values, std:
 }
 
 } // namespace
+
+
+bool sameGroup(SettingsGroup group, const ImageSettings& a, const ImageSettings& b)
+{
+    bool same = true;
+
+    visitGroup(group, [&](auto member) { same &= a.*member == b.*member; });
+
+    return same;
+}
+
+
+void copyGroup(SettingsGroup group, const ImageSettings& from, ImageSettings& to)
+{
+    visitGroup(group, [&](auto member) { to.*member = from.*member; });
+}
 
 
 const char* localMaskTypeName(LocalMaskType type)

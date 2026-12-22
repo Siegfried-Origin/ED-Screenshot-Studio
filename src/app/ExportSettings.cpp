@@ -1,5 +1,6 @@
 #include <app/ExportSettings.h>
 #include <app/Translation.h>
+#include <app/Widgets.h>
 
 #include <io/Image.h>
 
@@ -90,16 +91,19 @@ std::filesystem::path ExportSettings::withExtension(std::filesystem::path filepa
 
 void ExportSettings::controls()
 {
-    ImGui::Combo(trLabel("Format"), &format, "JPEG\0PNG\0TIFF\0OpenEXR\0BMP\0TGA\0");
+    // Width of the rows, in a popup which fits its content.
+    ImGui::Dummy(ImVec2(24.0f * ImGui::GetFontSize(), 0.0f));
+
+    comboRow(trLabel("Format"), &format, "JPEG\0PNG\0TIFF\0OpenEXR\0BMP\0TGA\0");
 
     if (format == JPEG) {
-        ImGui::SliderInt(trLabel("Quality"), &options.jpegQuality, 1, 100, "%d", ImGuiSliderFlags_AlwaysClamp);
+        sliderWithDefault(trLabel("Quality"), &options.jpegQuality, io::ExportOptions().jpegQuality, 1, 100);
     }
     else if (format == PNG || format == TIFF) {
         const bool isTiff = format == TIFF;
         int depthIndex = hdr() ? 2 : (options.bitDepth == 16) ? 1 : 0;
 
-        if (ImGui::Combo(trLabel("Bit Depth"), &depthIndex, trItems(isTiff ? "8 bits\00016 bits\00032 bits float (HDR)\0" : "8 bits\00016 bits\0"))) {
+        if (comboRow(trLabel("Bit Depth"), &depthIndex, trItems(isTiff ? "8 bits\00016 bits\00032 bits float (HDR)\0" : "8 bits\00016 bits\0"))) {
             if (isTiff) {
                 tiffFloat = (depthIndex == 2);
             }
@@ -119,11 +123,13 @@ void ExportSettings::controls()
     // The HDR files are meant to be edited further: always full size.
     ImGui::BeginDisabled(isHDR);
 
-    ImGui::Checkbox(trLabel("Resize"), &resize);
+    checkboxRow(trLabel("Resize"), &resize);
 
     ImGui::BeginDisabled(!resize);
 
-    if (ImGui::InputInt(trLabel("Long Edge"), &longEdge, 10, 100)) {
+    rowLabel(trLabel("Long Edge"));
+
+    if (ImGui::InputInt("##LongEdge", &longEdge, 10, 100)) {
         longEdge = std::clamp(longEdge, 16, 32768);
     }
 
@@ -131,7 +137,7 @@ void ExportSettings::controls()
 
     int sharpening = (int)options.sharpening;
 
-    if (ImGui::Combo(trLabel("Sharpening"), &sharpening, trItems("None\0Low\0Standard\0High\0"))) {
+    if (comboRow(trLabel("Sharpening"), &sharpening, trItems("None\0Low\0Standard\0High\0"))) {
         options.sharpening = (io::OutputSharpening)sharpening;
     }
 

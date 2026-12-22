@@ -2,6 +2,7 @@
 
 #include <app/GUI.h>
 #include <app/Translation.h>
+#include <app/Widgets.h>
 
 #include <fonts/IconsMaterialDesign.h>
 
@@ -119,27 +120,6 @@ void GUI::dockLibraryPanel()
 
     ImGui::DockBuilderDockWindow(trLabel("Library"), libraryNode);
     ImGui::DockBuilderFinish(parentNode);
-}
-
-
-void GUI::emptyViewer()
-{
-    if (ImGui::Begin(trLabel("Viewer")) && !_documentLoaded) {
-        const char* text = tr(_documentLoading ? "Loading..." : "Open an image, or drop it here");
-
-        const ImVec2 available = ImGui::GetContentRegionAvail();
-        const ImVec2 textSize = ImGui::CalcTextSize(text);
-        const ImVec2 cursor = ImGui::GetCursorPos();
-
-        ImGui::SetCursorPos(ImVec2(
-            cursor.x + std::max(0.0f, 0.5f * (available.x - textSize.x)),
-            cursor.y + std::max(0.0f, 0.5f * (available.y - textSize.y))
-        ));
-
-        ImGui::TextDisabled("%s", text);
-    }
-
-    ImGui::End();
 }
 
 
@@ -319,7 +299,7 @@ std::string GUI::exportName(const Capture& capture) const
 
 void GUI::exportNamingCombo()
 {
-    ImGui::Combo(trLabel("File Name"), &_exportNaming, trItems("Name of the capture\0Date and place\0"));
+    comboRow(trLabel("File Name"), &_exportNaming, trItems("Name of the capture\0Date and place\0"));
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
         ImGui::SetTooltip("%s", tr("The place (system, body, station) comes from the journal of Elite Dangerous"));
@@ -428,7 +408,7 @@ void GUI::batchExportPopup()
 
         ImGui::Separator();
 
-        if (ImGui::Button(trLabel("Export"))) {
+        if (primaryButton(trLabel("Export"))) {
             startBatchExport();
             ImGui::CloseCurrentPopup();
         }

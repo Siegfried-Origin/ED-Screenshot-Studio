@@ -105,4 +105,7 @@ private:
 
     // Height of the histogram relative to its width.
     static constexpr float AspectRatio = 0.45f;
+
+    // Height below which the histogram is not reduced, in font sizes.
+    static constexpr float MinHeight = 4.0f;
 };

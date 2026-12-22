@@ -54,7 +54,7 @@ bool toolbarButton(
     ImGui::BeginDisabled(!enabled);
 
     if (selected) {
-        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_Header));
     }
 
     const bool pressed = ImGui::Button(icon, ImVec2(size, size));
@@ -70,10 +70,10 @@ bool toolbarButton(
         ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase);
 
         if (shortcut) {
-            ImGui::SetTooltip("%s (%s)", tooltip, shortcut);
+            ImGui::SetTooltip("%s (%s)", tr(tooltip), shortcut);
         }
         else {
-            ImGui::SetTooltip("%s", tooltip);
+            ImGui::SetTooltip("%s", tr(tooltip));
         }
 
         ImGui::PopFont();
@@ -107,14 +107,6 @@ bool beginBarMenu(const char* label)
     return open;
 }
 
-
-// Background of an adjustment slider, from its color at -100 to its color at
-// +100, as the white balance sliders of Lightroom.
-struct SliderGradient
-{
-    ImVec4 left;
-    ImVec4 right;
-};
 
 // Blue (cold) to yellow (warm), green to magenta.
 constexpr SliderGradient TEMPERATURE_GRADIENT   = { ImVec4(0.20f, 0.40f, 0.75f, 1.0f), ImVec4(0.78f, 0.64f, 0.18f, 1.0f) };
@@ -172,82 +164,6 @@ constexpr SliderGradient MIXER_LUMINANCE_GRADIENTS[COLOR_MIXER_COLORS] = {
     { MIXER_BLACK, MIXER_COLORS[COLOR_MIXER_PURPLE] },
     { MIXER_BLACK, MIXER_COLORS[COLOR_MIXER_MAGENTA] }
 };
-
-
-// Slider of a Lightroom style adjustment: the value, in [-1, 1], is shown and
-// edited from -100 to +100, optionally over a color gradient.
-bool adjustmentSlider(const char* label, float* value, const SliderGradient* gradient = nullptr)
-{
-    if (gradient) {
-        // The gradient is drawn under the slider, whose frame is made
-        // transparent; hover and drag still lighten it. GetColorU32() applies
-        // the style alpha, so the gradient fades when the slider is disabled.
-        const ImVec2 min = ImGui::GetCursorScreenPos();
-        const ImVec2 max(min.x + ImGui::CalcItemWidth(), min.y + ImGui::GetFrameHeight());
-
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-
-        const int vtxBegin = drawList->VtxBuffer.Size;
-        drawList->AddRectFilled(min, max, IM_COL32_WHITE, ImGui::GetStyle().FrameRounding);
-        const int vtxEnd = drawList->VtxBuffer.Size;
-
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(
-            drawList, vtxBegin, vtxEnd,
-            min, ImVec2(max.x, min.y),
-            ImGui::GetColorU32(gradient->left),
-            ImGui::GetColorU32(gradient->right)
-        );
-
-        ImGui::PushStyleColor(ImGuiCol_FrameBg,         IM_COL32(0, 0, 0, 0));
-        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered,  IM_COL32(255, 255, 255, 30));
-        ImGui::PushStyleColor(ImGuiCol_FrameBgActive,   IM_COL32(255, 255, 255, 50));
-    }
-
-    float percent = *value * 100.0f;
-    const bool changed = ImGui::SliderFloat(label, &percent, -100.0f, 100.0f, "%.0f");
-
-    if (gradient) {
-        ImGui::PopStyleColor(3);
-    }
-
-    if (sliderDoubleClicked()) {
-        *value = 0.0f;
-        return true;
-    }
-
-    if (changed) {
-        *value = percent / 100.0f;
-    }
-
-    return changed;
-}
-
-
-// Slider whose double click restores the default value.
-bool sliderWithDefault(const char* label, float* value, float defaultValue, float minValue, float maxValue, const char* format = "%.3f")
-{
-    const bool changed = ImGui::SliderFloat(label, value, minValue, maxValue, format);
-
-    if (sliderDoubleClicked()) {
-        *value = defaultValue;
-        return true;
-    }
-
-    return changed;
-}
-
-
-bool sliderWithDefault(const char* label, int* value, int defaultValue, int minValue, int maxValue)
-{
-    const bool changed = ImGui::SliderInt(label, value, minValue, maxValue);
-
-    if (sliderDoubleClicked()) {
-        *value = defaultValue;
-        return true;
-    }
-
-    return changed;
-}
 
 } // namespace
 
@@ -328,6 +244,7 @@ GUI::GUI()
 
     registerSettingsHandler();
     initLanguageSettings();
+    sections().registerSettingsHandler();
 
     //const std::filesystem::path testImage = "C:\\samples\\test.tiff";
     //openDocument(testImage);
@@ -409,10 +326,12 @@ void GUI::render(
             ImGui::DockBuilderSetNodeSize(dockSpaceId, ImGui::GetContentRegionAvail());
 
             // Split off a left column for the controls; the remainder holds
-            // the viewer.
+            // the viewer. The column follows the display scale.
+            const float controlsRatio = std::clamp(ControlsWidth * ImGui::GetFontSize() / ImGui::GetContentRegionAvail().x, 0.15f, 0.4f);
+
             ImGuiID viewerNode = dockSpaceId;
             const ImGuiID controlsNode = ImGui::DockBuilderSplitNode(
-                viewerNode, ImGuiDir_Left, 0.25f, nullptr, &viewerNode);
+                viewerNode, ImGuiDir_Left, controlsRatio, nullptr, &viewerNode);
 
             ImGui::DockBuilderDockWindow("Controls", controlsNode);
             ImGui::DockBuilderDockWindow("Viewer", viewerNode);
@@ -423,7 +342,14 @@ void GUI::render(
         dockLibraryPanel();
     }
 
-    ImGui::DockSpace(dockSpaceId);
+    keepHistogramHeight();
+
+    // The status bar is right below the dockspace.
+    ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0.0f);
+    ImGui::DockSpace(dockSpaceId, ImVec2(0.0f, -statusBarHeight()));
+    ImGui::PopStyleVar();
+
+    statusBar();
 
     histogramPanel();
     controlsPanel();
@@ -441,7 +367,7 @@ void GUI::render(
         trackEdits();
     }
     else {
-        emptyViewer();
+        welcomeScreen();
     }
 
     exportPopup();
@@ -961,9 +887,9 @@ void GUI::titlebarButtons()
     ImGui::PopStyleColor(3);
 
     // Close button
-    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 0, 0, 125));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 50, 50, 200));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 0, 0, 255));
+    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(196, 43, 28, 255));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(196, 43, 28, 180));
     {
         ImGui::SetCursorScreenPos(ImVec2(bar.Max.x - barButtonWidth, bar.Min.y));
         if (ImGui::Button(ICON_MD_CLOSE, buttonSize)) { quit(); }
@@ -994,7 +920,9 @@ void GUI::toolbar()
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(style.ItemInnerSpacing.x * 0.5f, 0.0f));
-    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_Button,          IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,   IM_COL32(255, 255, 255, 25));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive,    IM_COL32(255, 255, 255, 50));
 
     ImGui::BeginChild(
         "Toolbar",
@@ -1006,7 +934,6 @@ void GUI::toolbar()
     if (toolbarButton(ICON_MD_FOLDER_OPEN, "Open...",    "Ctrl+O",       buttonSize))           { requestOpenFile(); }
     if (toolbarButton(ICON_MD_SAVE,        "Save",       "Ctrl+S",       buttonSize, hasImage)) { requestSaveFile(); }
     if (toolbarButton(ICON_MD_SAVE_AS,     "Save As...", "Ctrl+Shift+S", buttonSize, hasImage)) { requestSaveAsFile(); }
-    if (toolbarButton(ICON_MD_IOS_SHARE,   "Export...",  "Ctrl+E",       buttonSize, hasImage)) { _openExportPopup = true; }
 
     toolbarSeparator();
 
@@ -1039,24 +966,93 @@ void GUI::toolbar()
 
     ImGui::PopFont();
 
-    // Current zoom level, vertically centered with the buttons.
-    if (hasImage) {
-        ImGui::SetCursorPosY(padding.y + 0.5f * (buttonSize - ImGui::GetTextLineHeight()));
-        ImGui::TextDisabled("%.0f%%", _imageViewer.viewZoom() * 100.0f);
+    ImGui::PopStyleColor(3);
+
+    // The end of the work is on the other side, in the accent color.
+    const std::string exportLabel = trLabel(ICON_MD_IOS_SHARE, "Export...");
+    const float exportWidth = ImGui::CalcTextSize(exportLabel.c_str(), nullptr, true).x + 4.0f * style.FramePadding.x;
+    const float exportX = ImGui::GetWindowWidth() - exportWidth - 2.0f * padding.x;
+
+    if (exportX > ImGui::GetCursorPosX()) {
+        ImGui::SetCursorPos(ImVec2(exportX, padding.y + std::floor(0.5f * (buttonSize - ImGui::GetFrameHeight()))));
+        ImGui::BeginDisabled(!hasImage);
+
+        if (primaryButton(exportLabel.c_str(), ImVec2(exportWidth, 0.0f))) {
+            _openExportPopup = true;
+        }
+
+        itemTooltip((std::string(tr("Export the edited image")) + " (Ctrl+E)").c_str());
+        ImGui::EndDisabled();
     }
 
-    // Name of the image, marked when it has unsaved changes.
+    ImGui::EndChild();
+
+    ImGui::PopStyleVar(2);
+}
+
+
+void GUI::statusBar()
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(style.ItemSpacing.x, std::floor(0.5f * style.FramePadding.y)));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
+
+    ImGui::BeginChild(
+        "StatusBar",
+        ImVec2(0.0f, statusBarHeight()),
+        ImGuiChildFlags_AlwaysUseWindowPadding,
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+    );
+
+    const float spacing = 1.5f * ImGui::GetFontSize();
+
     if (documentReady()) {
-        ImGui::SameLine(0.0f, ImGui::GetFontSize());
-        ImGui::TextDisabled("%s%s", _documentPath.filename().u8string().c_str(), hasUnsavedChanges() ? " *" : "");
+        // Marked when it has unsaved changes.
+        ImGui::Text("%s%s", _documentPath.filename().u8string().c_str(), hasUnsavedChanges() ? " *" : "");
+
+        const ImageViewer::CropGeometry crop = _imageViewer.cropGeometry();
+
+        ImGui::SameLine(0.0f, spacing);
+        ImGui::TextDisabled("%u \xc3\x97 %u", crop.outputWidth(), crop.outputHeight());
+
+        if (_hasZBuffer) {
+            ImGui::SameLine(0.0f, spacing);
+            ImGui::TextDisabled(ICON_MD_LAYERS " %s", tr("Depth layer"));
+        }
+    }
+
+    // What the application is busy with.
+    const char* activity =
+        _documentLoading     ? tr("Loading...") :
+        _saving              ? tr("Saving...") :
+        (_backgroundTasks > 0 && !_batchExporter->isRunning()) ? tr("Exporting...") : nullptr;
+
+    if (activity) {
+        ImGui::SameLine(0.0f, documentReady() ? spacing : 0.0f);
+        ImGui::TextUnformatted(activity);
     }
 
     batchExportProgress();
 
+    if (documentReady()) {
+        char zoom[16];
+        std::snprintf(zoom, sizeof(zoom), "%.0f%%", _imageViewer.viewZoom() * 100.0f);
+
+        ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize(zoom).x - style.ItemSpacing.x);
+        ImGui::TextDisabled("%s", zoom);
+    }
+
     ImGui::EndChild();
 
     ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar();
+}
+
+
+float GUI::statusBarHeight() const
+{
+    return ImGui::GetTextLineHeight() + 2.0f * std::floor(0.5f * ImGui::GetStyle().FramePadding.y);
 }
 
 
@@ -1152,154 +1148,157 @@ void GUI::shortcuts()
 
 void GUI::controlsPanel()
 {
-    if (ImGui::Begin("Controls")) {
+    if (ImGui::Begin(trLabel("Controls"))) {
+        // Tighter than the other windows: the basic settings must fit without
+        // scrolling.
+        const ImGuiStyle& style = ImGui::GetStyle();
+        ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, std::floor(0.5f * style.ItemSpacing.y));
+
         // Nothing to adjust without an image. This also keeps the renderer
         // parameters untouched while a document is being loaded, or while the
         // original image is shown.
         ImGui::BeginDisabled(!documentReady() || _showOriginal);
 
-        ImGui::SeparatorText("Crop");
+        toolButtons();
 
-        _imageViewer.cropControls();
+        PanelSections::groupTitle(tr("Basic"));
 
-        // Same sections and order as the Basic panel of Lightroom.
-        ImGui::SeparatorText("White Balance");
+        if (controlsSection(SettingsGroup::Light, ICON_MD_LIGHT_MODE, "Light", true))               { lightControls(); }
+        if (controlsSection(SettingsGroup::Color, ICON_MD_PALETTE, "Color", true))                  { colorControls(); }
+        if (controlsSection(SettingsGroup::Detail, ICON_MD_TEXTURE, "Detail", true))                { detailControls(); }
 
-        if (adjustmentSlider("Temperature",     &_settings.temperature,  &TEMPERATURE_GRADIENT)) { _imageProcessingRenderer->setTemperature(_settings.temperature); }
-        if (adjustmentSlider("Tint",            &_settings.tint,         &TINT_GRADIENT))        { _imageProcessingRenderer->setTint(_settings.tint); }
+        PanelSections::groupTitle(tr("Color Grading"));
 
-        ImGui::SeparatorText("Tone");
+        if (controlsSection(SettingsGroup::ToneCurve, ICON_MD_SHOW_CHART, "Tone Curve"))            { toneCurveControls(); }
+        if (controlsSection(SettingsGroup::ColorMixer, ICON_MD_TUNE, "Color Mixer"))                { colorMixerControls(); }
 
-        if (sliderWithDefault("Exposure",      &_settings.exposure,     0.0f, -8.0f, 8.0f, "%+.2f")) { _imageProcessingRenderer->setExposure(_settings.exposure); }
-        if (adjustmentSlider("Contrast",        &_settings.contrast))    { _imageProcessingRenderer->setContrast(_settings.contrast); }
-        if (adjustmentSlider("Highlights",      &_settings.highlights))  { _imageProcessingRenderer->setHighlights(_settings.highlights); }
-        if (adjustmentSlider("Shadows",         &_settings.shadows))     { _imageProcessingRenderer->setShadows(_settings.shadows); }
-        if (adjustmentSlider("Whites",          &_settings.whites))      { _imageProcessingRenderer->setWhites(_settings.whites); }
-        if (adjustmentSlider("Blacks",          &_settings.blacks))      { _imageProcessingRenderer->setBlacks(_settings.blacks); }
+        PanelSections::groupTitle(tr("Effects"));
 
-        ImGui::SeparatorText("Presence");
+        if (controlsSection(SettingsGroup::Glow, ICON_MD_FLARE, "Glow"))                            { glowControls(); }
+        if (controlsSection(SettingsGroup::Vignette, ICON_MD_VIGNETTE, "Vignette"))                 { vignetteControls(); }
+        if (controlsSection(SettingsGroup::LensAndFilm, ICON_MD_GRAIN, "Lens & Film"))              { lensAndFilmControls(); }
 
-        if (adjustmentSlider("Texture",         &_settings.texture))     { _imageProcessingRenderer->setTexture(_settings.texture); }
-        if (adjustmentSlider("Clarity",         &_settings.clarity))     { _imageProcessingRenderer->setClarity(_settings.clarity); }
-        if (adjustmentSlider("Vibrance",        &_settings.vibrance))    { _imageProcessingRenderer->setVibrance(_settings.vibrance); }
-        if (adjustmentSlider("Saturation",      &_settings.saturation))  { _imageProcessingRenderer->setSaturation(_settings.saturation); }
+        PanelSections::groupTitle(tr("Depth"));
 
-        ImGui::Separator();
-
-        if (sliderWithDefault("Gamma",         &_settings.gamma,        1.0f, 0.1f, 4.0f))   { _imageProcessingRenderer->setGamma(_settings.gamma); }
-
-        if (ImGui::Combo("Tone Mapping", &_settings.toneMapping, "None\0AgX\0AgX Punchy\0ACES Filmic\0")) {
-            _imageProcessingRenderer->setToneMapping((ToneMapping)_settings.toneMapping);
-        }
-
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-            ImGui::SetTooltip(
-                "Brings the highlights back into the range of the display\n"
-                "None: bright colors are clipped\n"
-                "AgX: soft contrast, bright colors fade smoothly to white\n"
-                "AgX Punchy: AgX with more contrast and saturation\n"
-                "ACES Filmic: strong contrast, deep blacks\n"
-                "In HDR, the highlights fill the range of the HDR display instead\n"
-                "Not applied to the OpenEXR and 32 bits TIFF files, which stay HDR"
-            );
-        }
-
-        toneCurveControls();
-        colorMixerControls();
-        effectsControls();
-
-        ImGui::SeparatorText("Depth of Field");
-
-        if (_documentLoaded && !_hasZBuffer) {
-            ImGui::TextDisabled("No depth layer in this image");
-        }
-
-        // The depth of field is computed from the ZBuffer saved by recent
-        // versions of ED Screenshot.
-        ImGui::BeginDisabled(!_hasZBuffer);
-
-        const bool picking = _imageViewer.focusPickMode();
-
-        if (picking) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        }
-
-        if (ImGui::Button(ICON_MD_CENTER_FOCUS_STRONG " Pick Focus Point")) {
-            _imageViewer.setFocusPickMode(!picking);
-        }
-
-        if (picking) {
-            ImGui::PopStyleColor();
-        }
-
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-            ImGui::SetTooltip("Click or drag on the image to choose what is in focus (F)");
-        }
-
-        if (sliderWithDefault("Blur",          &_settings.depthOfFieldBlur,  0.0f, 0.0f, 1.0f))   { _imageProcessingRenderer->setDepthOfFieldBlur(_settings.depthOfFieldBlur); }
-        if (sliderWithDefault("Focus Range",   &_settings.depthOfFieldRange, 0.0f, 0.0f, 0.95f))  { _imageProcessingRenderer->setDepthOfFieldRange(_settings.depthOfFieldRange); }
-
-        if (ImGui::Combo("Quality", &_settings.depthOfFieldQuality, "Fast\0High\0")) {
-            _imageProcessingRenderer->setDepthOfFieldHighQuality(_settings.depthOfFieldQuality == 1);
-        }
-
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-            ImGui::SetTooltip(
-                "Fast: reduced resolution, for editing\n"
-                "High: full resolution, smoother bokeh, slower (for the final image)"
-            );
-        }
+        if (controlsSection(SettingsGroup::DepthOfField, ICON_MD_BLUR_ON, "Depth of Field"))        { depthOfFieldControls(); }
+        if (controlsSection(SettingsGroup::Fog, ICON_MD_FOGGY, "Fog"))                              { fogControls(); }
 
         ImGui::EndDisabled();
-
-        apertureControls();
-
-        ImGui::SeparatorText("Fog");
-
-        if (_documentLoaded && !_hasZBuffer) {
-            ImGui::TextDisabled("No depth layer in this image");
-        }
-
-        ImGui::BeginDisabled(!_hasZBuffer);
-        ImGui::PushID("Fog");
-
-        if (sliderWithDefault("Amount",        &_settings.fogAmount,   0.0f, 0.0f, 1.0f))    { _imageProcessingRenderer->setFogAmount(_settings.fogAmount); }
-        if (sliderWithDefault("Distance",      &_settings.fogDistance, 0.5f, 0.0f, 1.0f))    { _imageProcessingRenderer->setFogDistance(_settings.fogDistance); }
-
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("Where the fog gets thick, from the nearest object (0) to the farthest one (1)");
-        }
-
-        if (sliderWithDefault("Softness",      &_settings.fogSoftness, 0.25f, 0.0f, 1.0f))   { _imageProcessingRenderer->setFogSoftness(_settings.fogSoftness); }
-
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("Spreads the fog over the whole scene: 0 for a wall of fog, 0.25 for a real, uniform fog");
-        }
-
-        if (sliderWithDefault("Sky",           &_settings.fogSky,      0.0f, 0.0f, 1.0f))    { _imageProcessingRenderer->setFogSky(_settings.fogSky); }
-
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("Fog in front of the stars: high values for an atmosphere, 0 for dust around the objects");
-        }
-
-        if (ImGui::ColorEdit3("Color", &_settings.fogColor.x, ImGuiColorEditFlags_NoInputs))  { _imageProcessingRenderer->setFogColor(_settings.fogColor); }
-
-        ImGui::PopID();
-        ImGui::EndDisabled();
-
-        ImGui::EndDisabled();
+        ImGui::PopStyleVar();
     }
 
     ImGui::End();
 }
 
 
-void GUI::toneCurveControls()
+bool GUI::controlsSection(SettingsGroup group, const char* icon, const char* label, bool openByDefault)
 {
-    if (!ImGui::CollapsingHeader("Tone Curve")) {
-        return;
+    const bool modified = documentReady() && !sameGroup(group, _settings, _defaultSettings);
+    bool reset = false;
+
+    const bool open = sections().header(icon, trLabel(label), openByDefault, modified, reset);
+
+    if (reset) {
+        ImageSettings settings = _settings;
+        copyGroup(group, _defaultSettings, settings);
+        setAdjustments(settings, std::string("Reset: ") + label);
     }
 
+    return open;
+}
+
+
+void GUI::toolButtons()
+{
+    const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+    const float width = std::max(std::floor((ImGui::GetContentRegionAvail().x - 2.0f * spacing) / 3.0f), 1.0f);
+
+    // The text is left out when it does not fit.
+    const auto toolButton = [&](const char* icon, const char* label, const char* tooltip, bool active) {
+        const std::string text = std::string(icon) + " " + tr(label);
+        const bool fits = ImGui::CalcTextSize(text.c_str()).x + 2.0f * ImGui::GetStyle().FramePadding.x <= width;
+
+        const bool pressed = toggleButton(((fits ? text : std::string(icon)) + "###" + label).c_str(), active, ImVec2(width, 0.0f));
+        itemTooltip(tr(tooltip));
+
+        return pressed;
+    };
+
+    if (toolButton(ICON_MD_CROP_ROTATE, "Crop", "Crop and rotate the image (R)", _imageViewer.cropMode())) {
+        _imageViewer.setCropMode(!_imageViewer.cropMode());
+    }
+
+    ImGui::SameLine(0.0f, spacing);
+
+    if (toolButton(ICON_MD_BRUSH, "Mask", "Adjust a part of the image only", false)) {
+        ImGui::SetWindowFocus("Masks");
+    }
+
+    // The depth is only in the images of recent versions of ED Screenshot.
+    ImGui::SameLine(0.0f, spacing);
+    ImGui::BeginDisabled(!_hasZBuffer);
+
+    if (toolButton(ICON_MD_CENTER_FOCUS_STRONG, "Focus", "Click or drag on the image to choose what is in focus (F)", _imageViewer.focusPickMode())) {
+        _imageViewer.setFocusPickMode(!_imageViewer.focusPickMode());
+    }
+
+    ImGui::EndDisabled();
+
+    if (_imageViewer.cropMode()) {
+        ImGui::SeparatorText(tr("Crop & Rotate"));
+        _imageViewer.cropControls();
+    }
+}
+
+
+void GUI::lightControls()
+{
+    // Same order as the Basic panel of Lightroom.
+    if (sliderWithDefault(trLabel("Exposure"), &_settings.exposure, 0.0f, -8.0f, 8.0f, "%+.2f")) { _imageProcessingRenderer->setExposure(_settings.exposure); }
+    if (adjustmentSlider(trLabel("Contrast"),   &_settings.contrast))    { _imageProcessingRenderer->setContrast(_settings.contrast); }
+    if (adjustmentSlider(trLabel("Highlights"), &_settings.highlights))  { _imageProcessingRenderer->setHighlights(_settings.highlights); }
+    if (adjustmentSlider(trLabel("Shadows"),    &_settings.shadows))     { _imageProcessingRenderer->setShadows(_settings.shadows); }
+    if (adjustmentSlider(trLabel("Whites"),     &_settings.whites))      { _imageProcessingRenderer->setWhites(_settings.whites); }
+    if (adjustmentSlider(trLabel("Blacks"),     &_settings.blacks))      { _imageProcessingRenderer->setBlacks(_settings.blacks); }
+    if (sliderWithDefault(trLabel("Gamma"),     &_settings.gamma, 1.0f, 0.1f, 4.0f)) { _imageProcessingRenderer->setGamma(_settings.gamma); }
+
+    if (comboRow(trLabel("Tone Mapping"), &_settings.toneMapping, trItems("None\0AgX\0AgX Punchy\0ACES Filmic\0"))) {
+        _imageProcessingRenderer->setToneMapping((ToneMapping)_settings.toneMapping);
+    }
+
+    itemTooltip(tr(
+        "Brings the highlights back into the range of the display\n"
+        "None: bright colors are clipped\n"
+        "AgX: soft contrast, bright colors fade smoothly to white\n"
+        "AgX Punchy: AgX with more contrast and saturation\n"
+        "ACES Filmic: strong contrast, deep blacks\n"
+        "In HDR, the highlights fill the range of the HDR display instead\n"
+        "Not applied to the OpenEXR and 32 bits TIFF files, which stay HDR"
+    ));
+}
+
+
+void GUI::colorControls()
+{
+    if (adjustmentSlider(trLabel("Temperature"), &_settings.temperature, &TEMPERATURE_GRADIENT)) { _imageProcessingRenderer->setTemperature(_settings.temperature); }
+    if (adjustmentSlider(trLabel("Tint"),        &_settings.tint,        &TINT_GRADIENT))        { _imageProcessingRenderer->setTint(_settings.tint); }
+    if (adjustmentSlider(trLabel("Vibrance"),    &_settings.vibrance))    { _imageProcessingRenderer->setVibrance(_settings.vibrance); }
+    itemTooltip(tr("Saturates the dull colors more than the vivid ones"));
+    if (adjustmentSlider(trLabel("Saturation"),  &_settings.saturation))  { _imageProcessingRenderer->setSaturation(_settings.saturation); }
+}
+
+
+void GUI::detailControls()
+{
+    if (adjustmentSlider(trLabel("Texture"),     &_settings.texture))     { _imageProcessingRenderer->setTexture(_settings.texture); }
+    itemTooltip(tr("Contrast of the small details"));
+    if (adjustmentSlider(trLabel("Clarity"),     &_settings.clarity))     { _imageProcessingRenderer->setClarity(_settings.clarity); }
+    itemTooltip(tr("Contrast of the large shapes"));
+}
+
+
+void GUI::toneCurveControls()
+{
     if (_toneCurveEditor.draw(_settings.toneCurves, _histogram->data())) {
         _imageProcessingRenderer->setToneCurves(_settings.toneCurves);
     }
@@ -1308,7 +1307,7 @@ void GUI::toneCurveControls()
 
 void GUI::colorMixerControls()
 {
-    if (!ImGui::CollapsingHeader("Color Mixer") || !ImGui::BeginTabBar("ColorMixer")) {
+    if (!ImGui::BeginTabBar("ColorMixer")) {
         return;
     }
 
@@ -1326,9 +1325,9 @@ void GUI::colorMixerControls()
         MixerTab{ "Saturation", _settings.mixerSaturation,  MIXER_SATURATION_GRADIENTS },
         MixerTab{ "Luminance",  _settings.mixerLuminance,   MIXER_LUMINANCE_GRADIENTS }
     }) {
-        if (ImGui::BeginTabItem(tab.label)) {
+        if (ImGui::BeginTabItem(trLabel(tab.label))) {
             for (size_t i = 0; i < COLOR_MIXER_COLORS; ++i) {
-                changed |= adjustmentSlider(MIXER_COLOR_LABELS[i], &tab.values[i], &tab.gradients[i]);
+                changed |= adjustmentSlider(trLabel(MIXER_COLOR_LABELS[i]), &tab.values[i], &tab.gradients[i]);
             }
 
             ImGui::EndTabItem();
@@ -1343,32 +1342,27 @@ void GUI::colorMixerControls()
 }
 
 
-void GUI::effectsControls()
+void GUI::glowControls()
 {
-    ImGui::SeparatorText("Effects");
+    if (amountSlider(trLabel("Bloom"), &_settings.bloomMix, 0.0f, 0.2f)) { _imageProcessingRenderer->setBloomMix(_settings.bloomMix); }
+    itemTooltip(tr("Soft glow around the bright areas"));
 
-    if (sliderWithDefault("Bloom Factor",  &_settings.bloomMix,     0.0f, 0.0f, 0.2f))    { _imageProcessingRenderer->setBloomMix(_settings.bloomMix); }
-    if (sliderWithDefault("Halation",      &_settings.halation,     0.0f, 0.0f, 1.0f))    { _imageProcessingRenderer->setHalation(_settings.halation); }
-
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-        ImGui::SetTooltip("Red glow of the film around the bright lights");
-    }
+    if (amountSlider(trLabel("Halation"), &_settings.halation)) { _imageProcessingRenderer->setHalation(_settings.halation); }
+    itemTooltip(tr("Red glow of the film around the bright lights"));
 
     // A circular aperture does not make any spike.
     ImGui::BeginDisabled(!_settings.apertureBlades);
 
-    bool spikesChanged = sliderWithDefault("Spikes", &_settings.diffractionSpikes, 0.0f, 0.0f, 1.0f);
+    bool spikesChanged = amountSlider(trLabel("Star Spikes"), &_settings.diffractionSpikes);
 
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip(
-            "Diffraction: star shaped rays around the bright lights, from the blades of the aperture:\n"
-            "as many as the blades for an even number, twice as many for an odd one.\n"
-            "See the Aperture section"
-        );
-    }
+    itemTooltip(tr(
+        "Diffraction: star shaped rays around the bright lights, from the blades of the aperture:\n"
+        "as many as the blades for an even number, twice as many for an odd one.\n"
+        "The aperture is set in the Depth of Field section"
+    ));
 
     ImGui::BeginDisabled(_settings.diffractionSpikes == 0.0f);
-    spikesChanged |= sliderWithDefault("Length", &_settings.diffractionLength, 0.5f, 0.0f, 1.0f);
+    spikesChanged |= amountSlider(trLabel("Spike Length"), &_settings.diffractionLength, 0.5f);
     ImGui::EndDisabled();
 
     ImGui::EndDisabled();
@@ -1379,36 +1373,27 @@ void GUI::effectsControls()
 
     ImGui::BeginDisabled(_settings.halation == 0.0f && (_settings.diffractionSpikes == 0.0f || !_settings.apertureBlades));
 
-    if (sliderWithDefault("Threshold", &_settings.glareThreshold, 0.8f, 0.0f, 4.0f, "%.2f")) { _imageProcessingRenderer->setGlareThreshold(_settings.glareThreshold); }
-
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Brightness from which a light makes halation and spikes");
-    }
+    if (sliderWithDefault(trLabel("Threshold"), &_settings.glareThreshold, 0.8f, 0.0f, 4.0f)) { _imageProcessingRenderer->setGlareThreshold(_settings.glareThreshold); }
+    itemTooltip(tr("Brightness from which a light makes halation and spikes"));
 
     ImGui::EndDisabled();
+}
 
-    if (sliderWithDefault("Aberration", &_settings.chromaticAberration, 0.0f, 0.0f, 1.0f)) { _imageProcessingRenderer->setChromaticAberration(_settings.chromaticAberration); }
 
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-        ImGui::SetTooltip("Chromatic aberration: color fringes toward the borders of the image");
-    }
-
-    // Vignette
-    bool vignetteChanged = adjustmentSlider("Vignette", &_settings.vignette);
-
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-        ImGui::SetTooltip("Darkens or lightens the corners of the cropped image");
-    }
+void GUI::vignetteControls()
+{
+    bool changed = adjustmentSlider(trLabel("Amount"), &_settings.vignette);
+    itemTooltip(tr("Darkens or lightens the corners of the cropped image"));
 
     ImGui::BeginDisabled(_settings.vignette == 0.0f);
 
-    vignetteChanged |= sliderWithDefault("Midpoint",    &_settings.vignetteMidpoint,    0.5f,  0.0f, 1.0f);
-    vignetteChanged |= sliderWithDefault("Feather",     &_settings.vignetteFeather,     0.5f,  0.0f, 1.0f);
-    vignetteChanged |= adjustmentSlider ("Roundness",   &_settings.vignetteRoundness);
+    changed |= amountSlider(trLabel("Midpoint"),        &_settings.vignetteMidpoint, 0.5f);
+    changed |= amountSlider(trLabel("Feather"),         &_settings.vignetteFeather,  0.5f);
+    changed |= adjustmentSlider(trLabel("Roundness"),   &_settings.vignetteRoundness);
 
     ImGui::EndDisabled();
 
-    if (vignetteChanged) {
+    if (changed) {
         _imageProcessingRenderer->setVignette(
             _settings.vignette,
             _settings.vignetteMidpoint,
@@ -1416,14 +1401,20 @@ void GUI::effectsControls()
             _settings.vignetteRoundness
         );
     }
+}
 
-    // Grain
-    bool grainChanged = sliderWithDefault("Grain", &_settings.grain, 0.0f, 0.0f, 1.0f);
+
+void GUI::lensAndFilmControls()
+{
+    if (amountSlider(trLabel("Aberration"), &_settings.chromaticAberration)) { _imageProcessingRenderer->setChromaticAberration(_settings.chromaticAberration); }
+    itemTooltip(tr("Chromatic aberration: color fringes toward the borders of the image"));
+
+    bool grainChanged = amountSlider(trLabel("Grain"), &_settings.grain);
 
     ImGui::BeginDisabled(_settings.grain == 0.0f);
 
-    grainChanged |= sliderWithDefault("Size",       &_settings.grainSize,       1.5f, 1.0f, 8.0f, "%.1f px");
-    grainChanged |= sliderWithDefault("Roughness",  &_settings.grainRoughness,  0.5f, 0.0f, 1.0f);
+    grainChanged |= sliderWithDefault(trLabel("Grain Size"), &_settings.grainSize, 1.5f, 1.0f, 8.0f, "%.1f px");
+    grainChanged |= amountSlider(trLabel("Roughness"), &_settings.grainRoughness, 0.5f);
 
     ImGui::EndDisabled();
 
@@ -1433,27 +1424,90 @@ void GUI::effectsControls()
 }
 
 
+void GUI::depthOfFieldControls()
+{
+    missingDepthNotice();
+
+    // The depth of field is computed from the ZBuffer saved by recent
+    // versions of ED Screenshot.
+    ImGui::BeginDisabled(!_hasZBuffer);
+
+    if (amountSlider(trLabel("Blur"), &_settings.depthOfFieldBlur)) { _imageProcessingRenderer->setDepthOfFieldBlur(_settings.depthOfFieldBlur); }
+    if (amountSlider(trLabel("Focus Range"), &_settings.depthOfFieldRange, 0.0f, 0.95f)) { _imageProcessingRenderer->setDepthOfFieldRange(_settings.depthOfFieldRange); }
+    itemTooltip(tr("Depth around the focus point which stays sharp"));
+
+    if (comboRow(trLabel("Quality"), &_settings.depthOfFieldQuality, trItems("Fast\0High\0"))) {
+        _imageProcessingRenderer->setDepthOfFieldHighQuality(_settings.depthOfFieldQuality == 1);
+    }
+
+    itemTooltip(tr(
+        "Fast: reduced resolution, for editing\n"
+        "High: full resolution, smoother bokeh, slower (for the final image)"
+    ));
+
+    ImGui::EndDisabled();
+
+    // Also used by the diffraction spikes, without any depth.
+    apertureControls();
+}
+
+
 void GUI::apertureControls()
 {
-    ImGui::SeparatorText("Aperture");
+    ImGui::SeparatorText(tr("Aperture"));
 
     // Aperture shape: a polygon with one side per diaphragm blade, as
     // with a real lens, or a disc.
-    if (ImGui::Checkbox("Aperture Blades", &_settings.apertureBlades)) {
+    int shape = _settings.apertureBlades ? 1 : 0;
+
+    if (comboRow(trLabel("Shape"), &shape, trItems("Round\0Blades\0"))) {
+        _settings.apertureBlades = shape == 1;
         _imageProcessingRenderer->setApertureBladeCount(_settings.apertureBlades ? _settings.apertureBladeCount : 0);
     }
 
-    ImGui::BeginDisabled(!_settings.apertureBlades);
+    itemTooltip(tr("Shape of the blurred lights"));
 
-    if (sliderWithDefault("Blades",        &_settings.apertureBladeCount, 7, 3, 16))       { _imageProcessingRenderer->setApertureBladeCount(_settings.apertureBladeCount); }
-    if (sliderWithDefault("Blade Rotation", &_settings.apertureRotation, 0.0f, 0.0f, 180.0f, "%.0f deg")) { _imageProcessingRenderer->setApertureRotation(_settings.apertureRotation); }
-    if (sliderWithDefault("Blade Curvature", &_settings.apertureCurvature, 0.0f, 0.0f, 1.0f))  { _imageProcessingRenderer->setApertureBladeCurvature(_settings.apertureCurvature); }
-
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Rounds the blades: 0 for straight edges, 1 for a circular aperture");
+    if (!_settings.apertureBlades) {
+        return;
     }
 
+    if (sliderWithDefault(trLabel("Blades"), &_settings.apertureBladeCount, 7, 3, 16)) { _imageProcessingRenderer->setApertureBladeCount(_settings.apertureBladeCount); }
+    if (sliderWithDefault(trLabel("Rotation"), &_settings.apertureRotation, 0.0f, 0.0f, 180.0f, "%.0f\xc2\xb0")) { _imageProcessingRenderer->setApertureRotation(_settings.apertureRotation); }
+    if (amountSlider(trLabel("Curvature"), &_settings.apertureCurvature)) { _imageProcessingRenderer->setApertureBladeCurvature(_settings.apertureCurvature); }
+    itemTooltip(tr("Rounds the blades: 0 for straight edges, 100 for a circular aperture"));
+}
+
+
+void GUI::fogControls()
+{
+    missingDepthNotice();
+
+    ImGui::BeginDisabled(!_hasZBuffer);
+
+    if (amountSlider(trLabel("Amount"), &_settings.fogAmount)) { _imageProcessingRenderer->setFogAmount(_settings.fogAmount); }
+
+    if (amountSlider(trLabel("Distance"), &_settings.fogDistance, 0.5f)) { _imageProcessingRenderer->setFogDistance(_settings.fogDistance); }
+    itemTooltip(tr("Where the fog gets thick, from the nearest object (0) to the farthest one (100)"));
+
+    if (amountSlider(trLabel("Softness"), &_settings.fogSoftness, 0.25f)) { _imageProcessingRenderer->setFogSoftness(_settings.fogSoftness); }
+    itemTooltip(tr("Spreads the fog over the whole scene: 0 for a wall of fog, 25 for a real, uniform fog"));
+
+    if (amountSlider(trLabel("Sky"), &_settings.fogSky)) { _imageProcessingRenderer->setFogSky(_settings.fogSky); }
+    itemTooltip(tr("Fog in front of the stars: high values for an atmosphere, 0 for dust around the objects"));
+
+    if (colorRow(trLabel("Fog Color"), &_settings.fogColor.x)) { _imageProcessingRenderer->setFogColor(_settings.fogColor); }
+
     ImGui::EndDisabled();
+}
+
+
+void GUI::missingDepthNotice()
+{
+    if (documentReady() && !_hasZBuffer) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("%s", tr("This image has no depth layer. Captures made with a recent version of ED Screenshot have one."));
+        ImGui::PopStyleColor();
+    }
 }
 
 
@@ -1468,9 +1522,11 @@ void GUI::masksPanel()
         ImGui::SetNextWindowDockID(controls->DockId, ImGuiCond_FirstUseEver);
     }
 
-    _masksPanelVisible = ImGui::Begin("Masks") && documentReady();
+    _masksPanelVisible = ImGui::Begin(trLabel("Masks")) && documentReady();
 
     if (_masksPanelVisible) {
+        // Same spacing as the controls panel
+        ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, std::floor(0.5f * ImGui::GetStyle().ItemSpacing.y));
         ImGui::BeginDisabled(_showOriginal);
 
         masksList();
@@ -1481,6 +1537,7 @@ void GUI::masksPanel()
         }
 
         ImGui::EndDisabled();
+        ImGui::PopStyleVar();
     }
 
     ImGui::End();
@@ -1593,23 +1650,23 @@ void GUI::masksList()
 
 void GUI::maskShapeControls(LocalMask& mask)
 {
-    ImGui::SeparatorText("Mask");
+    ImGui::SeparatorText(tr("Mask"));
 
     bool changed = false;
 
     switch ((LocalMaskType)mask.type) {
         case LocalMaskType::Depth:
-            if (sliderWithDefault("Near", &mask.depthNear, 0.0f, 0.0f, 1.0f)) {
+            if (amountSlider(trLabel("Near"), &mask.depthNear)) {
                 mask.depthFar = std::max(mask.depthFar, mask.depthNear);
                 changed = true;
             }
 
-            if (sliderWithDefault("Far", &mask.depthFar, 1.0f, 0.0f, 1.0f)) {
+            if (amountSlider(trLabel("Far"), &mask.depthFar, 1.0f)) {
                 mask.depthNear = std::min(mask.depthNear, mask.depthFar);
                 changed = true;
             }
 
-            changed |= sliderWithDefault("Feather", &mask.depthFeather, 0.05f, 0.0f, 0.5f);
+            changed |= amountSlider(trLabel("Feather"), &mask.depthFeather, 0.05f, 0.5f);
 
             ImGui::TextDisabled("Click on the image to pick a depth.");
             break;
@@ -1619,7 +1676,7 @@ void GUI::maskShapeControls(LocalMask& mask)
             break;
 
         case LocalMaskType::Radial:
-            changed |= sliderWithDefault("Feather", &mask.radialFeather, 0.5f, 0.0f, 1.0f);
+            changed |= amountSlider(trLabel("Feather"), &mask.radialFeather, 0.5f);
             break;
 
         case LocalMaskType::Brush: {
@@ -1643,12 +1700,14 @@ void GUI::maskShapeControls(LocalMask& mask)
 
             float size = brush.radius * 100.0f;
 
-            if (sliderWithDefault("Size", &size, 5.0f, 100.0f * MaskTool::MinBrushRadius, 100.0f * MaskTool::MaxBrushRadius, "%.1f")) {
+            if (sliderWithDefault(trLabel("Size"), &size, 5.0f, 100.0f * MaskTool::MinBrushRadius, 100.0f * MaskTool::MaxBrushRadius, "%.1f")) {
                 brush.radius = size / 100.0f;
             }
 
-            sliderWithDefault("Feather", &brush.feather, 0.5f, 0.0f, 1.0f);
-            sliderWithDefault("Flow",    &brush.flow,    1.0f, 0.01f, 1.0f);
+            amountSlider(trLabel("Feather"), &brush.feather, 0.5f);
+            if (amountSlider(trLabel("Flow"), &brush.flow, 1.0f)) {
+                brush.flow = std::max(brush.flow, 0.01f);
+            }
 
             ImGui::TextDisabled("Alt to erase, Ctrl + wheel for the size.");
             break;
@@ -1671,26 +1730,26 @@ void GUI::maskShapeControls(LocalMask& mask)
 void GUI::maskAdjustmentControls(LocalMask& mask)
 {
     // Same sections and order as the controls panel.
-    ImGui::SeparatorText("Adjustments");
+    ImGui::SeparatorText(tr("Adjustments"));
 
     bool changed = false;
 
-    changed |= sliderWithDefault("Amount",     &mask.amount, 1.0f, 0.0f, 1.0f);
+    changed |= amountSlider(trLabel("Amount"),     &mask.amount, 1.0f);
     ImGui::Separator();
-    changed |= adjustmentSlider("Temperature", &mask.temperature, &TEMPERATURE_GRADIENT);
-    changed |= adjustmentSlider("Tint",        &mask.tint,        &TINT_GRADIENT);
+    changed |= adjustmentSlider(trLabel("Temperature"), &mask.temperature, &TEMPERATURE_GRADIENT);
+    changed |= adjustmentSlider(trLabel("Tint"),        &mask.tint,        &TINT_GRADIENT);
     ImGui::Separator();
-    changed |= sliderWithDefault("Exposure",   &mask.exposure, 0.0f, -8.0f, 8.0f, "%+.2f");
-    changed |= adjustmentSlider("Contrast",    &mask.contrast);
-    changed |= adjustmentSlider("Highlights",  &mask.highlights);
-    changed |= adjustmentSlider("Shadows",     &mask.shadows);
-    changed |= adjustmentSlider("Whites",      &mask.whites);
-    changed |= adjustmentSlider("Blacks",      &mask.blacks);
+    changed |= sliderWithDefault(trLabel("Exposure"),   &mask.exposure, 0.0f, -8.0f, 8.0f, "%+.2f");
+    changed |= adjustmentSlider(trLabel("Contrast"),    &mask.contrast);
+    changed |= adjustmentSlider(trLabel("Highlights"),  &mask.highlights);
+    changed |= adjustmentSlider(trLabel("Shadows"),     &mask.shadows);
+    changed |= adjustmentSlider(trLabel("Whites"),      &mask.whites);
+    changed |= adjustmentSlider(trLabel("Blacks"),      &mask.blacks);
     ImGui::Separator();
-    changed |= adjustmentSlider("Texture",     &mask.texture);
-    changed |= adjustmentSlider("Clarity",     &mask.clarity);
-    changed |= adjustmentSlider("Vibrance",    &mask.vibrance);
-    changed |= adjustmentSlider("Saturation",  &mask.saturation);
+    changed |= adjustmentSlider(trLabel("Texture"),     &mask.texture);
+    changed |= adjustmentSlider(trLabel("Clarity"),     &mask.clarity);
+    changed |= adjustmentSlider(trLabel("Vibrance"),    &mask.vibrance);
+    changed |= adjustmentSlider(trLabel("Saturation"),  &mask.saturation);
 
     if (changed) {
         // The overlay would hide the result.
@@ -1752,7 +1811,7 @@ LocalMask* GUI::selectedMask()
 
 void GUI::histogramPanel()
 {
-    if (ImGui::Begin("Histogram")) {
+    if (ImGui::Begin(trLabel("Histogram"))) {
         if (!documentReady()) {
             _histogramView.draw(HistogramData());
         }
@@ -1801,18 +1860,48 @@ void GUI::dockHistogramPanel()
 
     // Split the node of the controls: the controls move to the bottom part.
     const ImGuiID parentNode = controls->DockId;
+    const float parentHeight = std::max(ImGui::DockBuilderGetNode(parentNode)->Size.y, 1.0f);
+    const float histogramRatio = std::clamp(HistogramHeight * ImGui::GetFontSize() / parentHeight, 0.15f, 0.35f);
+
     const ImGuiID histogramNode = ImGui::DockBuilderSplitNode(
-        parentNode, ImGuiDir_Up, 0.25f, nullptr, nullptr);
+        parentNode, ImGuiDir_Up, histogramRatio, nullptr, nullptr);
 
     ImGui::DockBuilderDockWindow("Histogram", histogramNode);
     ImGui::DockBuilderFinish(parentNode);
 }
 
 
+void GUI::keepHistogramHeight()
+{
+    const float viewportHeight = ImGui::GetMainViewport()->Size.y;
+    const float previousHeight = std::exchange(_viewportHeight, viewportHeight);
+
+    if (previousHeight == 0.0f || previousHeight == viewportHeight) {
+        return;
+    }
+
+    const ImGuiWindow* window = ImGui::FindWindowByName("Histogram");
+    const ImGuiDockNode* node = window ? window->DockNode : nullptr;
+    const ImGuiDockNode* parent = node ? node->ParentNode : nullptr;
+
+    if (parent == nullptr || parent->SplitAxis != ImGuiAxis_Y) {
+        return;
+    }
+
+    const ImGuiDockNode* sibling = parent->ChildNodes[parent->ChildNodes[0] == node ? 1 : 0];
+    const float parentHeight = std::max(parent->Size.y + viewportHeight - previousHeight, 2.0f);
+    const float height = std::min(node->Size.y, std::floor(0.5f * parentHeight));
+
+    ImGui::DockBuilderSetNodeSize(node->ID,     ImVec2(node->Size.x, height));
+    ImGui::DockBuilderSetNodeSize(sibling->ID,  ImVec2(node->Size.x, parentHeight - height));
+}
+
+
 void GUI::imageViewer()
 {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    const bool open = ImGui::Begin("Viewer");
+    setNextViewerDocking();
+    const bool open = ImGui::Begin(trLabel("Viewer"));
     ImGui::PopStyleVar();
 
     if (open) {
@@ -1850,6 +1939,75 @@ void GUI::imageViewer()
     }
 
     ImGui::End();
+}
+
+
+void GUI::welcomeScreen()
+{
+    // Takes the place of the viewer until an image is opened.
+    setNextViewerDocking();
+
+    if (ImGui::Begin(trLabel("Viewer"))) {
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const float fontSize = ImGui::GetFontSize();
+        const ImVec2 windowSize = ImGui::GetWindowSize();
+
+        const auto centeredText = [&](const char* text, bool disabled) {
+            ImGui::SetCursorPosX(std::floor(0.5f * (windowSize.x - ImGui::CalcTextSize(text).x)));
+
+            if (disabled) {
+                ImGui::TextDisabled("%s", text);
+            }
+            else {
+                ImGui::TextUnformatted(text);
+            }
+        };
+
+        if (_documentLoading) {
+            ImGui::SetCursorPosY(std::floor(0.5f * (windowSize.y - fontSize)));
+            centeredText(tr("Loading..."), true);
+        }
+        else {
+            const float iconSize = std::round(5.0f * fontSize);
+            const std::string openLabel = trLabel(ICON_MD_FOLDER_OPEN, "Open an Image...");
+            const ImVec2 buttonSize(ImGui::CalcTextSize(openLabel.c_str(), nullptr, true).x + 2.0f * fontSize, 2.2f * fontSize);
+
+            ImGui::SetCursorPosY(std::max(std::floor(0.5f * windowSize.y - iconSize - 3.0f * fontSize), style.WindowPadding.y));
+
+            const ImVec2 cursor = ImGui::GetCursorScreenPos();
+            const ImVec2 iconPos(ImGui::GetWindowPos().x + std::floor(0.5f * (windowSize.x - iconSize)), cursor.y);
+
+            drawAppIcon(ImGui::GetWindowDrawList(), iconPos, iconSize);
+            ImGui::Dummy(ImVec2(0.0f, iconSize + fontSize));
+
+            ImGui::PushFont(nullptr, 1.5f * style.FontSizeBase);
+            centeredText(APP_NAME_STR, false);
+            ImGui::PopFont();
+
+            centeredText(tr("Open a capture, or drop it here"), true);
+            ImGui::Dummy(ImVec2(0.0f, 0.5f * fontSize));
+
+            ImGui::SetCursorPosX(std::floor(0.5f * (windowSize.x - buttonSize.x)));
+
+            if (primaryButton(openLabel.c_str(), buttonSize)) {
+                requestOpenFile();
+            }
+
+            centeredText("TIFF, OpenEXR", true);
+        }
+    }
+
+    ImGui::End();
+}
+
+
+void GUI::setNextViewerDocking()
+{
+    // The image needs neither a tab nor the room it takes.
+    ImGuiWindowClass viewerClass;
+    viewerClass.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoTabBar;
+
+    ImGui::SetNextWindowClass(&viewerClass);
 }
 
 
@@ -1974,7 +2132,7 @@ void GUI::savePresetPopup()
         }
 
         ImGui::BeginDisabled(!valid);
-        const bool save = ImGui::Button("Save");
+        const bool save = primaryButton(trLabel("Save"));
         ImGui::EndDisabled();
 
         ImGui::SameLine();
@@ -2450,7 +2608,7 @@ void GUI::unsavedChangesPopup()
         ImGui::TextUnformatted("Its settings will be lost otherwise.");
         ImGui::Spacing();
 
-        if (ImGui::Button("Save")) {
+        if (primaryButton(trLabel("Save"))) {
             _closeConfirmation = CloseConfirmation::Saving;
             requestSaveFile();
         }
@@ -2505,7 +2663,7 @@ void GUI::exportPopup()
 
         ImGui::Separator();
 
-        if (ImGui::Button("Export...")) {
+        if (primaryButton(trLabel("Export..."))) {
             requestExportFile();
             ImGui::CloseCurrentPopup();
         }

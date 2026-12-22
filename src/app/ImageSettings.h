@@ -18,9 +18,10 @@
 // same result again from the original capture.
 //
 // A new setting needs a member here, a line in the field list of
-// ImageSettings.cpp (history, comparison, files, presets) and a line in
-// GUI::applySettings(). A new setting of the masks only needs a member in
-// LocalMask and a line in the field list of the masks.
+// ImageSettings.cpp (history, comparison, files, presets), a line in
+// applyAdjustments() and its place in visitGroup() (reset of a section). A
+// new setting of the masks only needs a member in LocalMask and a line in the
+// field list of the masks.
 struct ImageSettings
 {
     // Image adjustments, see ImageProcessingRenderer for their meaning.
@@ -121,6 +122,27 @@ enum class SettingsScope
     All,            // Everything, to edit the same image again
     Adjustments     // Without the focus point and the crop
 };
+
+// Adjustments shown, and reset, together in the interface.
+enum class SettingsGroup
+{
+    Light,
+    Color,
+    Detail,
+    ToneCurve,
+    ColorMixer,
+    Glow,
+    Vignette,
+    LensAndFilm,
+    DepthOfField,
+    Fog
+};
+
+// True when the settings of the group are the same.
+bool sameGroup(SettingsGroup group, const ImageSettings& a, const ImageSettings& b);
+
+// Copies the settings of the group only.
+void copyGroup(SettingsGroup group, const ImageSettings& from, ImageSettings& to);
 
 // Name of a type of mask for the user.
 const char* localMaskTypeName(LocalMaskType type);

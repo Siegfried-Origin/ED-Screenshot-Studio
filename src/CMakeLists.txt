@@ -85,6 +85,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/LanguageMenu.cpp
     app/LibraryPanel.cpp
     app/MaskTool.cpp
+    app/PanelSections.cpp
     app/Preferences.cpp
     app/PresetLibrary.cpp
     app/RenderSettings.cpp
@@ -92,6 +93,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/ToneCurveEditor.cpp
     app/Translation.cpp
     app/TranslationFrench.cpp
+    app/Widgets.cpp
 
     descriptor/IDescriptorSet.cpp
     descriptor/DescriptorSetCombinedImageSampler.cpp

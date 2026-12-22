@@ -4,6 +4,8 @@
 
 #include <renderpass/HDROutput.h>
 
+#include <app/PanelSections.h>
+
 #include <vkutils/Device.h>
 #include <vkutils/Instance.h>
 #include <vkutils/PipelineCache.h>
@@ -81,6 +83,10 @@ protected:
     GPU::PipelineCache* pipelineCache() const { return _pPipelineCache; }
     std::string& gpuName() { return _gpuName; }
     bool borderlessWindow() const { return _borderlessWindow; }
+
+    // Sections of the panels. They belong to this class as ImGui saves their
+    // state when it is destroyed.
+    PanelSections& sections() { return _sections; }
 
     // Sets the horizontal range of the title bar, in pixels, which holds the
     // widgets of the application (the menus): as the title bar buttons, it
@@ -192,6 +198,8 @@ private:
 
     // File of the window layout. ImGui keeps a pointer to it.
     std::string _imguiIniPath;
+
+    PanelSections _sections;
 
     // ImGui style at scale 1, see applyDisplayScale().
     ImGuiStyle _baseStyle;

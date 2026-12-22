@@ -1332,7 +1332,7 @@ void ImageViewer::cropControls()
         return;
     }
 
-    if (ImGui::Button(trLabel("Done"))) {
+    if (primaryButton(trLabel("Done"))) {
         setCropMode(false);
     }
 
@@ -1344,27 +1344,15 @@ void ImageViewer::cropControls()
 
     float angle = _crop.angle;
 
-    if (ImGui::SliderFloat(trLabel("Angle"), &angle, -MaxAngle, MaxAngle, "%.2f deg")) {
+    if (sliderWithDefault(trLabel("Angle"), &angle, 0.0f, -MaxAngle, MaxAngle, "%.2f\xc2\xb0")) {
         setAngle(angle);
-    }
-
-    if (sliderDoubleClicked()) {
-        setAngle(0.0f);
-    }
-
-    ImGui::SameLine();
-
-    if (ImGui::SmallButton("0")) {
-        setAngle(0.0f);
-    }
-
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s", tr("Reset angle"));
     }
 
     bool ratioChanged = false;
 
-    if (ImGui::BeginCombo(trLabel("Ratio"), tr(RatioPresets[_ratioPreset].name))) {
+    rowLabel(trLabel("Ratio"));
+
+    if (ImGui::BeginCombo("##Ratio", tr(RatioPresets[_ratioPreset].name))) {
         for (int i = 0; i < RatioPresetCount; ++i) {
             const bool selected = (i == _ratioPreset);
 
@@ -1384,7 +1372,7 @@ void ImageViewer::cropControls()
     const RatioPreset& preset = RatioPresets[_ratioPreset];
 
     if (preset.x > 0.0f && preset.y > 0.0f && preset.x != preset.y) {
-        if (ImGui::Checkbox(trLabel("Portrait"), &_ratioPortrait)) {
+        if (checkboxRow(trLabel("Portrait"), &_ratioPortrait)) {
             ratioChanged = true;
         }
     }
@@ -1392,7 +1380,9 @@ void ImageViewer::cropControls()
     if (_ratioPreset == RatioPresetCustom) {
         float xy[2] = { _customRatioX, _customRatioY };
 
-        if (ImGui::InputFloat2("X : Y", xy, "%.2f")) {
+        rowLabel("X : Y");
+
+        if (ImGui::InputFloat2("##XY", xy, "%.2f")) {
             _customRatioX = std::max(xy[0], 0.01f);
             _customRatioY = std::max(xy[1], 0.01f);
             ratioChanged = true;

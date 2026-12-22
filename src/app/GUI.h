@@ -80,6 +80,11 @@ private:
     // bar.
     void toolbar();
 
+    // Renders the name and the size of the image, the zoom and what is running
+    // in the background, at the bottom of the window.
+    void statusBar();
+    float statusBarHeight() const;
+
     // View menu item showing the window in HDR.
     void hdrMenuItem();
 
@@ -94,13 +99,30 @@ private:
     // dockable window docked to the left of the viewer by default.
     void controlsPanel();
 
+    // Draws the header of a section of the controls panel, which also resets
+    // its settings. Returns true when the section is open.
+    bool controlsSection(SettingsGroup group, const char* icon, const char* label, bool openByDefault = false);
+
     // Sections of the controls panel.
+    void lightControls();
+    void colorControls();
+    void detailControls();
     void toneCurveControls();
     void colorMixerControls();
-    void effectsControls();
+    void glowControls();
+    void vignetteControls();
+    void lensAndFilmControls();
+    void depthOfFieldControls();
+    void fogControls();
 
     // Shape of the aperture, for the depth of field and the diffraction spikes.
     void apertureControls();
+
+    // Buttons of the tools used on the image, with the options of the crop.
+    void toolButtons();
+
+    // Tells why the effects using the depth are disabled.
+    void missingDepthNotice();
 
     // Renders the list of the local masks, with the shape and the adjustments
     // of the selected one, inside a dockable window next to the controls.
@@ -130,11 +152,18 @@ private:
     // already has a place in the saved layout.
     void dockHistogramPanel();
 
+    // Gives the room gained, or lost, when the window is resized to the
+    // controls below the histogram. ImGui would share it between them.
+    void keepHistogramHeight();
+
     // Renders the loaded image inside a dockable window (see ImageViewer).
     void imageViewer();
 
-    // Keeps the window of the viewer in place while there is no image.
-    void emptyViewer();
+    // Invites to open an image, in place of the viewer.
+    void welcomeScreen();
+
+    // Hides the tab of the viewer window, which begins next.
+    static void setNextViewerDocking();
 
     // Asks for the export options in a modal popup, then for the file.
     void exportPopup();
@@ -472,6 +501,13 @@ private:
 
     // Ensures the default docking layout is only built on first launch.
     bool _dockLayoutInitialized = false;
+
+    // Height of the window in the last frame, see keepHistogramHeight().
+    float _viewportHeight = 0.0f;
+
+    // Size of the panels in this layout, in font sizes.
+    static constexpr float ControlsWidth = 21.0f;
+    static constexpr float HistogramHeight = 14.0f;
 
     // Formats which can hold the original image with its settings.
     static constexpr SDL_DialogFileFilter saveFilters[] = {

@@ -11,8 +11,14 @@ HistogramView::ToneZone HistogramView::draw(const HistogramData& histogram, cons
 {
     const ImGuiStyle& style = ImGui::GetStyle();
 
-    const float width = std::max(ImGui::GetContentRegionAvail().x, 1.0f);
-    const ImVec2 size(width, std::round(width * AspectRatio));
+    // Reduced to fit in a short panel, with the label below when it is shown.
+    const ImVec2 available = ImGui::GetContentRegionAvail();
+    const float labelHeight = tones ? ImGui::GetTextLineHeightWithSpacing() : 0.0f;
+    const float minHeight = MinHeight * ImGui::GetFontSize();
+
+    const float width = std::max(available.x, 1.0f);
+    const float height = std::clamp(std::round(width * AspectRatio), 1.0f, std::max(available.y - labelHeight, minHeight));
+    const ImVec2 size(width, height);
 
     const ImVec2 frameMin = ImGui::GetCursorScreenPos();
     const ImVec2 frameMax(frameMin.x + size.x, frameMin.y + size.y);

@@ -808,11 +808,13 @@ void GUIBase::createImGui()
         style->ScrollbarRounding = 9.0f;
         style->GrabMinSize = 5.0f;
         style->GrabRounding = 3.0f;
+        style->TabRounding = 4.0f;
+        style->WindowMenuButtonPosition = ImGuiDir_None;
 
-        // Dark theme with sober blue accents.
+        // Dark theme with sober blue accents. The buttons are neutral: only the
+        // main action, the active tools and the edited values are blue.
         const ImVec4 accent        = ImVec4(0.20f, 0.48f, 0.82f, 1.00f);
         const ImVec4 accentHovered = ImVec4(0.28f, 0.56f, 0.90f, 1.00f);
-        const ImVec4 accentActive  = ImVec4(0.16f, 0.40f, 0.72f, 1.00f);
 
         style->Colors[ImGuiCol_Text] = ImVec4(0.86f, 0.86f, 0.86f, 1.00f);
         style->Colors[ImGuiCol_TextDisabled] = ImVec4(0.50f, 0.50f, 0.50f, 1.00f);
@@ -821,7 +823,7 @@ void GUIBase::createImGui()
         style->Colors[ImGuiCol_PopupBg] = ImVec4(0.11f, 0.11f, 0.11f, 0.98f);
         style->Colors[ImGuiCol_Border] = ImVec4(0.28f, 0.28f, 0.28f, 0.55f);
         style->Colors[ImGuiCol_BorderShadow] = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-        style->Colors[ImGuiCol_FrameBg] = ImVec4(0.20f, 0.20f, 0.20f, 1.00f);
+        style->Colors[ImGuiCol_FrameBg] = ImVec4(0.22f, 0.22f, 0.22f, 1.00f);
         style->Colors[ImGuiCol_FrameBgHovered] = ImVec4(0.27f, 0.27f, 0.27f, 1.00f);
         style->Colors[ImGuiCol_FrameBgActive] = ImVec4(accent.x, accent.y, accent.z, 0.55f);
         style->Colors[ImGuiCol_TitleBg] = ImVec4(0.10f, 0.10f, 0.10f, 1.00f);
@@ -836,9 +838,9 @@ void GUIBase::createImGui()
         style->Colors[ImGuiCol_CheckMark] = accentHovered;
         style->Colors[ImGuiCol_SliderGrab] = accent;
         style->Colors[ImGuiCol_SliderGrabActive] = accentHovered;
-        style->Colors[ImGuiCol_Button] = ImVec4(accent.x, accent.y, accent.z, 0.55f);
-        style->Colors[ImGuiCol_ButtonHovered] = accentHovered;
-        style->Colors[ImGuiCol_ButtonActive] = accentActive;
+        style->Colors[ImGuiCol_Button] = ImVec4(0.24f, 0.24f, 0.24f, 1.00f);
+        style->Colors[ImGuiCol_ButtonHovered] = ImVec4(0.31f, 0.31f, 0.31f, 1.00f);
+        style->Colors[ImGuiCol_ButtonActive] = ImVec4(0.36f, 0.36f, 0.36f, 1.00f);
         style->Colors[ImGuiCol_Header] = ImVec4(accent.x, accent.y, accent.z, 0.55f);
         style->Colors[ImGuiCol_HeaderHovered] = ImVec4(accent.x, accent.y, accent.z, 0.80f);
         style->Colors[ImGuiCol_HeaderActive] = accent;
@@ -851,11 +853,12 @@ void GUIBase::createImGui()
         style->Colors[ImGuiCol_ResizeGrip] = ImVec4(0.28f, 0.28f, 0.28f, 0.25f);
         style->Colors[ImGuiCol_ResizeGripHovered] = ImVec4(accent.x, accent.y, accent.z, 0.78f);
         style->Colors[ImGuiCol_ResizeGripActive] = accent;
-        style->Colors[ImGuiCol_Tab] = ImVec4(0.16f, 0.16f, 0.16f, 1.00f);
-        style->Colors[ImGuiCol_TabHovered] = ImVec4(accent.x, accent.y, accent.z, 0.80f);
-        style->Colors[ImGuiCol_TabActive] = ImVec4(accent.x, accent.y, accent.z, 0.65f);
-        style->Colors[ImGuiCol_TabUnfocused] = ImVec4(0.13f, 0.13f, 0.13f, 1.00f);
-        style->Colors[ImGuiCol_TabUnfocusedActive] = ImVec4(0.18f, 0.18f, 0.18f, 1.00f);
+        style->Colors[ImGuiCol_Tab] = ImVec4(0.10f, 0.10f, 0.10f, 1.00f);
+        style->Colors[ImGuiCol_TabHovered] = ImVec4(0.24f, 0.24f, 0.24f, 1.00f);
+        style->Colors[ImGuiCol_TabActive] = ImVec4(0.13f, 0.13f, 0.13f, 1.00f);
+        style->Colors[ImGuiCol_TabSelectedOverline] = accentHovered;
+        style->Colors[ImGuiCol_TabUnfocused] = ImVec4(0.10f, 0.10f, 0.10f, 1.00f);
+        style->Colors[ImGuiCol_TabUnfocusedActive] = ImVec4(0.13f, 0.13f, 0.13f, 1.00f);
         style->Colors[ImGuiCol_DockingPreview] = ImVec4(accent.x, accent.y, accent.z, 0.70f);
         style->Colors[ImGuiCol_DockingEmptyBg] = ImVec4(0.10f, 0.10f, 0.10f, 1.00f);
         style->Colors[ImGuiCol_PlotLines] = ImVec4(0.61f, 0.61f, 0.61f, 1.00f);
