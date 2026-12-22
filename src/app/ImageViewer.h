@@ -129,6 +129,9 @@ public:
     // nullptr for none. It must stay valid until another one is set.
     void setTool(ViewerTool* tool);
 
+    // Shows a checkerboard behind the transparent parts of the image.
+    void setTransparent(bool transparent) { _transparent = transparent; }
+
     // Resets crop, rotation and orientation.
     void resetCrop();
 
@@ -243,6 +246,8 @@ private:
     ImVec2 _focusPoint = ImVec2(0.0f, 0.0f);
 
     ViewerTool* _tool = nullptr;
+
+    bool _transparent = false;
 
     // Aspect ratio selection (index into the presets, see ImageViewer.cpp).
     int _ratioPreset = 0;

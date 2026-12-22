@@ -10,7 +10,9 @@ using namespace io;
 
 namespace {
 
-constexpr size_t CHANNELS = 3;
+constexpr size_t CHANNELS = 4;
+constexpr size_t COLORS   = 3;
+constexpr size_t ALPHA    = 3;
 
 
 float srgbToLinear(float v)
@@ -142,9 +144,10 @@ float sharpeningAmount(OutputSharpening sharpening)
 }
 
 
-// Unsharp mask on the luma of an sRGB encoded image. The same detail is added
-// to the three channels, which does not color the edges.
-void sharpen(std::vector<float>& rgb, uint32_t width, uint32_t height, float amount)
+// Unsharp mask on the luma of an sRGB encoded RGBA image, not premultiplied. The
+// same detail is added to the three channels, which does not color the edges.
+// The transparent pixels do not count: they would draw a line along the edges.
+void sharpen(std::vector<float>& rgba, uint32_t width, uint32_t height, float amount)
 {
     // Gaussian of standard deviation 0.7 pixel
     constexpr float CENTER = 0.5811f;
@@ -154,32 +157,78 @@ void sharpen(std::vector<float>& rgb, uint32_t width, uint32_t height, float amo
     constexpr float MAX_DETAIL = 0.1f;
 
     std::vector<float> luma((size_t)width * height);
+    std::vector<float> weightedLuma(luma.size());
+    std::vector<float> alpha(luma.size());
 
     for (size_t i = 0; i < luma.size(); ++i) {
-        luma[i] = 0.2126f * rgb[CHANNELS * i] + 0.7152f * rgb[CHANNELS * i + 1] + 0.0722f * rgb[CHANNELS * i + 2];
+        const float* pixel = &rgba[CHANNELS * i];
+
+        luma[i]         = 0.2126f * pixel[0] + 0.7152f * pixel[1] + 0.0722f * pixel[2];
+        alpha[i]        = pixel[ALPHA];
+        weightedLuma[i] = luma[i] * alpha[i];
     }
-
-    const auto blurRow = [&](uint32_t x, uint32_t y) {
-        const float* row = &luma[(size_t)y * width];
-
-        return SIDE * row[x > 0 ? x - 1 : 0] + CENTER * row[x] + SIDE * row[std::min(x + 1, width - 1)];
-    };
 
     for (uint32_t y = 0; y < height; ++y) {
         const uint32_t above = y > 0 ? y - 1 : 0;
         const uint32_t below = std::min(y + 1, height - 1);
 
         for (uint32_t x = 0; x < width; ++x) {
+            const uint32_t left  = x > 0 ? x - 1 : 0;
+            const uint32_t right = std::min(x + 1, width - 1);
+
+            const auto blur = [&](const std::vector<float>& values) {
+                const auto blurRow = [&](uint32_t iRow) {
+                    const float* row = &values[(size_t)iRow * width];
+
+                    return SIDE * row[left] + CENTER * row[x] + SIDE * row[right];
+                };
+
+                return SIDE * blurRow(above) + CENTER * blurRow(y) + SIDE * blurRow(below);
+            };
+
             const size_t i = (size_t)y * width + x;
 
-            const float blurred = SIDE * blurRow(x, above) + CENTER * blurRow(x, y) + SIDE * blurRow(x, below);
+            if (alpha[i] <= 0.0f) {
+                continue;
+            }
+
+            const float blurred = blur(weightedLuma) / blur(alpha);
             const float detail = std::clamp(amount * (luma[i] - blurred), -MAX_DETAIL, MAX_DETAIL);
 
-            for (size_t c = 0; c < CHANNELS; ++c) {
-                rgb[CHANNELS * i + c] += detail;
+            for (size_t c = 0; c < COLORS; ++c) {
+                rgba[CHANNELS * i + c] += detail;
             }
         }
     }
+}
+
+
+bool isOpaque(const std::vector<float>& rgba)
+{
+    // Half of a 16 bit step
+    constexpr float OPAQUE_ALPHA = 1.0f - 0.5f / 65535.0f;
+
+    for (size_t i = ALPHA; i < rgba.size(); i += CHANNELS) {
+        if (rgba[i] < OPAQUE_ALPHA) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+
+std::vector<float> dropAlpha(const std::vector<float>& rgba)
+{
+    const size_t numPixels = rgba.size() / CHANNELS;
+
+    std::vector<float> rgb(numPixels * COLORS);
+
+    for (size_t i = 0; i < numPixels; ++i) {
+        std::copy_n(&rgba[i * CHANNELS], COLORS, &rgb[i * COLORS]);
+    }
+
+    return rgb;
 }
 
 
@@ -215,35 +264,115 @@ void io::fitLongEdge(uint32_t& width, uint32_t& height, uint32_t longEdge)
 }
 
 
+bool io::supportsTransparency(const std::filesystem::path& filepath)
+{
+    const std::string ext = lowercaseExtension(filepath);
+
+    return ext == ".png" || ext == ".tiff" || ext == ".tif" || ext == ".exr";
+}
+
+
+void io::premultiplyAlpha(std::vector<float>& rgba)
+{
+    for (size_t i = 0; i < rgba.size(); i += CHANNELS) {
+        for (size_t c = 0; c < COLORS; ++c) {
+            rgba[i + c] *= rgba[i + ALPHA];
+        }
+    }
+}
+
+
+void io::unpremultiplyAlpha(std::vector<float>& rgba)
+{
+    for (size_t i = 0; i < rgba.size(); i += CHANNELS) {
+        const float alpha = rgba[i + ALPHA];
+
+        for (size_t c = 0; c < COLORS; ++c) {
+            rgba[i + c] = (alpha > 0.0f) ? rgba[i + c] / alpha : 0.0f;
+        }
+    }
+}
+
+
+void io::trimTransparentBorders(std::vector<float>& rgba, uint32_t& width, uint32_t& height)
+{
+    // A lower alpha is written as 0 in an 8 bit file.
+    constexpr float MIN_ALPHA = 0.5f / 255.0f;
+
+    uint32_t left = width, right = 0;
+    uint32_t top = height, bottom = 0;
+
+    for (uint32_t y = 0; y < height; ++y) {
+        for (uint32_t x = 0; x < width; ++x) {
+            if (rgba[((size_t)y * width + x) * CHANNELS + ALPHA] >= MIN_ALPHA) {
+                left   = std::min(left, x);
+                right  = std::max(right, x + 1);
+                top    = std::min(top, y);
+                bottom = std::max(bottom, y + 1);
+            }
+        }
+    }
+
+    if (left >= right) {
+        return;
+    }
+
+    const uint32_t outWidth  = right - left;
+    const uint32_t outHeight = bottom - top;
+
+    std::vector<float> trimmed((size_t)outWidth * outHeight * CHANNELS);
+
+    for (uint32_t y = 0; y < outHeight; ++y) {
+        std::copy_n(
+            &rgba[((size_t)(top + y) * width + left) * CHANNELS],
+            (size_t)outWidth * CHANNELS,
+            &trimmed[(size_t)y * outWidth * CHANNELS]
+        );
+    }
+
+    rgba   = std::move(trimmed);
+    width  = outWidth;
+    height = outHeight;
+}
+
+
 std::vector<float> io::decodeSRGB(const std::vector<uint16_t>& rgba)
 {
+    constexpr float MAX_VALUE = (float)std::numeric_limits<uint16_t>::max();
+
     // One entry per 16 bit value
     std::vector<float> table((size_t)std::numeric_limits<uint16_t>::max() + 1);
 
     for (size_t i = 0; i < table.size(); ++i) {
-        table[i] = srgbToLinear((float)i / (float)std::numeric_limits<uint16_t>::max());
+        table[i] = srgbToLinear((float)i / MAX_VALUE);
     }
 
-    const size_t numPixels = rgba.size() / 4;
+    std::vector<float> linear(rgba.size());
 
-    std::vector<float> rgb(numPixels * CHANNELS);
+    for (size_t i = 0; i < rgba.size(); i += CHANNELS) {
+        const float alpha = (float)rgba[i + ALPHA] / MAX_VALUE;
 
-    for (size_t i = 0; i < numPixels; ++i) {
-        for (size_t c = 0; c < CHANNELS; ++c) {
-            rgb[CHANNELS * i + c] = table[rgba[4 * i + c]];
+        for (size_t c = 0; c < COLORS; ++c) {
+            linear[i + c] = alpha * table[rgba[i + c]];
         }
+
+        linear[i + ALPHA] = alpha;
     }
 
-    return rgb;
+    return linear;
 }
 
 
 void io::exportImage(
     const std::filesystem::path& filepath,
-    std::vector<float> rgb,
+    std::vector<float> rgba,
     uint32_t width, uint32_t height,
     const ExportOptions& options)
 {
+    if (options.trim) {
+        trimTransparentBorders(rgba, width, height);
+    }
+
     uint32_t outWidth  = width;
     uint32_t outHeight = height;
 
@@ -251,26 +380,52 @@ void io::exportImage(
 
     // Resized in linear light, as the optics of a camera would do.
     if (outWidth != width || outHeight != height) {
-        rgb = resize(rgb, width, height, outWidth, outHeight);
+        rgba = resize(rgba, width, height, outWidth, outHeight);
+
+        // The filter goes slightly out of range along the edges.
+        for (size_t i = ALPHA; i < rgba.size(); i += CHANNELS) {
+            rgba[i] = std::clamp(rgba[i], 0.0f, 1.0f);
+        }
     }
 
-    for (float& v : rgb) {
-        v = linearToSRGB(std::clamp(v, 0.0f, 1.0f));
+    unpremultiplyAlpha(rgba);
+
+    for (size_t i = 0; i < rgba.size(); i += CHANNELS) {
+        for (size_t c = 0; c < COLORS; ++c) {
+            rgba[i + c] = linearToSRGB(std::clamp(rgba[i + c], 0.0f, 1.0f));
+        }
     }
 
     const float amount = sharpeningAmount(options.sharpening);
 
     if (amount > 0.0f) {
-        sharpen(rgb, outWidth, outHeight, amount);
+        sharpen(rgba, outWidth, outHeight, amount);
     }
+
+    const bool transparent = !isOpaque(rgba) && supportsTransparency(filepath);
+
+    if (!transparent) {
+        // Over white, blended as the image editors do.
+        for (size_t i = 0; i < rgba.size(); i += CHANNELS) {
+            const float alpha = rgba[i + ALPHA];
+
+            for (size_t c = 0; c < COLORS; ++c) {
+                rgba[i + c] = alpha * rgba[i + c] + (1.0f - alpha);
+            }
+        }
+
+        rgba = dropAlpha(rgba);
+    }
+
+    const uint32_t channels = transparent ? (uint32_t)CHANNELS : (uint32_t)COLORS;
 
     const std::string ext = lowercaseExtension(filepath);
     const bool supports16Bits = (ext == ".png" || ext == ".tiff" || ext == ".tif");
 
     if (options.bitDepth == 16 && supports16Bits) {
-        Image::save_image_ldr(filepath, quantize<uint16_t>(rgb), outWidth, outHeight);
+        Image::save_image_ldr(filepath, quantize<uint16_t>(rgba), outWidth, outHeight, channels);
     }
     else {
-        Image::save_image_ldr(filepath, quantize<uint8_t>(rgb), outWidth, outHeight, options.jpegQuality);
+        Image::save_image_ldr(filepath, quantize<uint8_t>(rgba), outWidth, outHeight, channels, options.jpegQuality);
     }
 }

@@ -71,21 +71,23 @@ namespace io
             bool& hasSettings
         );
 
-        // Write a sRGB encoded RGB image with 8 bits per channel, in PNG,
-        // JPEG, BMP, TGA or TIFF format depending on the file extension.
+        // Write a sRGB encoded image with 8 bits per channel, in PNG, JPEG,
+        // BMP, TGA or TIFF format depending on the file extension. channels: 3
+        // for RGB, 4 for RGBA (PNG and TIFF only), not premultiplied.
         static void save_image_ldr(
             const std::filesystem::path& filepath,
-            const std::vector<uint8_t>& rgb,
+            const std::vector<uint8_t>& pixels,
             uint32_t width, uint32_t height,
+            uint32_t channels,
             int jpegQuality = 90
         );
 
-        // Write a sRGB encoded RGB image with 16 bits per channel, in PNG or
-        // TIFF format depending on the file extension.
+        // Same with 16 bits per channel, in PNG or TIFF format.
         static void save_image_ldr(
             const std::filesystem::path& filepath,
-            const std::vector<uint16_t>& rgb,
-            uint32_t width, uint32_t height
+            const std::vector<uint16_t>& pixels,
+            uint32_t width, uint32_t height,
+            uint32_t channels
         );
     };
 };

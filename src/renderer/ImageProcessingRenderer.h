@@ -14,12 +14,14 @@
 #include <pipeline/lens/PipelineLensComposite.h>
 #include <pipeline/masks/PipelineMaskOverlay.h>
 
+#include <renderer/CutoutSettings.h>
 #include <renderer/LocalMask.h>
 #include <renderer/RetouchSpot.h>
 #include <renderer/ToneCurve.h>
 
 #include <renderpass/Bloom.h>
 #include <renderpass/BrushMasks.h>
+#include <renderpass/Cutout.h>
 #include <renderpass/DepthOfField.h>
 #include <renderpass/Glare.h>
 #include <renderpass/Retouch.h>
@@ -195,6 +197,11 @@ public:
     float apertureBladeCurvature() const { return _depthOfFieldParams.bladeCurvature; }
     bool  depthOfFieldHighQuality() const { return _depthOfFieldHighQuality; }
 
+    // Isolates the part of the image chosen by the local masks. The alpha of the
+    // targets is then the opacity of the image, whose color is not multiplied by
+    // it. Not done while a mask is shown over the image.
+    void setCutout(const CutoutSettings& settings);
+
     // targetDisplay: optional, the LDR target with the highlights of a HDR
     // display (HDR_DISPLAY_FORMAT).
     void cmdRender(
@@ -311,6 +318,7 @@ private:
     PipelineMaskOverlay*            _pipelineMaskOverlayHDR         = nullptr;
     BrushMasks*                     _brushMasks                     = nullptr;
     Retouch*                        _retouch                        = nullptr;
+    Cutout*                         _cutout                         = nullptr;
 
     // Original image and its depth, owned by the document (no depth: nullptr)
     GPU::Image* _inputImage     = nullptr;

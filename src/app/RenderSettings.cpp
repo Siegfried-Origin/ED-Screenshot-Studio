@@ -43,6 +43,8 @@ void applyAdjustments(ImageProcessingRenderer& renderer, const ImageSettings& se
     renderer.setFogSoftness(settings.fogSoftness);
     renderer.setFogColor(settings.fogColor);
     renderer.setFogSky(settings.fogSky);
+
+    renderer.setCutout(settings.cutout);
 }
 
 

@@ -440,6 +440,9 @@ void GUI::startBatchExport()
         job.folder = batchExportFolder();
         job.settings = _exportSettings;
 
+        // Option of the export of a single image: a batch keeps the frames.
+        job.settings.options.trim = false;
+
         _batchMessage.clear();
         _batchExporter->start(std::move(job));
     }

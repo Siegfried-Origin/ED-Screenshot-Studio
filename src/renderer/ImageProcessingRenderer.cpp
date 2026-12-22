@@ -265,6 +265,15 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         _retouch = new Retouch(device, pipelineCache, COMPOSITING_FORMAT, retouchStageFlags);
     }
 
+    _cutout = new Cutout(
+        device,
+        pipelineCache,
+        COMPOSITING_FORMAT,
+        { formatHDR, LDR_FORMAT, HDR_DISPLAY_FORMAT },
+        LOCAL_MASKS_PARAMS_STAGE_FLAGS,
+        IMAGE_PROCESSED_STAGE_FLAGS
+    );
+
     // Create standard adjustments parameters buffer
     _standardAdjustmentsParamsBuffer = new GPU::Buffer(
         device,
@@ -451,6 +460,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _pipelineMaskOverlayHDR;
     delete _brushMasks;
     delete _retouch;
+    delete _cutout;
 
     delete _standardAdjustmentsParamsBuffer;
     delete _toneMappingParamsBuffer;
@@ -518,6 +528,7 @@ void ImageProcessingRenderer::setDocument(Document& document)
     _pipelineMaskOverlayHDR     ->resize(document.width(), document.height());
     _brushMasks                 ->resize(document.width(), document.height());
     _retouch                    ->resize(document.width(), document.height());
+    _cutout                     ->resize(document.width(), document.height());
 
     resizeDepthOfField();
 
@@ -915,6 +926,7 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
     _localMasksUseLayers = false;
     _maskOverlayEnabled = false;
 
+    std::vector<LocalMaskParams> cutoutMasks;
     int channel = 0;
 
     for (size_t i = 0; i < masks.size(); ++i) {
@@ -947,13 +959,26 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
             _localMasksParams.masks[_localMasksParams.count++] = params;
             _localMasksUseLayers |= mask.hasLocalToneAdjustments();
         }
+
+        if (mask.enabled && mask.cutout != CUTOUT_UNUSED) {
+            cutoutMasks.push_back(params);
+        }
     }
 
     while (channel < BRUSH_MASKS_MAX) {
         _brushMasks->setStrokes(channel++, {});
     }
 
+    _cutout->setMasks(cutoutMasks);
+
     std::memcpy(_mappedLocalMasksParams, &_localMasksParams, sizeof(LocalMasksParams));
+    _needsRender = true;
+}
+
+
+void ImageProcessingRenderer::setCutout(const CutoutSettings& settings)
+{
+    _cutout->setSettings(settings);
     _needsRender = true;
 }
 
@@ -1000,6 +1025,7 @@ LocalMaskParams ImageProcessingRenderer::localMaskParams(const LocalMask& mask, 
     params.channel = channel;
     params.invert  = mask.invert ? 1.0f : 0.0f;
     params.amount  = mask.amount;
+    params.cutout  = mask.cutout;
 
     params.tone   = glm::vec4(mask.exposure, mask.contrast, mask.highlights, mask.shadows);
     params.detail = glm::vec4(mask.whites, mask.blacks, mask.texture, mask.clarity);
@@ -1188,6 +1214,7 @@ void ImageProcessingRenderer::setDefaultParameters()
 
     setLocalMasks   ({});
     setRetouches    ({});
+    setCutout       ({});
 }
 
 
@@ -1544,6 +1571,46 @@ void ImageProcessingRenderer::cmdRender(
         );
     }
 
+    // Cutout pass. The painted masks are ready to be read since the standard
+    // adjustments. The original ZBuffer is used even with a depth of field: a
+    // subject is cut along its own edges, not along the blur around them.
+    const bool cutoutEnabled = _cutout->enabled() && !_maskOverlayEnabled;
+
+    if (cutoutEnabled) {
+        DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
+        GPU::Image& src = *_imageProcessed[iPingPong];
+        GPU::Image& dst = *_imageProcessed[1 - iPingPong];
+
+        iPingPong = 1 - iPingPong;
+
+        if (_inputZbuffer) {
+            _inputZbuffer->cmdBarrierTransition(
+                commandBuffer,
+                PipelineCutoutMask::inputStageMask(),
+                PipelineCutoutMask::inputAccessMask(),
+                PipelineCutoutMask::inputLayout()
+            );
+        }
+
+        _cutout->cmdRenderCoverage(commandBuffer, *_imageZbufferDescriptor, *_brushMasksDescriptor);
+
+        src.cmdBarrierTransition(
+            commandBuffer,
+            PipelineCutoutComposite::inputStageMask(),
+            PipelineCutoutComposite::inputAccessMask(),
+            PipelineCutoutComposite::inputLayout()
+        );
+
+        dst.cmdBarrierTransition(
+            commandBuffer,
+            PipelineCutoutComposite::targetStageMask(),
+            PipelineCutoutComposite::targetAccessMask(),
+            PipelineCutoutComposite::targetLayout()
+        );
+
+        _cutout->cmdComposite(commandBuffer, srcDescriptor, dst.imageView());
+    }
+
     // HDR pass (transform to target HDR format)
     {
         DescriptorSetCombinedImageSampler& srcDescriptor = *_imageProcessedDescriptor[iPingPong];
@@ -1603,6 +1670,16 @@ void ImageProcessingRenderer::cmdRender(
 
     if (targetDisplay) {
         cmdToSRGB(*_pipelineToExtendedSRGB, *targetDisplay);
+    }
+
+    // Outline and background of the cutout
+    if (cutoutEnabled) {
+        _cutout->cmdRenderUnderlay(commandBuffer, targetHDR, true);
+        _cutout->cmdRenderUnderlay(commandBuffer, targetLDR, false);
+
+        if (targetDisplay) {
+            _cutout->cmdRenderUnderlay(commandBuffer, *targetDisplay, false);
+        }
     }
 
     // Mask overlay pass, on the displayed images only. The inputs are the ones

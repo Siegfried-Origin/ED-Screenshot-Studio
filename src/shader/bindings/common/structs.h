@@ -226,6 +226,13 @@ struct DepthFogParams
 
 #define LOCAL_MASKS_MAX     16
 
+// Use of a local mask by the cutout: how it changes the part of the image
+// kept by the previous masks.
+#define CUTOUT_UNUSED       0
+#define CUTOUT_ADD          1
+#define CUTOUT_SUBTRACT     2
+#define CUTOUT_INTERSECT    3
+
 // The painted masks share an RGBA image, one channel each.
 #define BRUSH_MASKS_MAX     4
 
@@ -258,6 +265,14 @@ struct LocalMaskParams
     vec4 tone;      // exposure, contrast, highlights, shadows
     vec4 detail;    // whites, blacks, texture, clarity
     vec4 color;     // temperature, tint, vibrance, saturation
+
+    // One of the CUTOUT_* values, only read by cutout_mask.frag.
+    int cutout;
+
+    // The size must be a multiple of the one of a vec4.
+    int padding0;
+    int padding1;
+    int padding2;
 };
 
 struct LocalMasksParams
@@ -269,6 +284,29 @@ struct LocalMasksParams
 
     // Number of masks in use.
     int count;
+};
+
+
+// Part of the image isolated from the rest, for a sticker or a thumbnail.
+struct CutoutParams
+{
+    // sRGB encoded colors.
+    vec4 outlineColor;
+    vec4 backgroundColor;
+
+    // Displacement of the edges, positive outward, and width of their
+    // transition, in pixels.
+    float edgeShift;
+    float edgeFeather;
+
+    // Width of the outline, in pixels.
+    float outlineWidth;
+
+    // Opacity of the rest of the image, in [0, 1].
+    float restOpacity;
+
+    // Opacity of the uniform background, in [0, 1].
+    float backgroundOpacity;
 };
 
 

@@ -103,6 +103,15 @@ void visitAdjustments(Visitor&& visit)
     visit("fog.softness",       "Fog Softness",     [](auto& s) -> auto& { return s.fogSoftness; },          0.0f, 1.0f);
     visit("fog.color",          "Fog Color",        [](auto& s) -> auto& { return s.fogColor; },             glm::vec3(0.0f), glm::vec3(1.0f));
     visit("fog.sky",            "Fog over the Sky", [](auto& s) -> auto& { return s.fogSky; },               0.0f, 1.0f);
+
+    visit("cutout",             "Cutout",           [](auto& s) -> auto& { return s.cutout.enabled; },       false, true);
+    visit("cutout.edge.shift",  "Cutout Edge",      [](auto& s) -> auto& { return s.cutout.edgeShift; },    -5.0f, 5.0f);
+    visit("cutout.edge.feather", "Cutout Feather",  [](auto& s) -> auto& { return s.cutout.edgeFeather; },   0.0f, 20.0f);
+    visit("cutout.outline",     "Cutout Outline",   [](auto& s) -> auto& { return s.cutout.outlineWidth; },  0.0f, 0.05f);
+    visit("cutout.outline.color", "Outline Color",  [](auto& s) -> auto& { return s.cutout.outlineColor; },  glm::vec3(0.0f), glm::vec3(1.0f));
+    visit("cutout.rest",        "Cutout Rest Opacity", [](auto& s) -> auto& { return s.cutout.restOpacity; }, 0.0f, 1.0f);
+    visit("cutout.background",  "Cutout Background", [](auto& s) -> auto& { return s.cutout.background; },   false, true);
+    visit("cutout.background.color", "Background Color", [](auto& s) -> auto& { return s.cutout.backgroundColor; }, glm::vec3(0.0f), glm::vec3(1.0f));
 }
 
 
@@ -118,6 +127,7 @@ void visitMask(Visitor&& visit)
     visit("enabled",            "Visibility",       [](auto& m) -> auto& { return m.enabled; },              false, true);
     visit("invert",             "Invert",           [](auto& m) -> auto& { return m.invert; },               false, true);
     visit("amount",             "Amount",           [](auto& m) -> auto& { return m.amount; },               0.0f, 1.0f);
+    visit("cutout",             "Cutout",           [](auto& m) -> auto& { return m.cutout; },               CUTOUT_UNUSED, CUTOUT_INTERSECT);
 
     visit("depth.near",         "Range",            [](auto& m) -> auto& { return m.depthNear; },            0.0f, 1.0f);
     visit("depth.far",          "Range",            [](auto& m) -> auto& { return m.depthFar; },             0.0f, 1.0f);
@@ -242,6 +252,10 @@ void visitGroup(SettingsGroup group, Visitor&& visit)
                 &ImageSettings::fogAmount, &ImageSettings::fogDistance, &ImageSettings::fogSoftness,
                 &ImageSettings::fogColor, &ImageSettings::fogSky
             );
+            break;
+
+        case SettingsGroup::Cutout:
+            visit(&ImageSettings::cutout);
             break;
     }
 }

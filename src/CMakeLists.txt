@@ -54,6 +54,12 @@ set(SHADERS
 
     shader/histogram/histogram.comp
 
+    shader/cutout/cutout_mask.frag
+    shader/cutout/cutout_edges.frag
+    shader/cutout/cutout_outline.frag
+    shader/cutout/cutout_composite.frag
+    shader/cutout/cutout_underlay.frag
+
     shader/lens/glare_prepare.frag
     shader/lens/glare_streak.comp
     shader/lens/lens_composite.frag
@@ -142,6 +148,12 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/lens/PipelineGlarePrepare.cpp
     pipeline/lens/PipelineGlareStreak.cpp
     pipeline/lens/PipelineLensComposite.cpp
+    pipeline/cutout/PipelineCutoutMask.cpp
+    pipeline/cutout/PipelineCutoutEdges.cpp
+    pipeline/cutout/PipelineCutoutOutline.cpp
+    pipeline/cutout/PipelineCutoutComposite.cpp
+    pipeline/cutout/PipelineCutoutUnderlay.cpp
+
     pipeline/masks/PipelineBrushStrokes.cpp
     pipeline/masks/PipelineMaskOverlay.cpp
 
@@ -153,6 +165,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     renderpass/IRenderPass.cpp
     renderpass/Bloom.cpp
     renderpass/BrushMasks.cpp
+    renderpass/Cutout.cpp
     renderpass/Histogram.cpp
     renderpass/DepthOfField.cpp
     renderpass/Glare.cpp

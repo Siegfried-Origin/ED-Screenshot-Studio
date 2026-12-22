@@ -37,6 +37,9 @@ struct ExportSettings
     // instead of an image as displayed.
     bool hdr() const { return format == OpenEXR || (format == TIFF && tiffFloat); }
 
+    // True when the format stores the transparency of a cutout.
+    bool hasTransparency() const { return format == PNG || format == TIFF || format == OpenEXR; }
+
     // Longest side of the exported images, 0 for the original size.
     uint32_t outputLongEdge() const { return (resize && !hdr()) ? (uint32_t)longEdge : 0; }
 
@@ -49,8 +52,9 @@ struct ExportSettings
     // format: the extension decides of the format of the file.
     std::filesystem::path withExtension(std::filesystem::path filepath) const;
 
-    // Renders the widgets editing these settings.
-    void controls();
+    // Renders the widgets editing these settings. transparent tells if the
+    // image to export is a cutout with a transparent background.
+    void controls(bool transparent = false);
 
     // Indexed by Format.
     static constexpr SDL_DialogFileFilter FileFilters[FormatCount] = {

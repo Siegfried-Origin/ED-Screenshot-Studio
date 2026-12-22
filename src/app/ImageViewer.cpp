@@ -259,6 +259,58 @@ void drawFocusMarker(ImDrawList* drawList, const ImVec2& center)
     }
 }
 
+
+// Checkerboard fixed to the screen, over the part of the image in the clip
+// rectangle.
+void drawCheckerboard(ImDrawList* drawList, const ImVec2 (&quad)[4])
+{
+    const float size = std::round(8.0f * ImGui::GetStyle().FontScaleDpi);
+
+    const ImVec2 clipMin = drawList->GetClipRectMin();
+    const ImVec2 clipMax = drawList->GetClipRectMax();
+
+    ImVec2 min = quad[0];
+    ImVec2 max = quad[0];
+
+    for (const ImVec2& p : quad) {
+        min = ImVec2(std::min(min.x, p.x), std::min(min.y, p.y));
+        max = ImVec2(std::max(max.x, p.x), std::max(max.y, p.y));
+    }
+
+    min = ImVec2(std::max(min.x, clipMin.x), std::max(min.y, clipMin.y));
+    max = ImVec2(std::min(max.x, clipMax.x), std::min(max.y, clipMax.y));
+
+    drawList->AddQuadFilled(quad[0], quad[1], quad[2], quad[3], IM_COL32(150, 150, 150, 255));
+
+    // The image can be rotated: only keep the squares inside of it.
+    const auto inside = [&](const ImVec2& p) {
+        for (int i = 0; i < 4; ++i) {
+            const ImVec2 edge = quad[(i + 1) % 4] - quad[i];
+            const ImVec2 v = p - quad[i];
+
+            if (edge.x * v.y - edge.y * v.x < 0.0f) {
+                return false;
+            }
+        }
+
+        return true;
+    };
+
+    const int columns = (int)std::ceil((max.x - min.x) / size);
+    const int rows    = (int)std::ceil((max.y - min.y) / size);
+
+    for (int y = 0; y < rows; ++y) {
+        for (int x = y % 2; x < columns; x += 2) {
+            const ImVec2 squareMin = min + ImVec2((float)x, (float)y) * size;
+            const ImVec2 squareMax(std::min(squareMin.x + size, max.x), std::min(squareMin.y + size, max.y));
+
+            if (inside((squareMin + squareMax) * 0.5f)) {
+                drawList->AddRectFilled(squareMin, squareMax, IM_COL32(100, 100, 100, 255));
+            }
+        }
+    }
+}
+
 } // namespace
 
 
@@ -1331,6 +1383,10 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
     if (!_cropMode) {
         // Only show the cropped area.
         drawList->PushClipRect(cropMin, cropMax, true);
+    }
+
+    if (_transparent) {
+        drawCheckerboard(drawList, quad);
     }
 
     drawList->AddImageQuad(

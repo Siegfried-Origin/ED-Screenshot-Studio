@@ -202,11 +202,12 @@ bool readTiffThumbnail(TIFF* tif, ThumbnailBuilder& thumbnail, uint32_t srcHeigh
 }
 
 
-// Writes a sRGB encoded, 8 or 16 bit RGB image in TIFF format.
+// Writes a sRGB encoded, 8 or 16 bit RGB or RGBA image in TIFF format.
 void saveTiffLDR(
     const std::filesystem::path& filepath,
-    const void* rgb,
+    const void* pixels,
     uint32_t width, uint32_t height,
+    uint32_t channels,
     uint16_t bitsPerSample)
 {
     TIFF* tif = openTiff(filepath, "w");
@@ -217,7 +218,7 @@ void saveTiffLDR(
 
     TIFFSetField(tif, TIFFTAG_IMAGEWIDTH, width);
     TIFFSetField(tif, TIFFTAG_IMAGELENGTH, height);
-    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, 3);
+    TIFFSetField(tif, TIFFTAG_SAMPLESPERPIXEL, channels);
     TIFFSetField(tif, TIFFTAG_BITSPERSAMPLE, bitsPerSample);
     TIFFSetField(tif, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT);
     TIFFSetField(tif, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
@@ -226,7 +227,12 @@ void saveTiffLDR(
     TIFFSetField(tif, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL);
     TIFFSetField(tif, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tif, 0));
 
-    const size_t rowSize = (size_t)width * 3 * (bitsPerSample / 8);
+    if (channels == 4) {
+        const uint16_t extraSamples[1] = { EXTRASAMPLE_UNASSALPHA };
+        TIFFSetField(tif, TIFFTAG_EXTRASAMPLES, 1, extraSamples);
+    }
+
+    const size_t rowSize = (size_t)width * channels * (bitsPerSample / 8);
 
     // TIFFWriteScanline() may modify the row it is given (predictor).
     std::vector<uint8_t> row(rowSize);
@@ -234,7 +240,7 @@ void saveTiffLDR(
     bool success = true;
 
     for (uint32_t y = 0; y < height && success; y++) {
-        std::memcpy(row.data(), static_cast<const uint8_t*>(rgb) + y * rowSize, rowSize);
+        std::memcpy(row.data(), static_cast<const uint8_t*>(pixels) + y * rowSize, rowSize);
         success = TIFFWriteScanline(tif, row.data(), y, 0) >= 0;
     }
 
@@ -289,18 +295,19 @@ uint8_t paethPredictor(int left, int above, int aboveLeft)
 }
 
 
-// Writes a sRGB encoded, 16 bit RGB image in PNG format: stb only writes 8 bit
+// Writes a sRGB encoded, 16 bit RGB or RGBA image in PNG format: stb only writes 8 bit
 // ones.
 void savePng16(
     const std::filesystem::path& filepath,
-    const std::vector<uint16_t>& rgb,
-    uint32_t width, uint32_t height)
+    const std::vector<uint16_t>& pixels,
+    uint32_t width, uint32_t height,
+    uint32_t channels)
 {
-    constexpr size_t PIXEL_SIZE = 3 * sizeof(uint16_t);
     constexpr uint8_t FILTER_PAETH = 4;
 
-    const size_t valuesPerRow = (size_t)width * 3;
-    const size_t rowSize = (size_t)width * PIXEL_SIZE;
+    const size_t pixelSize = channels * sizeof(uint16_t);
+    const size_t valuesPerRow = (size_t)width * channels;
+    const size_t rowSize = (size_t)width * pixelSize;
 
     // Rows of big endian values, each one after its filter type.
     std::vector<uint8_t> filtered;
@@ -310,7 +317,7 @@ void savePng16(
     std::vector<uint8_t> current(rowSize);
 
     for (uint32_t y = 0; y < height; y++) {
-        const uint16_t* row = &rgb[y * valuesPerRow];
+        const uint16_t* row = &pixels[y * valuesPerRow];
 
         for (size_t i = 0; i < valuesPerRow; i++) {
             current[2 * i + 0] = (uint8_t)(row[i] >> 8);
@@ -320,8 +327,8 @@ void savePng16(
         filtered.push_back(FILTER_PAETH);
 
         for (size_t i = 0; i < rowSize; i++) {
-            const uint8_t left      = (i >= PIXEL_SIZE) ? current[i - PIXEL_SIZE] : 0;
-            const uint8_t aboveLeft = (i >= PIXEL_SIZE) ? previous[i - PIXEL_SIZE] : 0;
+            const uint8_t left      = (i >= pixelSize) ? current[i - pixelSize] : 0;
+            const uint8_t aboveLeft = (i >= pixelSize) ? previous[i - pixelSize] : 0;
 
             filtered.push_back((uint8_t)(current[i] - paethPredictor(left, previous[i], aboveLeft)));
         }
@@ -342,7 +349,7 @@ void savePng16(
     appendBigEndian(header, width);
     appendBigEndian(header, height);
     header.push_back(16);   // Bits per channel
-    header.push_back(2);    // Color type: RGB
+    header.push_back((channels == 4) ? 6 : 2);  // Color type: RGBA or RGB
     header.push_back(0);    // Compression method: deflate
     header.push_back(0);    // Filter method: adaptive
     header.push_back(0);    // Not interlaced
@@ -931,8 +938,9 @@ void Image::load_thumbnail(
 
 void Image::save_image_ldr(
     const std::filesystem::path& filepath,
-    const std::vector<uint8_t>& rgb,
+    const std::vector<uint8_t>& pixels,
     uint32_t width, uint32_t height,
+    uint32_t channels,
     int jpegQuality)
 {
     // stb expects UTF-8 file names (STBIW_WINDOWS_UTF8)
@@ -940,23 +948,23 @@ void Image::save_image_ldr(
     const std::string ext = lowercaseExtension(filepath);
 
     if (ext == ".tiff" || ext == ".tif") {
-        saveTiffLDR(filepath, rgb.data(), width, height, 8);
+        saveTiffLDR(filepath, pixels.data(), width, height, channels, 8);
         return;
     }
 
     int ret = 0;
 
     if (ext == ".png") {
-        ret = stbi_write_png(filename.c_str(), width, height, 3, rgb.data(), 3 * sizeof(uint8_t) * width);
+        ret = stbi_write_png(filename.c_str(), width, height, channels, pixels.data(), channels * sizeof(uint8_t) * width);
     }
     else if (ext == ".jpg" || ext == ".jpeg") {
-        ret = stbi_write_jpg(filename.c_str(), width, height, 3, rgb.data(), jpegQuality);
+        ret = stbi_write_jpg(filename.c_str(), width, height, channels, pixels.data(), jpegQuality);
     }
     else if (ext == ".bmp") {
-        ret = stbi_write_bmp(filename.c_str(), width, height, 3, rgb.data());
+        ret = stbi_write_bmp(filename.c_str(), width, height, channels, pixels.data());
     }
     else if (ext == ".tga") {
-        ret = stbi_write_tga(filename.c_str(), width, height, 3, rgb.data());
+        ret = stbi_write_tga(filename.c_str(), width, height, channels, pixels.data());
     }
 
     if (ret == 0) {
@@ -967,16 +975,17 @@ void Image::save_image_ldr(
 
 void Image::save_image_ldr(
     const std::filesystem::path& filepath,
-    const std::vector<uint16_t>& rgb,
-    uint32_t width, uint32_t height)
+    const std::vector<uint16_t>& pixels,
+    uint32_t width, uint32_t height,
+    uint32_t channels)
 {
     const std::string ext = lowercaseExtension(filepath);
 
     if (ext == ".png") {
-        savePng16(filepath, rgb, width, height);
+        savePng16(filepath, pixels, width, height, channels);
     }
     else if (ext == ".tiff" || ext == ".tif") {
-        saveTiffLDR(filepath, rgb.data(), width, height, 16);
+        saveTiffLDR(filepath, pixels.data(), width, height, channels, 16);
     }
     else {
         throw std::runtime_error("Unsupported 16 bit image format: " + filepath.u8string());

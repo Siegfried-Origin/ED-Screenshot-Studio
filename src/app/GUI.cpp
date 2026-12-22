@@ -1680,6 +1680,10 @@ void GUI::masksPanel()
 
         masksList();
 
+        if (controlsSection(SettingsGroup::Cutout, ICON_MD_CONTENT_CUT, "Cutout")) {
+            cutoutControls();
+        }
+
         if (LocalMask* mask = selectedMask()) {
             maskShapeControls(*mask);
             maskAdjustmentControls(*mask);
@@ -1758,7 +1762,8 @@ void GUI::masksList()
 
         const std::string name =
             std::string(tr((space && mask.invert) ? "Ships & Planets" : localMaskTypeName((LocalMaskType)mask.type))) +
-            " " + std::to_string(++numbers[mask.type]);
+            " " + std::to_string(++numbers[mask.type]) +
+            ((_settings.cutout.enabled && mask.cutout != CUTOUT_UNUSED) ? " " ICON_MD_CONTENT_CUT : "");
 
         ImGui::PushID(i);
 
@@ -1803,6 +1808,15 @@ void GUI::maskShapeControls(LocalMask& mask)
     ImGui::SeparatorText(tr("Mask"));
 
     bool changed = false;
+
+    if (_settings.cutout.enabled) {
+        changed |= comboRow(trLabel("Cutout"), &mask.cutout, trItems("Not Used\0Add\0Subtract\0Intersect\0"));
+
+        itemTooltip(tr(
+            "What the mask does to the part of the image kept by the masks above it:\n"
+            "adds to it, removes from it, or only keeps what they have in common"
+        ));
+    }
 
     switch ((LocalMaskType)mask.type) {
         case LocalMaskType::Depth:
@@ -1871,7 +1885,9 @@ void GUI::maskShapeControls(LocalMask& mask)
 
     if (changed) {
         // Show what the mask covers, until it changes the image.
-        _showMaskOverlay |= !mask.hasAdjustments();
+        const bool visible = mask.hasAdjustments() || (_settings.cutout.enabled && mask.cutout != CUTOUT_UNUSED);
+
+        _showMaskOverlay |= !visible;
         applyMasks();
     }
 }
@@ -1906,6 +1922,104 @@ void GUI::maskAdjustmentControls(LocalMask& mask)
         _showMaskOverlay = false;
         applyMasks();
     }
+}
+
+
+void GUI::cutoutControls()
+{
+    CutoutSettings& cutout = _settings.cutout;
+    bool enabled = cutout.enabled;
+
+    if (checkboxRow(trLabel("Isolate"), &enabled)) {
+        setCutoutEnabled(enabled);
+    }
+
+    itemTooltip(tr(
+        "Only keeps the part of the image chosen by the masks, for a sticker or a thumbnail.\n"
+        "Export it as PNG or TIFF to keep the transparency"
+    ));
+
+    if (!cutout.enabled) {
+        return;
+    }
+
+    // Always there, for the sliders not to move when the overlay is hidden.
+    if (selectedMask()) {
+        ImGui::TextDisabled("%s", _showMaskOverlay ? tr("Press O to see the result.") : tr("Press O to see the mask."));
+    }
+
+    ImGui::PushID("Cutout");
+
+    bool changed = false;
+
+    changed |= sliderWithDefault(trLabel("Edge"), &cutout.edgeShift, 0.0f, -5.0f, 5.0f, "%+.1f px");
+    itemTooltip(tr("Shrinks or expands the subject: slightly negative to remove what is left of the background"));
+
+    changed |= sliderWithDefault(trLabel("Feather"), &cutout.edgeFeather, 0.0f, 0.0f, 20.0f, "%.1f px");
+
+    float outlinePercent = cutout.outlineWidth * 100.0f;
+
+    if (sliderWithDefault(trLabel("Outline"), &outlinePercent, 0.0f, 0.0f, 5.0f, "%.1f %%")) {
+        cutout.outlineWidth = outlinePercent / 100.0f;
+        changed = true;
+    }
+
+    itemTooltip(tr("Border of a sticker, as a part of the image height"));
+
+    ImGui::BeginDisabled(cutout.outlineWidth == 0.0f);
+    changed |= colorRow(trLabel("Outline Color"), &cutout.outlineColor.x);
+    ImGui::EndDisabled();
+
+    changed |= amountSlider(trLabel("Rest"), &cutout.restOpacity);
+    itemTooltip(tr("Opacity of the rest of the image, behind the subject"));
+
+    changed |= checkboxRow(trLabel("Background"), &cutout.background);
+
+    ImGui::BeginDisabled(!cutout.background);
+    changed |= colorRow(trLabel("Color"), &cutout.backgroundColor.x);
+    ImGui::EndDisabled();
+
+    ImGui::PopID();
+
+    if (changed) {
+        // The overlay would hide the result.
+        _showMaskOverlay = false;
+        _imageProcessingRenderer->setCutout(cutout);
+        applyMasks();
+    }
+}
+
+
+void GUI::setCutoutEnabled(bool enabled)
+{
+    std::vector<LocalMask>& masks = _settings.masks;
+
+    _settings.cutout.enabled = enabled;
+
+    const bool hasMask = std::any_of(masks.begin(), masks.end(), [](const LocalMask& mask) {
+        return mask.cutout != CUTOUT_UNUSED;
+    });
+
+    if (enabled && !hasMask && masks.size() < LOCAL_MASKS_MAX) {
+        // The subject usually is an object at a given distance: one click on it
+        // is enough to pick its depth.
+        addMask(_hasZBuffer ? LocalMaskType::Depth : LocalMaskType::Radial);
+
+        LocalMask& mask = masks.back();
+        mask.cutout = CUTOUT_ADD;
+
+        if (_hasZBuffer) {
+            mask.depthNear      = 0.4f;
+            mask.depthFar       = 0.6f;
+            mask.depthFeather   = 0.01f;
+        }
+        else {
+            mask.radialFeather = 0.0f;
+        }
+    }
+
+    _imageProcessingRenderer->setCutout(_settings.cutout);
+    applyMasks();
 }
 
 
@@ -2069,6 +2183,7 @@ void GUI::imageViewer()
         _retouchTool.setSpots(retouching ? &_settings.retouches : nullptr, _pDocument);
         _maskTool.setMask(mask, _pDocument);
         _imageViewer.setTool(retouching ? static_cast<ViewerTool*>(&_retouchTool) : mask ? &_maskTool : nullptr);
+        _imageViewer.setTransparent(!_showOriginal && _renderedMaskOverlay < 0 && _settings.cutout.transparent());
 
         _imageViewer.draw(
             (ImTextureID)(_processedImageDisplay ? _displayDescriptorSet : _imageDescriptorSet),
@@ -2798,6 +2913,12 @@ void GUI::exportPopup()
 {
     if (_openExportPopup) {
         _openExportPopup = false;
+
+        // The JPEG format, chosen by default, has no transparency.
+        if (_settings.cutout.transparent() && _exportSettings.format == ExportSettings::JPEG) {
+            _exportSettings.format = ExportSettings::PNG;
+        }
+
         ImGui::OpenPopup("Export");
     }
 
@@ -2808,7 +2929,9 @@ void GUI::exportPopup()
 
         exportNamingCombo();
 
-        _exportSettings.controls();
+        const bool transparent = _settings.cutout.transparent();
+
+        _exportSettings.controls(transparent);
 
         ImGui::PopItemWidth();
 
@@ -2818,7 +2941,13 @@ void GUI::exportPopup()
         uint32_t height = crop.outputHeight();
         io::fitLongEdge(width, height, _exportSettings.outputLongEdge());
 
-        ImGui::TextDisabled(tr("%u x %u pixels"), width, height);
+        // The size of the subject is only known once exported.
+        if (transparent && _exportSettings.options.trim && !_exportSettings.hdr()) {
+            ImGui::TextDisabled(tr("At most %u x %u pixels"), width, height);
+        }
+        else {
+            ImGui::TextDisabled(tr("%u x %u pixels"), width, height);
+        }
 
         ImGui::Separator();
 

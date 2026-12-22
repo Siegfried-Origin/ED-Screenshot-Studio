@@ -2,6 +2,7 @@
 
 #include <app/ImageViewer.h>
 
+#include <renderer/CutoutSettings.h>
 #include <renderer/LocalMask.h>
 #include <renderer/RetouchSpot.h>
 #include <renderer/ToneCurve.h>
@@ -101,6 +102,8 @@ struct ImageSettings
     // At most LOCAL_MASKS_MAX, of which BRUSH_MASKS_MAX painted ones.
     std::vector<LocalMask> masks;
 
+    CutoutSettings cutout;
+
     // The settings below only make sense for a given image: they are neither
     // copied to other images nor saved in presets.
 
@@ -139,7 +142,8 @@ enum class SettingsGroup
     Vignette,
     LensAndFilm,
     DepthOfField,
-    Fog
+    Fog,
+    Cutout
 };
 
 // True when the settings of the group are the same.

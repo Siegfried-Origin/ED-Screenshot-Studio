@@ -89,7 +89,7 @@ std::filesystem::path ExportSettings::withExtension(std::filesystem::path filepa
 }
 
 
-void ExportSettings::controls()
+void ExportSettings::controls(bool transparent)
 {
     // Width of the rows, in a popup which fits its content.
     ImGui::Dummy(ImVec2(24.0f * ImGui::GetFontSize(), 0.0f));
@@ -120,8 +120,16 @@ void ExportSettings::controls()
         ImGui::TextDisabled("%s", tr("Linear HDR image, without tone mapping"));
     }
 
+    if (transparent && !hasTransparency()) {
+        ImGui::TextDisabled("%s", tr("No transparency in this format: white background"));
+    }
+
     // The HDR files are meant to be edited further: always full size.
     ImGui::BeginDisabled(isHDR);
+
+    if (transparent) {
+        checkboxRow(trLabel("Crop to the Subject"), &options.trim);
+    }
 
     checkboxRow(trLabel("Resize"), &resize);
 
@@ -159,9 +167,9 @@ void writeExport(
         io::ExportOptions options = settings.options;
         options.longEdge = settings.outputLongEdge();
 
-        const std::vector<float> rgb = applyCrop(io::decodeSRGB(image.ldr), width, height, 3, crop);
+        const std::vector<float> rgba = applyCrop(io::decodeSRGB(image.ldr), width, height, 4, crop);
 
-        io::exportImage(filepath, rgb, width, height, options);
+        io::exportImage(filepath, rgba, width, height, options);
     }
     else {
         // The depth follows the same crop / rotation as the color. Without a
@@ -173,14 +181,18 @@ void writeExport(
             image.z = applyCrop(image.z, widthZ, heightZ, 1, crop);
         }
 
+        io::premultiplyAlpha(image.hdr);
         image.hdr = applyCrop(image.hdr, width, height, 4, crop);
 
         const std::string ext = io::lowercaseExtension(filepath);
 
+        // The colors of the EXR files are multiplied by their alpha, unlike the
+        // ones of the TIFF files.
         if (ext == ".exr") {
             io::Image::save_exr(filepath, image.hdr, image.z, width, height);
         }
         else if (ext == ".tiff" || ext == ".tif") {
+            io::unpremultiplyAlpha(image.hdr);
             io::Image::save_tiff(filepath, image.hdr, image.z, width, height);
         }
         else {

@@ -35,6 +35,10 @@ struct LocalMask
     // Strength of the adjustments, in [0, 1].
     float amount = 1.0f;
 
+    // One of the CUTOUT_* values: whether the mask chooses the part of the image
+    // isolated by the cutout. Independent of its adjustments.
+    int cutout = CUTOUT_UNUSED;
+
     // Depth: nearest and farthest positions of the range, and transition out
     // of it (see DepthRange).
     float depthNear     = 0.0f;

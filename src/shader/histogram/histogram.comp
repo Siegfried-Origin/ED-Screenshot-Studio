@@ -72,7 +72,14 @@ void main()
                 continue;
             }
 
-            const vec3 rgb = clamp(texelFetch(i_image, ivec2(x, y), 0).rgb, 0.0, 1.0);
+            const vec4 color = texelFetch(i_image, ivec2(x, y), 0);
+
+            // Outside of a cutout
+            if (color.a < 0.5) {
+                continue;
+            }
+
+            const vec3 rgb = clamp(color.rgb, 0.0, 1.0);
             const vec4 values = vec4(rgb, dot(rgb, LUMA_WEIGHTS));
             const uvec4 bin = uvec4(round(values * float(HISTOGRAM_BINS - 1)));
 

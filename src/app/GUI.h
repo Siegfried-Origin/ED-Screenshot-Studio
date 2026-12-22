@@ -141,9 +141,14 @@ private:
     void masksList();
     void maskShapeControls(LocalMask& mask);
     void maskAdjustmentControls(LocalMask& mask);
+    void cutoutControls();
 
     // Adds a mask and selects it.
     void addMask(LocalMaskType type, bool invert = false);
+
+    // Isolates a part of the image, chosen by the masks: adds the first one if
+    // needed.
+    void setCutoutEnabled(bool enabled);
 
     // Sends the masks to the renderer, with the one to show over the image.
     void applyMasks();
