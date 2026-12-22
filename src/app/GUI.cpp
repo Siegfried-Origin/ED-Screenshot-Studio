@@ -1588,7 +1588,9 @@ void GUI::depthOfFieldControls()
     // versions of ED Screenshot.
     ImGui::BeginDisabled(!_hasZBuffer);
 
-    if (amountSlider(trLabel("Blur"), &_settings.depthOfFieldBlur)) { _imageProcessingRenderer->setDepthOfFieldBlur(_settings.depthOfFieldBlur); }
+    // Cubic scale: the usual blurs (0.01 to 0.1 of the maximum) take the
+    // first half of the slider. The saved value is unchanged.
+    if (amountSlider(trLabel("Blur"), &_settings.depthOfFieldBlur, 0.0f, 1.0f, 3.0f)) { _imageProcessingRenderer->setDepthOfFieldBlur(_settings.depthOfFieldBlur); }
     if (amountSlider(trLabel("Focus Range"), &_settings.depthOfFieldRange, 0.0f, 0.95f)) { _imageProcessingRenderer->setDepthOfFieldRange(_settings.depthOfFieldRange); }
     itemTooltip(tr("Depth around the focus point which stays sharp"));
 

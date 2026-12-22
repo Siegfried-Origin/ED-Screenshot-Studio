@@ -329,9 +329,37 @@ bool adjustmentSlider(const char* label, float* value, const SliderGradient* gra
 }
 
 
-bool amountSlider(const char* label, float* value, float defaultValue, float maxValue)
+bool amountSlider(const char* label, float* value, float defaultValue, float maxValue, float exponent)
 {
-    return scaledSlider(label, value, defaultValue, 100.0f / maxValue, 0.0f, 100.0f);
+    if (exponent == 1.0f) {
+        return scaledSlider(label, value, defaultValue, 100.0f / maxValue, 0.0f, 100.0f);
+    }
+
+    // A value above the maximum (from an older scale) shows above 100 and
+    // stays as it is until the slider is moved.
+    const auto shownValue = [&](float v) {
+        return 100.0f * std::pow(std::max(v / maxValue, 0.0f), 1.0f / exponent);
+    };
+
+    float shown = shownValue(*value);
+    const float minShown = 0.0f;
+    const float maxShown = 100.0f;
+
+    const bool changed = sliderRow(
+        label, ImGuiDataType_Float, &shown, &minShown, &maxShown,
+        sliderOrigin(shownValue(defaultValue), minShown, maxShown), *value == defaultValue, "%.0f"
+    );
+
+    if (sliderDoubleClicked()) {
+        *value = defaultValue;
+        return true;
+    }
+
+    if (changed) {
+        *value = maxValue * std::pow(shown / 100.0f, exponent);
+    }
+
+    return changed;
 }
 
 

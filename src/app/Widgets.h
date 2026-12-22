@@ -29,8 +29,10 @@ bool sliderWithDefault(const char* label, int* value, int defaultValue, int minV
 bool adjustmentSlider(const char* label, float* value, const SliderGradient* gradient = nullptr);
 
 // Slider of the strength of an effect: the value, in [0, maxValue], is shown
-// and edited from 0 to 100.
-bool amountSlider(const char* label, float* value, float defaultValue = 0.0f, float maxValue = 1.0f);
+// and edited from 0 to 100. With an exponent above 1, the shown value is
+// 100 * (value / maxValue) ^ (1 / exponent): the slider has more room for the
+// small values, for an effect which is strong well before its maximum.
+bool amountSlider(const char* label, float* value, float defaultValue = 0.0f, float maxValue = 1.0f, float exponent = 1.0f);
 
 // The other widgets, aligned with the sliders.
 bool comboRow(const char* label, int* value, const char* items);
