@@ -17,6 +17,7 @@
 #include <exception>
 #include <filesystem>
 #include <mutex>
+#include <string>
 
 
 class GUIBase
@@ -185,6 +186,9 @@ private:
     // createSDL
     SDL_Window* _window = nullptr;
     float _displayScale = 1.f;
+
+    // File of the window layout. ImGui keeps a pointer to it.
+    std::string _imguiIniPath;
 
     // ImGui style at scale 1, see applyDisplayScale().
     ImGuiStyle _baseStyle;

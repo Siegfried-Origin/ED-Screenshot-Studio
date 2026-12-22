@@ -81,6 +81,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/ImageSettings.cpp
     app/ImageViewer.cpp
     app/MaskTool.cpp
+    app/Preferences.cpp
     app/PresetLibrary.cpp
     app/ToneCurveEditor.cpp
     app/Translation.cpp
@@ -184,4 +185,5 @@ endif()
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr)
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/stb)
 
-install(TARGETS EDScreenshotStudio DESTINATION .)
+# Files of the installer: cmake --install <build> --component Application
+install(TARGETS EDScreenshotStudio zlib RUNTIME DESTINATION . COMPONENT Application)

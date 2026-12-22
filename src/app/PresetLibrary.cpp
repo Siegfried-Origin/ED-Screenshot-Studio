@@ -1,10 +1,7 @@
 #include <app/PresetLibrary.h>
 
+#include <app/Preferences.h>
 #include <io/TextFile.h>
-
-#include <SDL3/SDL.h>
-
-#include <config.h>
 
 #include <algorithm>
 #include <stdexcept>
@@ -14,9 +11,8 @@ PresetLibrary::PresetLibrary()
 {
     // Without a preferences directory there are no presets, and saving one
     // reports an error.
-    if (char* preferences = SDL_GetPrefPath(nullptr, APP_NAME_STR)) {
-        _directory = std::filesystem::u8path(preferences) / "Presets";
-        SDL_free(preferences);
+    if (const std::filesystem::path preferences = preferencesDirectory(); !preferences.empty()) {
+        _directory = preferences / "Presets";
     }
 
     refresh();

@@ -1,5 +1,6 @@
 #include <app/GUIBase.h>
 #include <app/BorderlessWindow.h>
+#include <app/Preferences.h>
 
 #include <fonts/icons.h>
 #include <fonts/inter.h>
@@ -562,7 +563,7 @@ void GUIBase::createVulkanDevice()
     _pDevice = new GPU::Device(_pInstance->instance(), physicalDevice, queueFlags, deviceExtensions, features);
     freeRequiredFeatures(features);
 
-    _pPipelineCache = new GPU::PipelineCache(*_pDevice, "pipeline_cache.bin");
+    _pPipelineCache = new GPU::PipelineCache(*_pDevice, preferencesDirectory() / "pipeline_cache.bin");
 }
 
 
@@ -766,6 +767,9 @@ void GUIBase::createImGui()
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;         // Enable Docking
     //io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;       // Enable Multi-Viewport / Platform Windows
+
+    _imguiIniPath = (preferencesDirectory() / "imgui.ini").u8string();
+    io.IniFilename = _imguiIniPath.c_str();
 
     // Setup Dear ImGui style
     ImGui::StyleColorsDark();
