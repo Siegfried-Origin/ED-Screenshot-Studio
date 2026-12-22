@@ -160,7 +160,7 @@ void main()
             float visiblePosition = 0.f;
 
             // The visible sample, then the background hidden behind it, if
-            // any (see dof_background.frag).
+            // any, with the weight of its guess (see dof_background.frag).
             for (int k = 0; k < 2; k++) {
                 const bool isHidden = (k == 1);
 
@@ -193,7 +193,7 @@ void main()
                 for (int i = layer; i <= layer + 1; i++) {
                     const float layerRadius = max(abs(layer_coc(i, centerLayer, maxCoc)) * shape, minLayerRadius);
                     const float coverage = clamp((layerRadius - r) / ringSpacing + 0.5f, 0.f, 1.f);
-                    const float w = ((i == layer) ? 1.f - weight : weight) * coverage;
+                    const float w = ((i == layer) ? 1.f - weight : weight) * coverage * (isHidden ? hidden.y : 1.f);
 
                     layers[i] += vec4(sampleColor, 1.f) * w;
 

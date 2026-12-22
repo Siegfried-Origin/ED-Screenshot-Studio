@@ -29,12 +29,15 @@ layout(location = 1) out vec2 o_depth;
 // it are not mixed).
 //
 // Only the inside of the objects within their own CoC of their outline is
-// filled: farther inside, their blur covers the background entirely.
+// filled: farther inside, their blur covers the background entirely. The
+// guess is less and less reliable away from the outline: its weight
+// decreases to 0 at the CoC, where the gather falls back on the normalization
+// of the visible image.
 //
 // Output:
 // - o_color: rgb = color of the background, a = its signed CoC;
-// - o_depth: x = log2 of its depth, y = 1 where there is a background, 0
-//   elsewhere (the outputs are then undefined).
+// - o_depth: x = log2 of its depth, y = weight of the guess in [0, 1], 0
+//   where there is no background (the outputs are then undefined).
 
 
 // Directions in which the outline is looked for.
@@ -131,5 +134,5 @@ void main()
     }
 
     o_color = colorSum / weightSum;
-    o_depth = vec2(logDepthSum / weightSum, 1.f);
+    o_depth = vec2(logDepthSum / weightSum, 1.f - distances[closest] / radius);
 }
