@@ -180,7 +180,7 @@ void CameraTracker::onSceneDraw()
     }
 
     for (Candidate& candidate : _candidates) {
-        if (std::memcmp(candidate.regs, _current.regs, sizeof(candidate.regs)) == 0) {
+        if (std::memcmp(candidate.camera.regs, _current.camera.regs, sizeof(candidate.camera.regs)) == 0) {
             candidate.drawCount++;
             return;
         }
@@ -222,6 +222,13 @@ void CameraTracker::onPresent(bool updateReference)
 }
 
 
+void CameraTracker::forgetMappedBuffers()
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    _mapped.clear();
+}
+
+
 CameraTracker::Camera CameraTracker::getMainCamera() const
 {
     std::lock_guard<std::mutex> lock(_mutex);
@@ -244,6 +251,15 @@ void CameraTracker::setRoll(RollMode mode, const float up[3], float angle)
     _rollMode = mode;
     std::copy_n(up, 3, _rollUp);
     _rollAngle = angle;
+}
+
+
+bool CameraTracker::getAppliedRoll(float& degrees) const
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    degrees = _rollDegrees;
+
+    return _rollMode != RollMode::Off && _rollActive;
 }
 #endif
 
@@ -300,8 +316,8 @@ bool CameraTracker::decode(const float* regs)
     }
 
     Candidate& c = _current;
-    std::memcpy(c.regs[0], reg(regs, REG_VIEW_PROJ), 4 * 4 * sizeof(float));
-    std::memcpy(c.regs[4], reg(regs, REG_CAMERA_POS), 4 * sizeof(float));
+    std::memcpy(c.camera.regs[0], reg(regs, REG_VIEW_PROJ), 4 * 4 * sizeof(float));
+    std::memcpy(c.camera.regs[4], reg(regs, REG_CAMERA_POS), 4 * sizeof(float));
 
     c.camera.offCenterX = dot(colX, forward);
     c.camera.offCenterY = dot(colY, forward);
@@ -378,6 +394,7 @@ void CameraTracker::updateRoll(const Camera& camera)
         degrees = std::remainder(measure.roll - _rollAngle, 360.0f);
     }
 
+    _rollDegrees = degrees;
     _rollCos = std::cos(degrees * DEG_TO_RAD);
     _rollSin = std::sin(degrees * DEG_TO_RAD);
     _rollCamera = camera;

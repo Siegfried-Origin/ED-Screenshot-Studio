@@ -28,7 +28,8 @@ namespace
         TAG_PLANAR_CONFIG     = 284,
         TAG_PAGE_NAME         = 285,
         TAG_PAGE_NUMBER       = 297,
-        TAG_SAMPLE_FORMAT     = 339
+        TAG_SAMPLE_FORMAT     = 339,
+        TAG_CAMERA            = 65211 // Private. ED Screenshot Studio has its settings in 65210.
     };
 
     enum FieldType : uint16_t
@@ -182,6 +183,10 @@ namespace
             }
 
             entries.push_back(makeShorts(TAG_SAMPLE_FORMAT, sampleFormat));
+
+            if (!page.camera.empty()) {
+                entries.push_back(makeAscii(TAG_CAMERA, page.camera));
+            }
 
             writeIfd(entries);
 

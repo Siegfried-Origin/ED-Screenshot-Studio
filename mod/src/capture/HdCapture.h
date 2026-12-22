@@ -29,14 +29,16 @@ public:
     bool init(ID3D11Device* device);
     void release();
 
-    // Allocates the accumulation buffer for an image of 'zoom' times the tile size
+    // Allocates the accumulation buffer for an image of 'zoom' times the tile size.
+    // 'camera': see ImageJob, for the whole image.
     bool begin(
         ID3D11Device* device,
         const std::filesystem::path& path,
         ImageFormat format,
         bool withDepth,
         uint32_t tileWidth, uint32_t tileHeight,
-        uint32_t zoom);
+        uint32_t zoom,
+        const std::string& camera);
 
     // Blends a tile at 'offsetX, offsetY' (pixels, may be negative) in the output image.
     // Returns false if the tile was already added.

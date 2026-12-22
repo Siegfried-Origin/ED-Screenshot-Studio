@@ -1,5 +1,6 @@
 #include "Addon.h"
 
+#include "io/CameraMetadata.h"
 #include "util/FileUtil.h"
 #include "util/Log.h"
 
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <string>
 
 using namespace reshade::api;
@@ -221,7 +223,7 @@ void Addon::onCapturePoint(command_list* cmdList)
     }
 
     if (_captureRequested) {
-        captureScene(cmdList);
+        captureScene(cmdList, camera);
         _captureRequested = false;
     }
 }
@@ -259,6 +261,10 @@ void Addon::onPresent(command_queue* queue)
 
     _captureManager.update((ID3D11DeviceContext*)_immediateContext->get_native());
     updateHdCapture();
+
+    if (!isCameraTracked()) {
+        _cameraTracker.forgetMappedBuffers();
+    }
 }
 
 
@@ -451,14 +457,15 @@ bool Addon::isCameraTracked() const
     }
 #endif
 
-    // The cameras of the normal frames are needed to recognize the HD tiles
-    return isHdEnabled();
+    // The camera is saved with the captures, and the ones of the normal frames are
+    // needed to recognize the HD tiles
+    return _captureRequested || isHdEnabled();
 }
 
 
 bool Addon::isTracking() const
 {
-    return _captureRequested || isCameraTracked();
+    return isCameraTracked();
 }
 
 
@@ -484,7 +491,43 @@ std::filesystem::path Addon::reserveScreenshotPath() const
 }
 
 
-void Addon::captureScene(command_list* cmdList)
+// Text saved with an image, empty when its camera is unknown
+std::string Addon::describeCamera(const CameraTracker::Camera& camera, uint32_t hdZoom) const
+{
+    if (!camera.valid) {
+        Log::warning("camera not found, the screenshot is saved without it");
+        return {};
+    }
+
+    CameraMetadata metadata;
+    metadata.modVersion = EDSCREENSHOT_VERSION_STRING;
+    metadata.time = std::time(nullptr);
+    std::copy_n(&camera.regs[0][0], 16, &metadata.viewProj[0][0]);
+    std::copy_n(camera.regs[4], 4, metadata.register274);
+    metadata.nearPlane = camera.nearPlane;
+    metadata.renderWidth = _sceneTracker.getRenderWidth();
+    metadata.renderHeight = _sceneTracker.getRenderHeight();
+    metadata.quarterTurns = getQuarterTurns();
+    metadata.hdZoom = hdZoom;
+    metadata.includeUi = _config.includeUi;
+    metadata.hasDepth = _config.captureDepth;
+
+#ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
+    float degrees = 0;
+
+    if (_cameraTracker.getAppliedRoll(degrees)) {
+        metadata.rollMode =
+            _config.cameraRoll == CameraRoll::Level ? "level" :
+            _config.cameraRoll == CameraRoll::Portrait ? "portrait" : "fixed";
+        metadata.rollAngle = degrees;
+    }
+#endif
+
+    return metadata.toText();
+}
+
+
+void Addon::captureScene(command_list* cmdList, const CameraTracker::Camera& camera)
 {
     const std::filesystem::path path = reserveScreenshotPath();
 
@@ -498,7 +541,8 @@ void Addon::captureScene(command_list* cmdList)
         depth,
         path,
         _config.format,
-        getQuarterTurns());
+        getQuarterTurns(),
+        describeCamera(camera, 1));
 
     if (success) {
         Log::info("capturing " + path.u8string() + " (" +
@@ -561,7 +605,9 @@ void Addon::captureTile(command_list* cmdList, const CameraTracker::Camera& tile
             return;
         }
 
-        if (!_hdCapture.begin(nativeDevice, reserveScreenshotPath(), _config.format, _config.captureDepth, width, height, roundedZoom)) {
+        // The camera of the whole image is the one of the normal frames
+        if (!_hdCapture.begin(nativeDevice, reserveScreenshotPath(), _config.format, _config.captureDepth,
+                width, height, roundedZoom, describeCamera(reference, roundedZoom))) {
             return;
         }
 

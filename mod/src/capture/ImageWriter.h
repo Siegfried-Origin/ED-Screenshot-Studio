@@ -25,6 +25,7 @@ struct ImageJob
     RawImage depth; // Empty when the depth is not captured, or when it is part of 'color'
     bool withDepth = true;
     int quarterTurns = 0; // Counterclockwise rotation applied before writing (portrait)
+    std::string camera;   // Text of a CameraMetadata, empty when the camera is unknown
 };
 
 

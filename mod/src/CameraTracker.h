@@ -44,6 +44,9 @@ public:
         float up[3] = {};
         float forward[3] = {};
 
+        // Registers of the game: c269-c272 and c274
+        float regs[5][4] = {};
+
         bool isTile() const;
     };
 
@@ -69,6 +72,10 @@ public:
     // becomes the reference
     void onPresent(bool updateReference);
 
+    // The updates are no longer followed: the end of the ones in progress will
+    // not be seen
+    void forgetMappedBuffers();
+
     // Main camera of the frame in progress, from the draws issued so far
     Camera getMainCamera() const;
 
@@ -86,6 +93,9 @@ public:
 
     // Rolls the main camera. The decoded cameras stay the game's, not rolled.
     void setRoll(RollMode mode, const float up[3], float angle);
+
+    // Rotation applied to the main camera, in degrees. False when there is none.
+    bool getAppliedRoll(float& degrees) const;
 #endif
 
     // Writes the camera registers of the next main camera update to the log, and
@@ -96,8 +106,7 @@ public:
 private:
     struct Candidate
     {
-        float regs[5][4];  // c269-c272, c274: identifies a camera update
-        Camera camera;
+        Camera camera;     // Its registers identify a camera update
         uint32_t drawCount = 0;
     };
 
@@ -139,6 +148,7 @@ private:
     // Roll of the main camera, updated with each of its updates, applied to
     // every copy of its matrices until the next one
     bool _rollActive = false;
+    float _rollDegrees = 0;
     float _rollCos = 1;
     float _rollSin = 0;
     Camera _rollCamera;        // Game's camera the roll was computed for

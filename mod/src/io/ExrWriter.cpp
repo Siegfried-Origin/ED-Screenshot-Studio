@@ -13,6 +13,7 @@
 #pragma warning(pop)
 #endif
 
+#include <cstdio>
 #include <cstring>
 
 
@@ -21,6 +22,7 @@ bool ExrWriter::write(
     uint32_t width, uint32_t height,
     const std::vector<float>& rgb,
     const std::vector<float>& depth,
+    const std::string& camera,
     std::string& error)
 {
     const size_t numPixels = (size_t)width * height;
@@ -83,6 +85,18 @@ bool ExrWriter::write(
     header.pixel_types = pixelTypes.data();
     header.requested_pixel_types = requestedPixelTypes.data();
     header.compression_type = TINYEXR_COMPRESSIONTYPE_ZIP;
+
+    EXRAttribute cameraAttribute = {};
+
+    if (!camera.empty()) {
+        std::snprintf(cameraAttribute.name, sizeof(cameraAttribute.name), "edScreenshotCamera");
+        std::snprintf(cameraAttribute.type, sizeof(cameraAttribute.type), "string");
+        cameraAttribute.value = (unsigned char*)const_cast<char*>(camera.data());
+        cameraAttribute.size = (int)camera.size();
+
+        header.custom_attributes = &cameraAttribute;
+        header.num_custom_attributes = 1;
+    }
 
     const char* err = nullptr;
 

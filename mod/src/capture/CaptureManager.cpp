@@ -24,13 +24,15 @@ bool CaptureManager::capture(
     ID3D11Resource* depth,
     const std::filesystem::path& path,
     ImageFormat format,
-    int quarterTurns)
+    int quarterTurns,
+    const std::string& camera)
 {
     auto pending = std::make_unique<PendingCapture>();
 
     pending->job.path = path;
     pending->job.format = format;
     pending->job.quarterTurns = quarterTurns;
+    pending->job.camera = camera;
     pending->color = GpuReadback::create(device, context, color);
 
     if (!pending->color) {

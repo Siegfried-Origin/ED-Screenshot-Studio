@@ -67,6 +67,30 @@ The assembled image is limited to 16384×16384 pixels and needs 20 bytes per
 pixel of video memory (about 2.8 GB for 16384×9216): lower the zoom or the
 supersampling if the log reports a lack of memory.
 
+### Camera of the captures
+
+Each image has the camera of the game in its metadata, as text with one
+`key = value` line per value: the string attribute `edScreenshotCamera` of the
+OpenEXR files, the private tag 65211 (ASCII) of the first page of the TIFF files.
+
+| Key | Value |
+| :--- | :--- |
+| `formatVersion` | 1 |
+| `modVersion` | Version of the mod |
+| `captureTimeUtc` | Time of the capture, e.g. `2026-12-22T12:40:48Z` |
+| `viewProjection` | 16 numbers: registers c269 to c272 of the game's camera buffer |
+| `register274` | 4 numbers: register c274 |
+| `renderWidth`, `renderHeight` | Render size of the game, before the rotation |
+| `quarterTurns` | Counterclockwise quarter turns applied to the image |
+| `hdZoom` | 1, or the zoom of a high resolution screenshot: it is that many times larger than the render size |
+| `rollMode`, `rollAngle` | `none` and 0, or the roll added by the experimental option, in degrees |
+| `includeUi` | 1 with the cockpit HUD and holograms |
+| `zEncoding`, `nearPlane` | `near / distance` and the near plane, when the depth is saved |
+
+The camera is the one of the whole image for a high resolution screenshot, not of
+a tile. A value which cannot be read is left out. There is no camera at all when it
+is not found: the screenshot is still saved.
+
 ## Configuration
 
 Press `Home` in game to open the ReShade overlay: the **ED Screenshot** tab

@@ -64,7 +64,8 @@ private:
     bool isTracking() const;
     int getQuarterTurns() const;
     std::filesystem::path reserveScreenshotPath() const;
-    void captureScene(reshade::api::command_list* cmdList);
+    std::string describeCamera(const CameraTracker::Camera& camera, uint32_t hdZoom) const;
+    void captureScene(reshade::api::command_list* cmdList, const CameraTracker::Camera& camera);
     bool isHdTile(const CameraTracker::Camera& camera) const;
     void captureTile(reshade::api::command_list* cmdList, const CameraTracker::Camera& tile);
     void updateHdCapture();

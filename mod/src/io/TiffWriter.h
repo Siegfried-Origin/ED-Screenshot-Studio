@@ -18,6 +18,7 @@ struct TiffWriter
         uint32_t channels = 0;     // 3 (RGB) or 1 (grayscale)
         const float* data = nullptr; // Interleaved, width * height * channels values
         std::string name;          // Optional page name, e.g. "ZBuffer"
+        std::string camera;        // Optional text of the private tag 65211, see CameraMetadata
     };
 
     static bool write(const std::filesystem::path& path, const std::vector<Page>& pages);
