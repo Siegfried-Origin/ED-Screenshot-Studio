@@ -17,10 +17,34 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Configuration
 set(APP_NAME_STR "ED Screenshot Studio")
-if(GIT_TAG)
-    set(APP_VERSION_STR "${GIT_TAG}")
+set(APP_VERSION "" CACHE STRING "Version of the application, the last git tag by default")
+
+if(APP_VERSION)
+    set(APP_VERSION_STR "${APP_VERSION}")
 else()
+    execute_process(
+        COMMAND git describe --tags --abbrev=0
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        OUTPUT_VARIABLE APP_VERSION_STR
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+endif()
+
+# v1.2.3 -> 1.2.3
+string(REGEX REPLACE "^v" "" APP_VERSION_STR "${APP_VERSION_STR}")
+
+if(NOT APP_VERSION_STR)
     set(APP_VERSION_STR "0.0.0")
+endif()
+
+# 1.2.3-beta -> 1,2,3,0, for the resources of the executable
+if(APP_VERSION_STR MATCHES "^([0-9]+)\\.([0-9]+)(\\.([0-9]+))?")
+    set(APP_VERSION_RC "${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_4}")
+    string(REGEX REPLACE ",$" ",0" APP_VERSION_RC "${APP_VERSION_RC}")
+    string(APPEND APP_VERSION_RC ",0")
+else()
+    set(APP_VERSION_RC "0,0,0,0")
 endif()
 
 set(APP_IDENTIFIER_STR "siegfried.origin")
@@ -59,16 +83,6 @@ set(CPACK_GENERATOR "ZIP")
 # Remove source, can be problematic on WIN32 with SDL_Mixer
 set(CPACK_SOURCE_GENERATOR "")
 
-execute_process(
-    COMMAND git describe --tags --abbrev=0
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    OUTPUT_VARIABLE GIT_TAG
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-)
-if(GIT_TAG)
-    set(CPACK_PACKAGE_VERSION "${GIT_TAG}")
-else()
-    set(CPACK_PACKAGE_VERSION "0.0.0")
-endif()
+set(CPACK_PACKAGE_VERSION "${APP_VERSION_STR}")
 
 include(CPack)

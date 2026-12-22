@@ -1,3 +1,4 @@
 #cmakedefine APP_NAME_STR       "@APP_NAME_STR@"
 #cmakedefine APP_VERSION_STR    "@APP_VERSION_STR@"
+#define APP_VERSION_RC             @APP_VERSION_RC@
 #cmakedefine APP_IDENTIFIER_STR "@APP_IDENTIFIER_STR@"

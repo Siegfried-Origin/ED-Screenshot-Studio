@@ -1,0 +1,75 @@
+name: Release installer
+
+# Builds the Windows installer and adds it to the release. Nothing runs on a
+# push: only when a release is published, or by hand from the Actions tab, to
+# try the installer without a release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  VULKAN_SDK_VERSION: 1.4.313.0
+
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Version
+        run: |
+          $version = if ($env:RELEASE_TAG) { $env:RELEASE_TAG -replace '^v', '' } else { '0.0.0' }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+
+      - name: Install the Vulkan SDK
+        run: |
+          $sdk = "C:\VulkanSDK\$env:VULKAN_SDK_VERSION"
+          $url = "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_SDK_VERSION.exe"
+          $setup = "$env:RUNNER_TEMP\vulkan-sdk.exe"
+
+          curl.exe --fail --silent --show-error --location --retry 3 --output $setup $url
+          if ($LASTEXITCODE) { throw "Failed to download the Vulkan SDK" }
+
+          $install = Start-Process $setup -Wait -PassThru -ArgumentList '--root', $sdk, '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'copy_only=1'
+          if ($install.ExitCode) { throw "Failed to install the Vulkan SDK" }
+
+          "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
+
+      # Each command has its own step: PowerShell only checks the last one.
+      - name: Configure
+        run: cmake -S . -B out/build/release -A x64 "-DAPP_VERSION=$env:APP_VERSION"
+
+      - name: Build
+        run: cmake --build out/build/release --config Release --target EDScreenshotStudio --parallel
+
+      - name: Install
+        run: cmake --install out/build/release --config Release --component Application --prefix dist
+
+      - name: Create the installer
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:APP_VERSION" installer\EDScreenshotStudio.iss'
+
+      - name: Add the installer to the release
+        if: github.event_name == 'release'
+        run: gh release upload "$env:RELEASE_TAG" (Get-ChildItem out\installer\*.exe).FullName --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+
+      - name: Keep the installer of a manual run
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: out/installer/*.exe
+          retention-days: 7

@@ -2,6 +2,8 @@
 # This .gitignore file was automatically created by Microsoft(R) Visual Studio.
 ################################################################################
 
+/dist
 /out/build
+/out/installer
 /CMakeSettings.json
 /.vs
