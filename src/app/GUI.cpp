@@ -1240,25 +1240,25 @@ void GUI::controlsPanel()
 
         PanelSections::groupTitle(tr("Basic"));
 
-        if (controlsSection(SettingsGroup::Light, ICON_MD_LIGHT_MODE, "Light", true))               { lightControls(); }
-        if (controlsSection(SettingsGroup::Color, ICON_MD_PALETTE, "Color", true))                  { colorControls(); }
-        if (controlsSection(SettingsGroup::Detail, ICON_MD_TEXTURE, "Detail", true))                { detailControls(); }
+        controlsSection(SettingsGroup::Light, ICON_MD_LIGHT_MODE, "Light", &GUI::lightControls, true);
+        controlsSection(SettingsGroup::Color, ICON_MD_PALETTE, "Color", &GUI::colorControls, true);
+        controlsSection(SettingsGroup::Detail, ICON_MD_TEXTURE, "Detail", &GUI::detailControls, true);
 
         PanelSections::groupTitle(tr("Color Grading"));
 
-        if (controlsSection(SettingsGroup::ToneCurve, ICON_MD_SHOW_CHART, "Tone Curve"))            { toneCurveControls(); }
-        if (controlsSection(SettingsGroup::ColorMixer, ICON_MD_TUNE, "Color Mixer"))                { colorMixerControls(); }
+        controlsSection(SettingsGroup::ToneCurve, ICON_MD_SHOW_CHART, "Tone Curve", &GUI::toneCurveControls);
+        controlsSection(SettingsGroup::ColorMixer, ICON_MD_TUNE, "Color Mixer", &GUI::colorMixerControls);
 
         PanelSections::groupTitle(tr("Effects"));
 
-        if (controlsSection(SettingsGroup::Glow, ICON_MD_FLARE, "Glow"))                            { glowControls(); }
-        if (controlsSection(SettingsGroup::Vignette, ICON_MD_VIGNETTE, "Vignette"))                 { vignetteControls(); }
-        if (controlsSection(SettingsGroup::LensAndFilm, ICON_MD_GRAIN, "Lens & Film"))              { lensAndFilmControls(); }
+        controlsSection(SettingsGroup::Glow, ICON_MD_FLARE, "Glow", &GUI::glowControls);
+        controlsSection(SettingsGroup::Vignette, ICON_MD_VIGNETTE, "Vignette", &GUI::vignetteControls);
+        controlsSection(SettingsGroup::LensAndFilm, ICON_MD_GRAIN, "Lens & Film", &GUI::lensAndFilmControls);
 
         PanelSections::groupTitle(tr("Depth"));
 
-        if (controlsSection(SettingsGroup::DepthOfField, ICON_MD_BLUR_ON, "Depth of Field"))        { depthOfFieldControls(); }
-        if (controlsSection(SettingsGroup::Fog, ICON_MD_FOGGY, "Fog"))                              { fogControls(); }
+        controlsSection(SettingsGroup::DepthOfField, ICON_MD_BLUR_ON, "Depth of Field", &GUI::depthOfFieldControls);
+        controlsSection(SettingsGroup::Fog, ICON_MD_FOGGY, "Fog", &GUI::fogControls);
 
         ImGui::EndDisabled();
         ImGui::PopStyleVar();
@@ -1350,7 +1350,7 @@ void GUI::applyRetouches()
 }
 
 
-bool GUI::controlsSection(SettingsGroup group, const char* icon, const char* label, bool openByDefault)
+void GUI::controlsSection(SettingsGroup group, const char* icon, const char* label, void (GUI::*controls)(), bool openByDefault)
 {
     const bool modified = documentReady() && !sameGroup(group, _settings, _defaultSettings);
     bool reset = false;
@@ -1363,7 +1363,12 @@ bool GUI::controlsSection(SettingsGroup group, const char* icon, const char* lab
         setAdjustments(settings, std::string("Reset: ") + label);
     }
 
-    return open;
+    if (open) {
+        // Several sections have a setting with the same name.
+        ImGui::PushID(label);
+        (this->*controls)();
+        ImGui::PopID();
+    }
 }
 
 
@@ -1706,9 +1711,7 @@ void GUI::masksPanel()
 
         masksList();
 
-        if (controlsSection(SettingsGroup::Cutout, ICON_MD_CONTENT_CUT, "Cutout")) {
-            cutoutControls();
-        }
+        controlsSection(SettingsGroup::Cutout, ICON_MD_CONTENT_CUT, "Cutout", &GUI::cutoutControls);
 
         if (LocalMask* mask = selectedMask()) {
             maskShapeControls(*mask);
@@ -1974,8 +1977,6 @@ void GUI::cutoutControls()
         ImGui::TextDisabled("%s", _showMaskOverlay ? tr("Press O to see the result.") : tr("Press O to see the mask."));
     }
 
-    ImGui::PushID("Cutout");
-
     bool changed = false;
 
     changed |= sliderWithDefault(trLabel("Edge"), &cutout.edgeShift, 0.0f, -5.0f, 5.0f, "%+.1f px");
@@ -2004,8 +2005,6 @@ void GUI::cutoutControls()
     ImGui::BeginDisabled(!cutout.background);
     changed |= colorRow(trLabel("Color"), &cutout.backgroundColor.x);
     ImGui::EndDisabled();
-
-    ImGui::PopID();
 
     if (changed) {
         // The overlay would hide the result.

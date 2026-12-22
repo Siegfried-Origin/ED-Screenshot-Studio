@@ -105,9 +105,10 @@ private:
     // dockable window docked to the left of the viewer by default.
     void controlsPanel();
 
-    // Draws the header of a section of the controls panel, which also resets
-    // its settings. Returns true when the section is open.
-    bool controlsSection(SettingsGroup group, const char* icon, const char* label, bool openByDefault = false);
+    // Draws a section of the controls panel: its header, which also resets its
+    // settings, then its controls when it is open. The IDs of the controls only
+    // have to be unique in their section.
+    void controlsSection(SettingsGroup group, const char* icon, const char* label, void (GUI::*controls)(), bool openByDefault = false);
 
     // Sections of the controls panel.
     void lightControls();
