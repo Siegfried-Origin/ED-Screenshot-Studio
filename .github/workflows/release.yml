@@ -1,8 +1,9 @@
 name: Release installer
 
-# Builds the Windows installer and adds it to the release. Nothing runs on a
-# push: only when a release is published, or by hand from the Actions tab, to
-# try the installer without a release.
+# Builds the Windows installer, with the application and the mod for the game,
+# and adds it to the release. Nothing runs on a push: only when a release is
+# published, or by hand from the Actions tab, to try the installer without a
+# release.
 on:
   release:
     types: [published]
@@ -56,8 +57,32 @@ jobs:
       - name: Install
         run: cmake --install out/build/release --config Release --component Application --prefix dist
 
+      # The experimental changes of the camera of the game are not released.
+      - name: Configure the mod
+        run: cmake -S mod -B out/build/mod -A x64 "-DEDSCREENSHOT_VERSION=$env:APP_VERSION" -DEDSCREENSHOT_EXPERIMENTAL_CAMERA=OFF
+
+      - name: Build the mod
+        run: cmake --build out/build/mod --config Release --parallel
+
+      - name: Test the mod
+        run: ctest --test-dir out/build/mod -C Release --output-on-failure
+
+      - name: Install the mod
+        run: cmake --install out/build/mod --config Release --prefix dist-mod
+
+      - name: Check the files of the installer
+        run: |
+          foreach ($file in 'dist\EDScreenshotStudio.exe', 'dist-mod\EDScreenshot.addon64') {
+            if (-not (Test-Path $file)) { throw "Missing from the installer: $file" }
+          }
+
+      # The last one holds the two others.
       - name: Create the installer
-        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:APP_VERSION" installer\EDScreenshotStudio.iss'
+        run: |
+          foreach ($script in 'EDScreenshot', 'EDScreenshotStudio', 'Setup') {
+            & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:APP_VERSION" "installer\$script.iss"
+            if ($LASTEXITCODE) { throw "Failed to create the installer: $script.iss" }
+          }
 
       - name: Add the installer to the release
         if: github.event_name == 'release'

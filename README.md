@@ -34,6 +34,22 @@ The application looks for a new version once a day at most, by asking GitHub for
 the latest release. It downloads nothing by itself. *Edit > Preferences* turns
 this off.
 
+## Installation
+
+The installer of the [releases](https://github.com/Siegfried-Origin/ED-Screenshot-Studio/releases)
+has two programs, installed together or not:
+
+- **ED Screenshot**, the [mod](mod/README.md) which takes the captures in the game.
+- **ED Screenshot Studio**, this application. It does not need the game: the
+  captures can come from another computer.
+
+The mod runs inside [ReShade](https://reshade.me) 6.8.0 or later, with full add-on
+support. ReShade is not included: when the game does not have it, the installer
+offers to download it from its web site. It never changes a ReShade already there,
+nor the files of the other mods, such as the `d3d11.dll` of EDHM.
+
+Each program has its own entry in the installed applications of Windows.
+
 ## Requirements
 
 - Windows 10 or 11, 64-bit
@@ -79,19 +95,32 @@ cmake -S . -B out/build/release -A x64
 cmake --build out/build/release --config Release --target EDScreenshotStudio
 ```
 
-The installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+The mod is a separate project, in the `mod` folder:
+
+```
+cmake -S mod -B out/build/mod -A x64
+cmake --build out/build/mod --config Release
+```
+
+The installer needs both, and [Inno Setup 6](https://jrsoftware.org/isinfo.php):
 
 ```
 cmake --install out/build/release --config Release --component Application --prefix dist
+cmake --install out/build/mod --config Release --prefix dist-mod
+ISCC /DAppVersion=1.0.0 installer\EDScreenshot.iss
 ISCC /DAppVersion=1.0.0 installer\EDScreenshotStudio.iss
+ISCC /DAppVersion=1.0.0 installer\Setup.iss
 ```
+
+It is written in `out\installer`.
 
 GitHub Actions builds it and adds it to each published release, see
 [release.yml](.github/workflows/release.yml).
 
 ## License
 
-ED Screenshot Studio is under the [BSD 3-Clause License](LICENSE).
+ED Screenshot Studio is under the [BSD 3-Clause License](LICENSE), and the mod under
+the [MIT License](mod/LICENSE).
 
 It uses SDL, Dear ImGui, LibTIFF, zlib, stb, TinyEXR, SMAA, GLM, and the Inter
 and Material Icons fonts. Their licenses are in

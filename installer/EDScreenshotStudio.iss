@@ -1,9 +1,7 @@
-; Windows installer, built with Inno Setup 6:
+; Installer of the application, run by the one of Setup.iss:
 ;
 ;   cmake --install <build> --component Application --prefix dist
 ;   ISCC /DAppVersion=1.0.0 installer\EDScreenshotStudio.iss
-;
-; The installer is written in out\installer.
 
 #ifndef AppVersion
     #define AppVersion "0.0.0"
@@ -14,12 +12,21 @@
     #define SourceDir "..\dist"
 #endif
 
+#ifndef PartsDir
+    #define PartsDir "..\out\installer\parts"
+#endif
+
+; Identifies the application from one version to the next: never change it,
+; except to try the installer
+#ifndef StudioGuid
+    #define StudioGuid "6B0D0B52-2C0E-4B6E-9C39-6A5C6F1B7E14"
+#endif
+
 #define AppName "ED Screenshot Studio"
 #define AppExe  "EDScreenshotStudio.exe"
 
 [Setup]
-; Identifies the application from one version to the next: never change it
-AppId={{6B0D0B52-2C0E-4B6E-9C39-6A5C6F1B7E14}
+AppId={{{#StudioGuid}}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Siegfried Origin
@@ -46,8 +53,8 @@ ChangesAssociations=yes
 ShowLanguageDialog=yes
 LanguageDetectionMethod=uilanguage
 
-OutputDir=..\out\installer
-OutputBaseFilename=ED-Screenshot-Studio-{#AppVersion}-Setup
+OutputDir={#PartsDir}
+OutputBaseFilename=StudioSetup
 SetupIconFile=..\src\resources\icon.ico
 WizardStyle=modern
 Compression=lzma2/max

@@ -3,6 +3,7 @@
 ################################################################################
 
 /dist
+/dist-mod
 /out/build
 /out/installer
 /CMakeSettings.json
