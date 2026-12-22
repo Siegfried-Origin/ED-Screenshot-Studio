@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <string>
 
 
@@ -17,4 +18,15 @@ namespace io
         const std::string& stem,
         const std::string& extension
     );
+
+    // Writes a file aside, with the same extension, then moves it in place: a
+    // failure neither damages an existing file nor leaves a truncated one.
+    // write receives the path to write to, and throws an exception on failure.
+    void replaceFile(
+        const std::filesystem::path& filepath,
+        const std::function<void(const std::filesystem::path&)>& write
+    );
+
+    // File being written by replaceFile().
+    bool isTemporaryFile(const std::filesystem::path& filepath);
 }

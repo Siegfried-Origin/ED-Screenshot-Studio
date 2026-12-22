@@ -5,6 +5,19 @@
 #include <cassert>
 
 
+void throwVulkanError(VkResult result, const char* file, int line)
+{
+    if (result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+        throw std::runtime_error("Not enough memory on the graphics card");
+    }
+
+    throw std::runtime_error(
+        "[VULKAN] Vulkan error: " + std::to_string(result) +
+        " at " + file + ":" + std::to_string(line)
+    );
+}
+
+
 void loadFile(const std::filesystem::path& path, std::vector<char>& fileContent)
 {
     std::ifstream fin(path, std::ios::binary);
@@ -42,6 +55,24 @@ uint32_t chooseMemoryTypeFromFlags(
     // Falling back to an arbitrary type would fail later in a less obvious
     // way (e.g. mapping memory that is not host visible).
     throw std::runtime_error("[VULKAN] Could not find a suitable memory type");
+}
+
+
+VkMemoryPropertyFlags readbackMemoryProperties(VkPhysicalDevice physicalDevice)
+{
+    constexpr VkMemoryPropertyFlags REQUIRED = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    constexpr VkMemoryPropertyFlags CACHED   = REQUIRED | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+
+    VkPhysicalDeviceMemoryProperties memoryProperties;
+    vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memoryProperties);
+
+    for (uint32_t i = 0; i < memoryProperties.memoryTypeCount; i++) {
+        if ((memoryProperties.memoryTypes[i].propertyFlags & CACHED) == CACHED) {
+            return CACHED;
+        }
+    }
+
+    return REQUIRED;
 }
 
 

@@ -1,6 +1,14 @@
 #include <io/FileName.h>
 
 
+namespace {
+
+// Before the extension: "Capture.tmp.tiff"
+constexpr const char* TemporarySuffix = ".tmp";
+
+} // namespace
+
+
 std::string io::validFileName(std::string name)
 {
     const std::string forbidden = "<>:\"/\\|?*";
@@ -32,4 +40,31 @@ std::filesystem::path io::uniquePath(
     }
 
     return filepath;
+}
+
+
+void io::replaceFile(
+    const std::filesystem::path& filepath,
+    const std::function<void(const std::filesystem::path&)>& write)
+{
+    std::filesystem::path temporaryPath = filepath;
+    temporaryPath.replace_extension();
+    temporaryPath += TemporarySuffix;
+    temporaryPath += filepath.extension();
+
+    try {
+        write(temporaryPath);
+        std::filesystem::rename(temporaryPath, filepath);
+    }
+    catch (...) {
+        std::error_code error;
+        std::filesystem::remove(temporaryPath, error);
+        throw;
+    }
+}
+
+
+bool io::isTemporaryFile(const std::filesystem::path& filepath)
+{
+    return filepath.stem().extension() == TemporarySuffix;
 }

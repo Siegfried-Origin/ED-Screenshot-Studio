@@ -1,5 +1,6 @@
 #include "Document.h"
 #include <io/Image.h>
+#include <io/Parallel.h>
 
 #include <vkutils/util.h>
 
@@ -35,15 +36,22 @@ Document::Document(
         throw std::runtime_error("Unsupported image format: " + filepath.u8string());
     }
 
-    // The bloom effect needs at least one downscale step.
-    if (width < 2 || height < 2) {
+    // The effects work on images reduced several times.
+    if (width < MinSize || height < MinSize) {
         throw std::runtime_error("Image too small: " + filepath.u8string());
+    }
+
+    VkPhysicalDeviceProperties properties;
+    vkGetPhysicalDeviceProperties(_device.physicalDevice(), &properties);
+
+    if (std::max(width, height) > properties.limits.maxImageDimension2D) {
+        throw std::runtime_error("Image too large for the graphics card: " + filepath.u8string());
     }
 
     // Prepare data for GPU transfer
     GPU::Buffer stagingBufferRGB(
         _device,
-        4 * width * height * sizeof(float),
+        4 * sizeof(float) * width * height,
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
     );
@@ -54,7 +62,7 @@ Document::Document(
     if (_hasZBuffer) {
         stagingBufferZ = std::make_unique<GPU::Buffer>(
             _device,
-            width * height * sizeof(float),
+            sizeof(float) * width * height,
             VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
         );
@@ -70,29 +78,25 @@ Document::Document(
         buffer->bind();
     }
 
-    void* pDataRGB = stagingBufferRGB.mappedMemory();
-
-    // We need to add an alpha channel to the RGB data for the GPU image, so we create a new buffer with 4 channels.
-    for (uint32_t y = 0; y < height; y++) {
-        for (uint32_t x = 0; x < width; x++) {
-            std::memcpy(
-                static_cast<float*>(pDataRGB) + 4 * (y * width + x),
-                &rgb[3 * (y * width + x)],
-                3 * sizeof(float)
-            );
-            static_cast<float*>(pDataRGB)[4 * (y * width + x) + 3] = 1.0f; // A
-        }
-    }
-
     _encodedColors.resize(rgb.size());
 
-    std::transform(rgb.begin(), rgb.end(), _encodedColors.begin(), [](float value) {
-        // The comparison also turns invalid values (NaN) into 0
-        return (uint8_t)((value > 0.0f) ? std::sqrt(std::min(value, 1.0f)) * 255.0f + 0.5f : 0.0f);
+    float* rgba = reinterpret_cast<float*>(stagingBufferRGB.mappedMemory());
+
+    io::parallelFor((size_t)width * height, [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; i++) {
+            // The GPU image has an alpha channel
+            const float pixel[4] = { rgb[3 * i + 0], rgb[3 * i + 1], rgb[3 * i + 2], 1.0f };
+            std::memcpy(&rgba[4 * i], pixel, sizeof(pixel));
+
+            for (size_t c = 0; c < 3; c++) {
+                // The comparison also turns invalid values (NaN) into 0
+                _encodedColors[3 * i + c] = (uint8_t)((pixel[c] > 0.0f) ? std::sqrt(std::min(pixel[c], 1.0f)) * 255.0f + 0.5f : 0.0f);
+            }
+        }
     });
 
     if (stagingBufferZ) {
-        std::memcpy(stagingBufferZ->mappedMemory(), z.data(), width * height * sizeof(float));
+        std::memcpy(stagingBufferZ->mappedMemory(), z.data(), z.size() * sizeof(float));
     }
 
     for (GPU::Buffer* buffer : stagingBuffers) {

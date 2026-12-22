@@ -1,5 +1,6 @@
 #include <app/BatchExporter.h>
 #include <app/RenderSettings.h>
+#include <app/Translation.h>
 
 #include <io/FileName.h>
 #include <io/Image.h>
@@ -117,7 +118,7 @@ public:
             _device,
             size,
             VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+            readbackMemoryProperties(_device.physicalDevice())
         );
 
         const VkCommandBufferBeginInfo beginInfo = {
@@ -238,7 +239,7 @@ void BatchExporter::start(Job job)
             run(job);
         }
         catch (const std::exception& e) {
-            _report.errors.push_back(e.what());
+            _report.errors.push_back(trPrefix(e.what()));
         }
 
         _ended = true;
@@ -280,7 +281,7 @@ void BatchExporter::run(const Job& job)
             ++_report.exported;
         }
         catch (const std::exception& e) {
-            _report.errors.push_back(item.source.filename().u8string() + ": " + e.what());
+            _report.errors.push_back(item.source.filename().u8string() + ": " + trPrefix(e.what()));
 
             // The renderer may be left half set up, e.g. when the GPU is out of
             // memory: the next image starts with a new one.
@@ -328,13 +329,5 @@ void BatchExporter::exportItem(Context& context, const Item& item, const Job& jo
 
     const std::filesystem::path filepath = io::uniquePath(job.folder, item.name, job.settings.extension());
 
-    try {
-        writeExport(filepath, context.render(job.settings.hdr()), crop, job.settings, item.metadata);
-    }
-    catch (const std::exception&) {
-        // Not a truncated file
-        std::error_code error;
-        std::filesystem::remove(filepath, error);
-        throw;
-    }
+    writeExport(filepath, context.render(job.settings.hdr()), crop, job.settings, item.metadata);
 }

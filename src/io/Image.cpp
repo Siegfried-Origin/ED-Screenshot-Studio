@@ -1,6 +1,8 @@
 #include <io/Image.h>
+#include <io/Parallel.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstring>
@@ -75,6 +77,155 @@ bool isFloatTiffDirectory(TIFF* tif)
     return bitsPerSample == 32
         && sampleFormat == SAMPLEFORMAT_IEEEFP
         && planarConfig == PLANARCONFIG_CONTIG;
+}
+
+
+using TiffPointer = std::unique_ptr<TIFF, decltype(&TIFFClose)>;
+
+
+// Reads the first channels of a directory of a TIFF file, interleaved. The
+// strips are decompressed by several threads, each one with its own access to
+// the file. Returns false when the file cannot be read.
+bool readTiffDirectory(
+    const std::filesystem::path& filepath,
+    tdir_t directory,
+    uint32_t width, uint32_t height,
+    size_t samplesPerPixel,
+    size_t channels,
+    std::vector<float>& pixels)
+{
+    uint32_t rowsPerStrip = height;
+
+    {
+        const TiffPointer tif(openTiff(filepath, "r"), TIFFClose);
+
+        if (!tif || !TIFFSetDirectory(tif.get(), directory) || TIFFIsTiled(tif.get())) {
+            return false;
+        }
+
+        TIFFGetFieldDefaulted(tif.get(), TIFFTAG_ROWSPERSTRIP, &rowsPerStrip);
+        rowsPerStrip = std::clamp(rowsPerStrip, 1u, height);
+    }
+
+    pixels.resize((size_t)width * height * channels);
+
+    std::atomic<bool> success = true;
+
+    parallelFor((height + (size_t)rowsPerStrip - 1) / rowsPerStrip, [&](size_t begin, size_t end) {
+        const TiffPointer tif(openTiff(filepath, "r"), TIFFClose);
+
+        if (!tif || !TIFFSetDirectory(tif.get(), directory)) {
+            success = false;
+            return;
+        }
+
+        const size_t rowSize = (size_t)TIFFScanlineSize(tif.get());
+
+        std::vector<uint8_t> strip((size_t)TIFFStripSize(tif.get()));
+
+        for (size_t iStrip = begin; iStrip < end && success; ++iStrip) {
+            const size_t firstRow = iStrip * rowsPerStrip;
+            const size_t rows = std::min<size_t>(rowsPerStrip, height - firstRow);
+
+            // A truncated strip is an error too.
+            if (TIFFReadEncodedStrip(tif.get(), (uint32_t)iStrip, strip.data(), (tmsize_t)(rows * rowSize)) != (tmsize_t)(rows * rowSize)) {
+                success = false;
+                return;
+            }
+
+            for (size_t row = 0; row < rows; ++row) {
+                const float* src = reinterpret_cast<const float*>(&strip[row * rowSize]);
+                float* dst = &pixels[(firstRow + row) * width * channels];
+
+                for (size_t x = 0; x < width; ++x) {
+                    std::copy_n(&src[x * samplesPerPixel], channels, &dst[x * channels]);
+                }
+            }
+        }
+    });
+
+    return success;
+}
+
+
+// Floating point predictor of the TIFF format, on a row: the bytes of the same
+// weight are grouped, the most significant ones first, then replaced by their
+// difference with the ones of the previous pixel.
+void encodeFloatPredictor(const float* row, size_t valueCount, size_t samplesPerPixel, uint8_t* encoded)
+{
+    static_assert(sizeof(float) == 4, "32 bit floats expected");
+
+    for (size_t i = 0; i < valueCount; ++i) {
+        uint32_t bits;
+        std::memcpy(&bits, &row[i], sizeof(bits));
+
+        for (size_t iByte = 0; iByte < sizeof(bits); ++iByte) {
+            encoded[iByte * valueCount + i] = (uint8_t)(bits >> (24 - 8 * iByte));
+        }
+    }
+
+    for (size_t i = valueCount * sizeof(float); i-- > samplesPerPixel;) {
+        encoded[i] = (uint8_t)(encoded[i] - encoded[i - samplesPerPixel]);
+    }
+}
+
+
+// Writes the pixels of the current directory of a TIFF file, with a deflate
+// compression and a floating point predictor. The strips are compressed by
+// several threads. Returns false when they cannot be written.
+bool writeTiffPixels(TIFF* tif, const float* pixels, uint32_t width, uint32_t height, size_t samplesPerPixel)
+{
+    // Strips compressed at once, before writing them
+    constexpr size_t BATCH_SIZE = 256;
+
+    uint32_t rowsPerStrip = height;
+    TIFFGetField(tif, TIFFTAG_ROWSPERSTRIP, &rowsPerStrip);
+    rowsPerStrip = std::clamp(rowsPerStrip, 1u, height);
+
+    const size_t valuesPerRow = (size_t)width * samplesPerPixel;
+    const size_t rowSize = valuesPerRow * sizeof(float);
+    const size_t stripCount = (height + (size_t)rowsPerStrip - 1) / rowsPerStrip;
+
+    std::vector<std::vector<uint8_t>> compressed(std::min(BATCH_SIZE, stripCount));
+
+    for (size_t firstStrip = 0; firstStrip < stripCount; firstStrip += BATCH_SIZE) {
+        const size_t batchSize = std::min(BATCH_SIZE, stripCount - firstStrip);
+
+        std::atomic<bool> success = true;
+
+        parallelFor(batchSize, [&](size_t begin, size_t end) {
+            std::vector<uint8_t> strip(rowsPerStrip * rowSize);
+
+            for (size_t i = begin; i < end; ++i) {
+                const size_t firstRow = (firstStrip + i) * rowsPerStrip;
+                const size_t rows = std::min<size_t>(rowsPerStrip, height - firstRow);
+
+                for (size_t row = 0; row < rows; ++row) {
+                    encodeFloatPredictor(&pixels[(firstRow + row) * valuesPerRow], valuesPerRow, samplesPerPixel, &strip[row * rowSize]);
+                }
+
+                uLongf size = compressBound((uLong)(rows * rowSize));
+                compressed[i].resize(size);
+
+                if (compress2(compressed[i].data(), &size, strip.data(), (uLong)(rows * rowSize), Z_DEFAULT_COMPRESSION) != Z_OK) {
+                    success = false;
+                    return;
+                }
+
+                compressed[i].resize(size);
+            }
+        });
+
+        for (size_t i = 0; i < batchSize && success; ++i) {
+            success = TIFFWriteRawStrip(tif, (uint32_t)(firstStrip + i), compressed[i].data(), (tmsize_t)compressed[i].size()) >= 0;
+        }
+
+        if (!success) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 
@@ -396,88 +547,42 @@ void Image::load_tiff(
     height = 0;
     hasZBuffer = false;
 
-    TIFF* tif = openTiff(filepath, "r");
+    const TiffPointer tif(openTiff(filepath, "r"), TIFFClose);
 
     if (!tif) {
         throw std::runtime_error("Failed to open TIFF file: " + filepath.u8string());
     }
 
-    bool firstDirectory = true;
+    // First directory holds the interleaved RGB color image.
+    uint16_t samplesPerPixel = 1;
 
-    do {
-        uint32_t dirWidth = 0;
-        uint32_t dirHeight = 0;
-        uint16_t samplesPerPixel = 1;
+    TIFFGetField(tif.get(), TIFFTAG_IMAGEWIDTH, &width);
+    TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &height);
+    TIFFGetFieldDefaulted(tif.get(), TIFFTAG_SAMPLESPERPIXEL, &samplesPerPixel);
 
-        TIFFGetField(tif, TIFFTAG_IMAGEWIDTH, &dirWidth);
-        TIFFGetField(tif, TIFFTAG_IMAGELENGTH, &dirHeight);
-        TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &samplesPerPixel);
+    if (!isFloatTiffDirectory(tif.get()) || samplesPerPixel < 3 || width == 0 || height == 0) {
+        throw std::runtime_error("Unsupported TIFF format, 32 bit float RGB expected: " + filepath.u8string());
+    }
 
-        const tmsize_t scanlineSize = TIFFScanlineSize(tif);
+    if (!readTiffDirectory(filepath, 0, width, height, samplesPerPixel, 3, rgb)) {
+        throw std::runtime_error("Failed to read TIFF file: " + filepath.u8string());
+    }
 
-        if (firstDirectory) {
-            if (!isFloatTiffDirectory(tif) || samplesPerPixel < 3 || dirWidth == 0 || dirHeight == 0) {
-                TIFFClose(tif);
-                throw std::runtime_error("Unsupported TIFF format, 32 bit float RGB expected: " + filepath.u8string());
-            }
+    // Second directory holds the single-channel depth image. It is optional:
+    // ignore it when it does not match the color image.
+    if (TIFFReadDirectory(tif.get())) {
+        uint32_t depthWidth = 0;
+        uint32_t depthHeight = 0;
 
-            // First directory holds the interleaved RGB color image.
-            width = dirWidth;
-            height = dirHeight;
-            rgb.resize(static_cast<size_t>(dirWidth) * dirHeight * 3);
+        TIFFGetField(tif.get(), TIFFTAG_IMAGEWIDTH, &depthWidth);
+        TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &depthHeight);
+        TIFFGetFieldDefaulted(tif.get(), TIFFTAG_SAMPLESPERPIXEL, &samplesPerPixel);
 
-            std::vector<uint8_t> scanline(scanlineSize);
-
-            for (uint32_t y = 0; y < dirHeight; y++) {
-                if (TIFFReadScanline(tif, scanline.data(), y, 0) < 0) {
-                    TIFFClose(tif);
-                    throw std::runtime_error("Failed to read TIFF file: " + filepath.u8string());
-                }
-
-                const float* src =
-                    reinterpret_cast<const float*>(scanline.data());
-                float* dst = &rgb[static_cast<size_t>(y) * dirWidth * 3];
-
-                for (uint32_t x = 0; x < dirWidth; x++) {
-                    dst[3 * x + 0] = src[samplesPerPixel * x + 0];
-                    dst[3 * x + 1] = src[samplesPerPixel * x + 1];
-                    dst[3 * x + 2] = src[samplesPerPixel * x + 2];
-                }
-            }
-
-            firstDirectory = false;
+        if (isFloatTiffDirectory(tif.get()) && depthWidth == width && depthHeight == height &&
+            !readTiffDirectory(filepath, 1, width, height, samplesPerPixel, 1, z)) {
+            z.clear();
         }
-        else {
-            // Subsequent directory holds the single-channel depth image. It is
-            // optional: ignore it when it does not match the color image.
-            if (!isFloatTiffDirectory(tif) || dirWidth != width || dirHeight != height) {
-                break;
-            }
-
-            z.resize(static_cast<size_t>(dirWidth) * dirHeight);
-
-            std::vector<uint8_t> scanline(scanlineSize);
-
-            for (uint32_t y = 0; y < dirHeight; y++) {
-                if (TIFFReadScanline(tif, scanline.data(), y, 0) < 0) {
-                    z.clear();
-                    break;
-                }
-
-                const float* src =
-                    reinterpret_cast<const float*>(scanline.data());
-                float* dst = &z[static_cast<size_t>(y) * dirWidth];
-
-                for (uint32_t x = 0; x < dirWidth; x++) {
-                    dst[x] = src[samplesPerPixel * x];
-                }
-            }
-
-            break;
-        }
-    } while (TIFFReadDirectory(tif));
-
-    TIFFClose(tif);
+    }
 
     hasZBuffer = !z.empty();
 }
@@ -530,20 +635,8 @@ void Image::save_tiff(
         throw std::runtime_error("Failed to write TIFF file: " + filepath.u8string());
     };
 
-    // The predictor works in place in the buffer it is given: write a copy of
-    // each row.
-    std::vector<float> scanline;
-
-    const auto writeScanline = [&](const float* row, size_t nValues, uint32_t y) {
-        scanline.assign(row, row + nValues);
-
-        if (TIFFWriteScanline(tif, scanline.data(), y, 0) < 0) {
-            throwWriteError();
-        }
-    };
-
-    for (uint32_t y = 0; y < height; y++) {
-        writeScanline(&rgb[static_cast<size_t>(y) * width * 4], static_cast<size_t>(width) * 4, y);
+    if (!writeTiffPixels(tif, rgb.data(), width, height, 4)) {
+        throwWriteError();
     }
 
     if (hasZBuffer) {
@@ -568,8 +661,8 @@ void Image::save_tiff(
         TIFFSetField(tif, TIFFTAG_PAGENUMBER, 1, 2);
         TIFFSetField(tif, TIFFTAG_PAGENAME, "ZBuffer");
 
-        for (uint32_t y = 0; y < height; y++) {
-            writeScanline(&z[static_cast<size_t>(y) * width], width, y);
+        if (!writeTiffPixels(tif, z.data(), width, height, 1)) {
+            throwWriteError();
         }
     }
 
@@ -903,7 +996,7 @@ void Image::load_thumbnail(
         return;
     }
 
-    const std::unique_ptr<TIFF, decltype(&TIFFClose)> tif(openTiff(filepath, "r"), TIFFClose);
+    const TiffPointer tif(openTiff(filepath, "r"), TIFFClose);
 
     if (!tif) {
         throw std::runtime_error("Failed to open TIFF file: " + filepath.u8string());

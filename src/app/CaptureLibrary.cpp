@@ -171,7 +171,7 @@ std::vector<Capture> CaptureLibrary::scanFolder(
     std::error_code error;
 
     for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
-        if (!isSupported(it->path())) {
+        if (!isSupported(it->path()) || io::isTemporaryFile(it->path())) {
             continue;
         }
 
@@ -418,12 +418,9 @@ void CaptureLibrary::saveRatings() const
     }
 
     // Written aside, then moved in place: a failure never loses the ratings.
-    const std::filesystem::path filepath = _folder / RatingsFileName;
-    std::filesystem::path temporaryPath = filepath;
-    temporaryPath += ".tmp";
-
-    io::writeTextFile(temporaryPath, text);
-    std::filesystem::rename(temporaryPath, filepath);
+    io::replaceFile(_folder / RatingsFileName, [&](const std::filesystem::path& temporaryPath) {
+        io::writeTextFile(temporaryPath, text);
+    });
 }
 
 

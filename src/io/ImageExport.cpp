@@ -1,4 +1,5 @@
 #include <io/ImageExport.h>
+#include <io/Parallel.h>
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +25,19 @@ float srgbToLinear(float v)
 float linearToSRGB(float v)
 {
     return (v <= 0.0031308f) ? 12.92f * v : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+}
+
+
+// Calls edit(pixel, index of its first value) for each pixel of an RGBA image,
+// from several threads.
+template<typename Edit>
+void forEachPixel(std::vector<float>& rgba, Edit edit)
+{
+    parallelFor(rgba.size() / CHANNELS, [&](size_t begin, size_t end) {
+        for (size_t i = begin * CHANNELS; i < end * CHANNELS; i += CHANNELS) {
+            edit(&rgba[i], i);
+        }
+    });
 }
 
 
@@ -97,37 +111,41 @@ std::vector<float> resize(
 
     std::vector<float> narrow((size_t)dstWidth * srcHeight * CHANNELS, 0.0f);
 
-    for (uint32_t y = 0; y < srcHeight; ++y) {
-        const float* srcRow = &src[(size_t)y * srcWidth * CHANNELS];
-        float* dstRow = &narrow[(size_t)y * dstWidth * CHANNELS];
+    parallelFor(srcHeight, [&](size_t begin, size_t end) {
+        for (size_t y = begin; y < end; ++y) {
+            const float* srcRow = &src[y * srcWidth * CHANNELS];
+            float* dstRow = &narrow[y * dstWidth * CHANNELS];
 
-        for (uint32_t x = 0; x < dstWidth; ++x) {
-            const ResampleSpan& span = columns[x];
+            for (uint32_t x = 0; x < dstWidth; ++x) {
+                const ResampleSpan& span = columns[x];
 
-            for (size_t i = 0; i < span.indices.size(); ++i) {
-                for (size_t c = 0; c < CHANNELS; ++c) {
-                    dstRow[x * CHANNELS + c] += span.weights[i] * srcRow[span.indices[i] * CHANNELS + c];
+                for (size_t i = 0; i < span.indices.size(); ++i) {
+                    for (size_t c = 0; c < CHANNELS; ++c) {
+                        dstRow[x * CHANNELS + c] += span.weights[i] * srcRow[span.indices[i] * CHANNELS + c];
+                    }
                 }
             }
         }
-    }
+    });
 
     const size_t rowSize = (size_t)dstWidth * CHANNELS;
 
     std::vector<float> dst(rowSize * dstHeight, 0.0f);
 
-    for (uint32_t y = 0; y < dstHeight; ++y) {
-        const ResampleSpan& span = rows[y];
-        float* dstRow = &dst[y * rowSize];
+    parallelFor(dstHeight, [&](size_t begin, size_t end) {
+        for (size_t y = begin; y < end; ++y) {
+            const ResampleSpan& span = rows[y];
+            float* dstRow = &dst[y * rowSize];
 
-        for (size_t i = 0; i < span.indices.size(); ++i) {
-            const float* srcRow = &narrow[span.indices[i] * rowSize];
+            for (size_t i = 0; i < span.indices.size(); ++i) {
+                const float* srcRow = &narrow[span.indices[i] * rowSize];
 
-            for (size_t x = 0; x < rowSize; ++x) {
-                dstRow[x] += span.weights[i] * srcRow[x];
+                for (size_t x = 0; x < rowSize; ++x) {
+                    dstRow[x] += span.weights[i] * srcRow[x];
+                }
             }
         }
-    }
+    });
 
     return dst;
 }
@@ -239,9 +257,11 @@ std::vector<T> quantize(const std::vector<float>& values)
 
     std::vector<T> quantized(values.size());
 
-    for (size_t i = 0; i < values.size(); ++i) {
-        quantized[i] = (T)std::lround(std::clamp(values[i], 0.0f, 1.0f) * MAX_VALUE);
-    }
+    parallelFor(values.size(), [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i) {
+            quantized[i] = (T)std::lround(std::clamp(values[i], 0.0f, 1.0f) * MAX_VALUE);
+        }
+    });
 
     return quantized;
 }
@@ -274,23 +294,23 @@ bool io::supportsTransparency(const std::filesystem::path& filepath)
 
 void io::premultiplyAlpha(std::vector<float>& rgba)
 {
-    for (size_t i = 0; i < rgba.size(); i += CHANNELS) {
+    forEachPixel(rgba, [](float* pixel, size_t) {
         for (size_t c = 0; c < COLORS; ++c) {
-            rgba[i + c] *= rgba[i + ALPHA];
+            pixel[c] *= pixel[ALPHA];
         }
-    }
+    });
 }
 
 
 void io::unpremultiplyAlpha(std::vector<float>& rgba)
 {
-    for (size_t i = 0; i < rgba.size(); i += CHANNELS) {
-        const float alpha = rgba[i + ALPHA];
+    forEachPixel(rgba, [](float* pixel, size_t) {
+        const float alpha = pixel[ALPHA];
 
         for (size_t c = 0; c < COLORS; ++c) {
-            rgba[i + c] = (alpha > 0.0f) ? rgba[i + c] / alpha : 0.0f;
+            pixel[c] = (alpha > 0.0f) ? pixel[c] / alpha : 0.0f;
         }
-    }
+    });
 }
 
 
@@ -349,15 +369,15 @@ std::vector<float> io::decodeSRGB(const std::vector<uint16_t>& rgba)
 
     std::vector<float> linear(rgba.size());
 
-    for (size_t i = 0; i < rgba.size(); i += CHANNELS) {
+    forEachPixel(linear, [&](float* pixel, size_t i) {
         const float alpha = (float)rgba[i + ALPHA] / MAX_VALUE;
 
         for (size_t c = 0; c < COLORS; ++c) {
-            linear[i + c] = alpha * table[rgba[i + c]];
+            pixel[c] = alpha * table[rgba[i + c]];
         }
 
-        linear[i + ALPHA] = alpha;
-    }
+        pixel[ALPHA] = alpha;
+    });
 
     return linear;
 }
@@ -390,11 +410,11 @@ void io::exportImage(
 
     unpremultiplyAlpha(rgba);
 
-    for (size_t i = 0; i < rgba.size(); i += CHANNELS) {
+    forEachPixel(rgba, [](float* pixel, size_t) {
         for (size_t c = 0; c < COLORS; ++c) {
-            rgba[i + c] = linearToSRGB(std::clamp(rgba[i + c], 0.0f, 1.0f));
+            pixel[c] = linearToSRGB(std::clamp(pixel[c], 0.0f, 1.0f));
         }
-    }
+    });
 
     const float amount = sharpeningAmount(options.sharpening);
 

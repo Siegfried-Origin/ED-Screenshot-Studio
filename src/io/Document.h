@@ -57,6 +57,9 @@ public:
     DepthRange depthRange() const;
 
 private:
+    // Smallest width or height, in pixels
+    static constexpr uint32_t MinSize = 16;
+
     const GPU::Device& _device;
 
     std::unique_ptr<GPU::Image> _pImageRGB;

@@ -2,7 +2,9 @@
 #include <app/Translation.h>
 #include <app/Widgets.h>
 
+#include <io/FileName.h>
 #include <io/Image.h>
+#include <io/Parallel.h>
 
 #include <imgui.h>
 
@@ -39,30 +41,81 @@ std::vector<float> applyCrop(
         return src[((size_t)y * width + x) * channels + c];
     };
 
-    for (unsigned int y = 0; y < outHeight; ++y) {
-        for (unsigned int x = 0; x < outWidth; ++x) {
-            const ImVec2 p = crop.outputToImage(x, y);
+    io::parallelFor(outHeight, [&](size_t begin, size_t end) {
+        for (unsigned int y = (unsigned int)begin; y < (unsigned int)end; ++y) {
+            for (unsigned int x = 0; x < outWidth; ++x) {
+                const ImVec2 p = crop.outputToImage(x, y);
 
-            const float fx = p.x - 0.5f;
-            const float fy = p.y - 0.5f;
-            const int x0 = (int)std::floor(fx);
-            const int y0 = (int)std::floor(fy);
-            const float tx = fx - (float)x0;
-            const float ty = fy - (float)y0;
+                const float fx = p.x - 0.5f;
+                const float fy = p.y - 0.5f;
+                const int x0 = (int)std::floor(fx);
+                const int y0 = (int)std::floor(fy);
+                const float tx = fx - (float)x0;
+                const float ty = fy - (float)y0;
 
-            for (unsigned int c = 0; c < channels; ++c) {
-                const float top    = fetch(x0, y0,     c) * (1.0f - tx) + fetch(x0 + 1, y0,     c) * tx;
-                const float bottom = fetch(x0, y0 + 1, c) * (1.0f - tx) + fetch(x0 + 1, y0 + 1, c) * tx;
+                for (unsigned int c = 0; c < channels; ++c) {
+                    const float top    = fetch(x0, y0,     c) * (1.0f - tx) + fetch(x0 + 1, y0,     c) * tx;
+                    const float bottom = fetch(x0, y0 + 1, c) * (1.0f - tx) + fetch(x0 + 1, y0 + 1, c) * tx;
 
-                dst[((size_t)y * outWidth + x) * channels + c] = top * (1.0f - ty) + bottom * ty;
+                    dst[((size_t)y * outWidth + x) * channels + c] = top * (1.0f - ty) + bottom * ty;
+                }
             }
         }
-    }
+    });
 
     width  = outWidth;
     height = outHeight;
 
     return dst;
+}
+
+
+// Crops a rendered image, in place, and writes it.
+void writeImage(
+    const std::filesystem::path& filepath,
+    RenderedImage& image,
+    const ImageViewer::CropGeometry& crop,
+    const ExportSettings& settings)
+{
+    unsigned int width  = image.width;
+    unsigned int height = image.height;
+
+    if (!image.ldr.empty()) {
+        io::ExportOptions options = settings.options;
+        options.longEdge = settings.outputLongEdge();
+
+        const std::vector<float> rgba = applyCrop(io::decodeSRGB(image.ldr), width, height, 4, crop);
+
+        io::exportImage(filepath, rgba, width, height, options);
+    }
+    else {
+        // The depth follows the same crop / rotation as the color. Without a
+        // source depth, no depth layer is written.
+        if (!image.z.empty()) {
+            unsigned int widthZ  = width;
+            unsigned int heightZ = height;
+
+            image.z = applyCrop(image.z, widthZ, heightZ, 1, crop);
+        }
+
+        io::premultiplyAlpha(image.hdr);
+        image.hdr = applyCrop(image.hdr, width, height, 4, crop);
+
+        const std::string ext = io::lowercaseExtension(filepath);
+
+        // The colors of the EXR files are multiplied by their alpha, unlike the
+        // ones of the TIFF files.
+        if (ext == ".exr") {
+            io::Image::save_exr(filepath, image.hdr, image.z, width, height);
+        }
+        else if (ext == ".tiff" || ext == ".tif") {
+            io::unpremultiplyAlpha(image.hdr);
+            io::Image::save_tiff(filepath, image.hdr, image.z, width, height);
+        }
+        else {
+            throw std::runtime_error("Unsupported file extension for HDR export.");
+        }
+    }
 }
 
 } // namespace
@@ -145,7 +198,7 @@ void ExportSettings::controls(bool transparent)
 
     int sharpening = (int)options.sharpening;
 
-    if (comboRow(trLabel("Sharpening"), &sharpening, trItems("None\0Low\0Standard\0High\0"))) {
+    if (comboRow(trLabel("Sharpening"), &sharpening, trItems("Off\0Low\0Standard\0High\0"))) {
         options.sharpening = (io::OutputSharpening)sharpening;
     }
 
@@ -160,45 +213,8 @@ void writeExport(
     const ExportSettings& settings,
     const io::ImageMetadata& metadata)
 {
-    unsigned int width  = image.width;
-    unsigned int height = image.height;
-
-    if (!image.ldr.empty()) {
-        io::ExportOptions options = settings.options;
-        options.longEdge = settings.outputLongEdge();
-
-        const std::vector<float> rgba = applyCrop(io::decodeSRGB(image.ldr), width, height, 4, crop);
-
-        io::exportImage(filepath, rgba, width, height, options);
-    }
-    else {
-        // The depth follows the same crop / rotation as the color. Without a
-        // source depth, no depth layer is written.
-        if (!image.z.empty()) {
-            unsigned int widthZ  = width;
-            unsigned int heightZ = height;
-
-            image.z = applyCrop(image.z, widthZ, heightZ, 1, crop);
-        }
-
-        io::premultiplyAlpha(image.hdr);
-        image.hdr = applyCrop(image.hdr, width, height, 4, crop);
-
-        const std::string ext = io::lowercaseExtension(filepath);
-
-        // The colors of the EXR files are multiplied by their alpha, unlike the
-        // ones of the TIFF files.
-        if (ext == ".exr") {
-            io::Image::save_exr(filepath, image.hdr, image.z, width, height);
-        }
-        else if (ext == ".tiff" || ext == ".tif") {
-            io::unpremultiplyAlpha(image.hdr);
-            io::Image::save_tiff(filepath, image.hdr, image.z, width, height);
-        }
-        else {
-            throw std::runtime_error("Unsupported file extension for HDR export.");
-        }
-    }
-
-    io::embedMetadata(filepath, metadata);
+    io::replaceFile(filepath, [&](const std::filesystem::path& temporaryPath) {
+        writeImage(temporaryPath, image, crop, settings);
+        io::embedMetadata(temporaryPath, metadata);
+    });
 }
