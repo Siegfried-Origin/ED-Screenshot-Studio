@@ -39,6 +39,7 @@ TABLES = {
     ],
     "app/ToneCurveEditor.cpp": [rf"curveItem\(({LITERAL})"],
     "app/HistogramView.h": [rf"\s({LITERAL}),?(?=[^;]*\}};)"],
+    "app/ToneCurveEditor.h": [rf"\s({LITERAL}),?(?=[^;]*\}};)"],
     "app/EditHistory.cpp": [rf"push_back\(\{{ ({LITERAL})"],
 }
 

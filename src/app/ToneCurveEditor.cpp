@@ -118,7 +118,7 @@ void ToneCurveEditor::channelButtons(const Curves& curves)
 
         ImGui::PushStyleColor(ImGuiCol_Text, channelColor(channel));
 
-        if (ImGui::Button(ChannelNames[channel], ImVec2(width, 0.0f))) {
+        if (ImGui::Button(trLabel(ChannelNames[channel]), ImVec2(width, 0.0f))) {
             _channel = channel;
             _draggedPoint = -1;
         }

@@ -109,6 +109,7 @@ const TranslationCatalog& frenchCatalog()
 
         // Tone curve
         { "Tone Curve",                 "Courbe des tonalités" },
+        { "RGB",                        "RVB" },
         { "Red Curve",                  "Courbe rouge" },
         { "Green Curve",                "Courbe verte" },
         { "Blue Curve",                 "Courbe bleue" },
@@ -179,7 +180,7 @@ const TranslationCatalog& frenchCatalog()
         { "Vignette",                     "Vignettage" },
         { "Darkens or lightens the corners of the cropped image", "Assombrit ou éclaircit les coins de l'image recadrée" },
         { "Vignette Midpoint",            "Milieu du vignettage" },
-        { "Vignette Feather",             "Contour du vignettage" },
+        { "Vignette Feather",             "Fondu du vignettage" },
         { "Vignette Roundness",           "Arrondi du vignettage" },
         { "Midpoint",                     "Milieu" },
         { "Roundness",                    "Arrondi" },
@@ -214,7 +215,7 @@ const TranslationCatalog& frenchCatalog()
         { "Where the fog gets thick, from the nearest object (0) to the farthest one (100)", "Où le brouillard s'épaissit, de l'objet le plus proche (0) au plus lointain (100)" },
         { "Fog Softness",                 "Douceur du brouillard" },
         { "Spreads the fog over the whole scene: 0 for a wall of fog, 25 for a real, uniform fog", "Étale le brouillard sur toute la scène : 0 pour un mur de brouillard, 25 pour un vrai brouillard uniforme" },
-        { "Fog Color",                    "Couleur du brouillard" },
+        { "Fog Color",                    "Couleur" },
         { "Fog over the Sky",             "Brouillard devant le ciel" },
         { "Fog in front of the stars: high values for an atmosphere, 0 for dust around the objects", "Brouillard devant les étoiles : valeurs élevées pour une atmosphère, 0 pour de la poussière autour des objets" },
         { "Distance",                     "Distance" },
@@ -246,7 +247,7 @@ const TranslationCatalog& frenchCatalog()
         { "Range",                        "Plage" },
         { "Near",                         "Proche" },
         { "Far",                          "Lointain" },
-        { "Feather",                      "Contour progressif" },
+        { "Feather",                      "Fondu" },
         { "Position",                     "Position" },
         { "Size",                         "Taille" },
         { "Flow",                         "Débit" },
@@ -256,7 +257,7 @@ const TranslationCatalog& frenchCatalog()
         { "Adjustments",                  "Réglages" },
 
         // Crop
-        { "Crop",                       "Recadrer" },
+        { "Crop",                       "Cadrage" },
         { "Crop Ratio",                 "Proportions du recadrage" },
         { "Rotate 90°",                 "Rotation de 90°" },
         { "Rotation",                   "Rotation" },
