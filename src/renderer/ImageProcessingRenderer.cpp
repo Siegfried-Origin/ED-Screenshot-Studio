@@ -832,11 +832,29 @@ void ImageProcessingRenderer::setApertureBladeCurvature(float curvature)
 
 void ImageProcessingRenderer::setDepthOfFieldHighQuality(bool highQuality)
 {
-    if (highQuality == _depthOfFieldHighQuality) {
+    _depthOfFieldHighQuality = highQuality;
+    updateDepthOfFieldQuality(highQuality);
+}
+
+
+void ImageProcessingRenderer::setPreview(bool preview)
+{
+    _preview = preview;
+
+    // Final quality after a preview.
+    if (!_preview && depthOfFieldEnabled()) {
+        updateDepthOfFieldQuality(_depthOfFieldHighQuality);
+    }
+}
+
+
+void ImageProcessingRenderer::updateDepthOfFieldQuality(bool highQuality)
+{
+    if (highQuality == _depthOfFieldRenderHighQuality) {
         return;
     }
 
-    _depthOfFieldHighQuality = highQuality;
+    _depthOfFieldRenderHighQuality = highQuality;
 
     setDepthOfFieldSampling();
 
@@ -862,7 +880,7 @@ GPU::Image& ImageProcessingRenderer::masksZbuffer() const
 
 void ImageProcessingRenderer::setDepthOfFieldSampling()
 {
-    const DepthOfField::Sampling sampling = DepthOfField::sampling(_depthOfFieldHighQuality);
+    const DepthOfField::Sampling sampling = DepthOfField::sampling(_depthOfFieldRenderHighQuality);
 
     _depthOfFieldParams.ringSpacing = sampling.ringSpacing;
     _depthOfFieldParams.maxRings    = sampling.maxRings;
@@ -872,12 +890,12 @@ void ImageProcessingRenderer::setDepthOfFieldSampling()
 
 void ImageProcessingRenderer::resizeDepthOfField()
 {
-    _pipelineDepthOfField   ->resize(_width, _height, _depthOfFieldHighQuality);
-    _depthOfFieldResources  ->resize(_width, _height, _depthOfFieldHighQuality);
+    _pipelineDepthOfField   ->resize(_width, _height, _depthOfFieldRenderHighQuality);
+    _depthOfFieldResources  ->resize(_width, _height, _depthOfFieldRenderHighQuality);
 
     _depthOfFieldParams.maxRadius = DepthOfField::maxRadius(_width, _height);
-    _depthOfFieldParams.downscale = (float)DepthOfField::downscale(_width, _height, _depthOfFieldHighQuality);
-    _depthOfFieldParams.tileSize  = (float)DepthOfField::tileSize(_width, _height, _depthOfFieldHighQuality);
+    _depthOfFieldParams.downscale = (float)DepthOfField::downscale(_width, _height, _depthOfFieldRenderHighQuality);
+    _depthOfFieldParams.tileSize  = (float)DepthOfField::tileSize(_width, _height, _depthOfFieldRenderHighQuality);
     _depthOfFieldParams.blurRadius = _depthOfFieldBlur * _depthOfFieldParams.maxRadius;
 
     _depthOfFieldResizeNeeded = false;
@@ -1506,6 +1524,12 @@ void ImageProcessingRenderer::cmdRender(
     GPU::Image& targetLDR,
     GPU::Image* targetDisplay)
 {
+    // The depth of field follows the sliders in fast quality. An up to date
+    // scene is kept as it is.
+    if (depthOfFieldEnabled() && _sceneOutdated) {
+        updateDepthOfFieldQuality(_depthOfFieldHighQuality && !_preview);
+    }
+
     if (_depthOfFieldResizeNeeded) {
         resizeDepthOfField();
         uploadDepthOfFieldParams();

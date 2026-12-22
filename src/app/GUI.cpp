@@ -482,6 +482,8 @@ bool GUI::cmdProcessImage(VkCommandBuffer commandBuffer)
 
     updateDisplayImage();
 
+    _imageProcessingRenderer->setPreview(ImGui::IsAnyItemActive());
+
     // The processed image is still valid: nothing changed since last frame.
     if (!_imageProcessingRenderer->needsRender()) {
         return true;

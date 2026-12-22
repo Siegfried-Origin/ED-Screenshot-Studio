@@ -151,6 +151,11 @@ public:
     // layers, slower). It is not reset by setDefaultParameters().
     void setDepthOfFieldHighQuality(bool highQuality);
 
+    // While a setting is being dragged, the high quality depth of field is
+    // rendered in fast quality, to follow the mouse. The final quality is
+    // rendered once the preview is over.
+    void setPreview(bool preview);
+
     // Fog between the camera and the geometry, available when the document has
     // a ZBuffer.
     // amount: opacity of the thickest fog, in [0, 1] (0 disables the effect).
@@ -229,6 +234,7 @@ private:
 
     // Depth of field parameters and resources that depend on the quality.
     void setDepthOfFieldSampling();
+    void updateDepthOfFieldQuality(bool highQuality);
     void resizeDepthOfField();
 
     // ZBuffer of the masks: after the depth of field, it also describes the
@@ -405,6 +411,10 @@ private:
 
     // Quality requested through setDepthOfFieldHighQuality().
     bool _depthOfFieldHighQuality = false;
+
+    // Quality of the next render: the fast one during a preview.
+    bool _depthOfFieldRenderHighQuality = false;
+    bool _preview = false;
 
     // The images of the depth of field do not have its resolution yet.
     bool _depthOfFieldResizeNeeded = false;
