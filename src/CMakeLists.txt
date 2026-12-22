@@ -1,5 +1,10 @@
 find_package(Vulkan REQUIRED)
 
+# The paths of the dependencies of the shaders are absolute.
+if(POLICY CMP0116)
+    cmake_policy(SET CMP0116 NEW)
+endif()
+
 # Shader compilation tool
 function(compile_shader shader_source shader_output)
     set(src_input "${CMAKE_CURRENT_SOURCE_DIR}/${shader_source}")
@@ -16,8 +21,10 @@ function(compile_shader shader_source shader_output)
             Vulkan::glslc ${src_input}
             --target-env=vulkan1.4
             -I${CMAKE_CURRENT_SOURCE_DIR}/shader
+            -MD -MF ${spirv}.d
             -o ${spirv}
         DEPENDS ${src_input}
+        DEPFILE ${spirv}.d      # The files included by the shader
         COMMENT "Compiling ${shader_source}"
         VERBATIM
     )
@@ -174,7 +181,6 @@ set(ED_SCREENSHOT_STUDIO_SRC
 
     vkutils/Buffer.cpp
     vkutils/CommandPool.cpp
-    vkutils/ComputeShader.cpp
     vkutils/DescriptorPool.cpp
     vkutils/Device.cpp
     vkutils/Image.cpp

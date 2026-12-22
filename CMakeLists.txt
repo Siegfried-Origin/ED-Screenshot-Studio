@@ -35,7 +35,8 @@ endif()
 string(REGEX REPLACE "^v" "" APP_VERSION_STR "${APP_VERSION_STR}")
 
 if(NOT APP_VERSION_STR)
-    set(APP_VERSION_STR "0.0.0")
+    # No release yet
+    set(APP_VERSION_STR "0.0.0-dev")
 endif()
 
 # 1.2.3-beta -> 1,2,3,0, for the resources of the executable
