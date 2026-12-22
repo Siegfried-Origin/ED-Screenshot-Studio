@@ -30,6 +30,10 @@ with `Ctrl+S`, turn off *Edit > Preferences > Save Automatically*.
 
 The interface is in English and in French.
 
+The application looks for a new version once a day at most, by asking GitHub for
+the latest release. It downloads nothing by itself. *Edit > Preferences* turns
+this off.
+
 ## Requirements
 
 - Windows 10 or 11, 64-bit

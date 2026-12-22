@@ -6,6 +6,7 @@
 
 #include <app/AuthorPortrait.h>
 #include <app/PanelSections.h>
+#include <app/UpdateChecker.h>
 #include <app/WindowPlacement.h>
 
 #include <vkutils/Device.h>
@@ -89,6 +90,10 @@ protected:
     // Sections of the panels. They belong to this class as ImGui saves their
     // state when it is destroyed.
     PanelSections& sections() { return _sections; }
+
+    // Belongs to this class for the same reason: ImGui saves the result of the
+    // last check when it is destroyed.
+    UpdateChecker& updateChecker() { return _updateChecker; }
 
     // Belongs to this class as ImGui uses its texture until it is destroyed.
     AuthorPortrait& authorPortrait() { return _authorPortrait; }
@@ -205,6 +210,7 @@ private:
     std::string _imguiIniPath;
 
     PanelSections _sections;
+    UpdateChecker _updateChecker;
     AuthorPortrait _authorPortrait;
 
     // ImGui style at scale 1, see applyDisplayScale().

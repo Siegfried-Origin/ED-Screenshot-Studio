@@ -221,6 +221,13 @@ private:
     // Portrait and commander name of the author, in the About window.
     void authorCredit();
 
+    // Updates: menu items, link in the status bar ending at the given position,
+    // and result of the last check in a modal popup.
+    void updateMenuItem();
+    void automaticUpdateMenuItem();
+    void updateNotification(float right);
+    void updatePopup();
+
     // Edit menu: history, copy and paste of the settings.
     void editMenu();
 
@@ -589,6 +596,7 @@ private:
     std::vector<Capture> _renamedCaptures;
     bool _openRenamePopup = false;
     bool _openAboutPopup = false;
+    bool _openUpdatePopup = false;
 
     // Batch export: captures, preset (none and empty for the settings of each
     // image) and folder (empty for the default one).

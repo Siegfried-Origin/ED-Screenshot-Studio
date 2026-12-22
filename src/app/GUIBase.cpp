@@ -21,6 +21,7 @@
 
 
 GUIBase::GUIBase()
+    : _updateChecker([this]() { wakeUp(); })
 {
     createSDL();
     createVulkan();
@@ -30,6 +31,9 @@ GUIBase::GUIBase()
 
 GUIBase::~GUIBase()
 {
+    // It must not wake up the main loop once SDL is closed.
+    _updateChecker.cancel();
+
     destroyImGui();
     destroyVulkan();
     destroySDL();

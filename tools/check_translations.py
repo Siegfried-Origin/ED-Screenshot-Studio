@@ -46,8 +46,9 @@ TABLES = {
     "app/EditHistory.cpp": [rf"push_back\(\{{ ({LITERAL})"],
 }
 
-# Shown in the error popup. The errors of the startup are not translated.
-ERROR_FILES = re.compile(r"(?:app/(?!GUIBase)|io/|vkutils/util)")
+# Shown in the error popup. The errors of the startup and of the network are not
+# translated: the first ones come too early, the other ones are only logged.
+ERROR_FILES = re.compile(r"(?:app/(?!GUIBase|UpdateChecker)|io/(?!Http)|vkutils/util)")
 ERROR = rf"(?:runtime_error|setErrorMessage)\(({LITERALS})"
 
 ESCAPES = {"n": "\n", "t": "\t", "0": "\0", '"': '"', "\\": "\\"}

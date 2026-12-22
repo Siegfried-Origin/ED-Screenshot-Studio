@@ -106,6 +106,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/GUIBase.cpp
     app/GUI.cpp
     app/GUILibrary.cpp
+    app/GUIUpdate.cpp
     app/HistogramView.cpp
     app/ImageSettings.cpp
     app/ImageViewer.cpp
@@ -124,6 +125,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/ToneCurveEditor.cpp
     app/Translation.cpp
     app/TranslationFrench.cpp
+    app/UpdateChecker.cpp
     app/Widgets.cpp
     app/WindowPlacement.cpp
 
@@ -139,6 +141,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     io/FileLock.cpp
     io/FileName.cpp
     io/GameJournal.cpp
+    io/Http.cpp
     io/Image.cpp
     io/ImageExport.cpp
     io/Metadata.cpp
@@ -243,6 +246,9 @@ if (WIN32)
 
     # CreateDXGIFactory1 (app/DisplayLuminance.cpp)
     target_link_libraries(EDScreenshotStudio PRIVATE dxgi)
+
+    # WinHttpOpen (io/Http.cpp)
+    target_link_libraries(EDScreenshotStudio PRIVATE winhttp)
 endif()
 
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr)

@@ -228,6 +228,7 @@ GUI::GUI()
 
     registerSettingsHandler();
     registerSavingSettingsHandler();
+    updateChecker().registerSettingsHandler();
     initLanguageSettings();
     sections().registerSettingsHandler();
 
@@ -334,6 +335,7 @@ void GUI::render(
     ImGui::DockSpace(dockSpaceId, ImVec2(0.0f, -statusBarHeight()));
     ImGui::PopStyleVar();
 
+    updateChecker().update();
     statusBar();
 
     histogramPanel();
@@ -367,6 +369,7 @@ void GUI::render(
     unsavedChangesPopup();
     recoveryPopup();
     aboutPopup();
+    updatePopup();
     errorPopup();
 
     endMainWindow();
@@ -784,6 +787,8 @@ void GUI::menuBar()
         if (beginBarMenu(trLabel("Help"))) {
             menuOpen = true;
 
+            updateMenuItem();
+            ImGui::Separator();
             if (ImGui::MenuItem(trLabel(ICON_MD_INFO, "About..."))) { _openAboutPopup = true; }
             ImGui::EndMenu();
         }
@@ -1098,11 +1103,18 @@ void GUI::statusBar()
 
     batchExportProgress();
 
-    if (documentReady()) {
-        char zoom[16];
-        std::snprintf(zoom, sizeof(zoom), "%.0f%%", _imageViewer.viewZoom() * 100.0f);
+    float right = ImGui::GetWindowWidth() - style.ItemSpacing.x;
+    char zoom[16] = "";
 
-        ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize(zoom).x - style.ItemSpacing.x);
+    if (documentReady()) {
+        std::snprintf(zoom, sizeof(zoom), "%.0f%%", _imageViewer.viewZoom() * 100.0f);
+        right -= ImGui::CalcTextSize(zoom).x;
+    }
+
+    updateNotification(documentReady() ? right - spacing : right);
+
+    if (documentReady()) {
+        ImGui::SameLine(right);
         ImGui::TextDisabled("%s", zoom);
     }
 
@@ -2506,6 +2518,7 @@ void GUI::editMenu()
             "The image itself never changes."
         ));
 
+        automaticUpdateMenuItem();
         ImGui::EndMenu();
     }
 }
