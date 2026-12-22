@@ -167,7 +167,7 @@ const char* trLabel(const char* icon, const char* label)
     std::string& result = cached->second;
 
     if (inserted) {
-        const std::string text(label, std::string(label).find("##"));
+        const std::string text = std::string(label).substr(0, std::string(label).find("##"));
         const std::string translation = tr(text.c_str());
 
         if (translation == text) {
