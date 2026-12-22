@@ -11,6 +11,7 @@
 #include <vkutils/util.h>
 
 #include <SDL3/SDL_vulkan.h>
+#include <imgui_internal.h>
 #include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_vulkan.h>
 
@@ -21,8 +22,7 @@
 #include <config.h>
 
 
-GUIBase::GUIBase(uint32_t width, uint32_t height)
-    : _width(width), _height(height)
+GUIBase::GUIBase()
 {
     createSDL();
     createVulkan();
@@ -77,6 +77,11 @@ void GUIBase::run()
                     break;
                 case SDL_EVENT_WINDOW_RESIZED:
                     _requestResize = true;
+
+                    if (!(SDL_GetWindowFlags(_window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) {
+                        _windowPlacement.width  = event.window.data1;
+                        _windowPlacement.height = event.window.data2;
+                    }
                     break;
                 // The brightness of the SDR content is changed in the Windows
                 // settings, without any event: check it when coming back.
@@ -86,9 +91,9 @@ void GUIBase::run()
                     updateDisplayLuminance();
                     break;
 
-                // Shortcuts
+                // Shortcuts, but behind a dialog which must be answered first
                 case SDL_EVENT_KEY_DOWN:
-                    if (event.key.mod & SDL_KMOD_CTRL) {
+                    if ((event.key.mod & SDL_KMOD_CTRL) && !event.key.repeat && !ImGui::GetTopMostPopupModal()) {
                         // Ctrl + O Open file dialog
                         if (event.key.key == SDLK_O) {
                             requestOpenFile();
@@ -139,6 +144,9 @@ void GUIBase::run()
     }
 
     SDL_RemoveEventWatch(sdlEventWatch, this);
+
+    _windowPlacement.maximized = (SDL_GetWindowFlags(_window) & SDL_WINDOW_MAXIMIZED) != 0;
+    _windowPlacement.save();
 }
 
 
@@ -367,8 +375,6 @@ void GUIBase::maximizeRestoreWindow()
     else {
         SDL_MaximizeWindow(_window);
     }
-
-    _isMaximized = !isMaximized;
 }
 
 
@@ -390,9 +396,11 @@ void GUIBase::createSDL()
 
     SDL_SetAppMetadata(APP_NAME_STR, APP_VERSION_STR, APP_IDENTIFIER_STR);
 
+    _windowPlacement = WindowPlacement::load();
+
     _window = SDL_CreateWindow(
         APP_NAME_STR,
-        _width, _height,
+        _windowPlacement.width, _windowPlacement.height,
         SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIGH_PIXEL_DENSITY
     );
 
@@ -408,6 +416,10 @@ void GUIBase::createSDL()
     fixBorderlessMaximize(_window);
 
     SDL_SetWindowPosition(_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+
+    if (_windowPlacement.maximized) {
+        SDL_MaximizeWindow(_window);
+    }
 
     // Get the actual window size (may be different from requested size due to DPI scaling)
     SDL_GetWindowSizeInPixels(_window, &_width, &_height);
@@ -987,7 +999,11 @@ void GUIBase::cmdRenderImGui(VkCommandBuffer commandBuffer, uint32_t imageIndex)
     };
 
     vkCmdBeginRenderPass(commandBuffer, &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
-    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
+    {
+        // ImGui submits the uploads of its textures itself.
+        std::scoped_lock lock(queueMutex(Queue::Graphics));
+        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
+    }
     vkCmdEndRenderPass(commandBuffer);
 }
 
@@ -1009,8 +1025,11 @@ void GUIBase::onWindowResized()
 
     // Check if a resize is necessary
     if (width > 0 && height > 0 && !minimized) {
-        VK_THROW_IF_FAILED(vkWaitForFences(_pDevice->device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
-        VK_THROW_IF_FAILED(vkQueueWaitIdle(_pDevice->queue(Queue::Graphics)));
+        {
+            std::scoped_lock lock(queueMutex(Queue::Graphics));
+            VK_THROW_IF_FAILED(vkWaitForFences(_pDevice->device(), 1, &_fences[Queue::Graphics], VK_TRUE, UINT64_MAX));
+            VK_THROW_IF_FAILED(vkQueueWaitIdle(_pDevice->queue(Queue::Graphics)));
+        }
 
         const bool wasHdr = _pSwapchain->hdr();
 
@@ -1054,16 +1073,16 @@ VKAPI_ATTR VkBool32 VKAPI_CALL GUIBase::debugCallback(
 {
     switch (severity) {
     case VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT:
-        SDL_LogVerbose(0, callbackData->pMessage);
+        SDL_LogVerbose(0, "%s", callbackData->pMessage);
         break;
     case VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT:
-        SDL_LogInfo(0, callbackData->pMessage);
+        SDL_LogInfo(0, "%s", callbackData->pMessage);
         break;
     case VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT:
-        SDL_LogWarn(0, callbackData->pMessage);
+        SDL_LogWarn(0, "%s", callbackData->pMessage);
         break;
     case VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT:
-        SDL_LogError(0, callbackData->pMessage);
+        SDL_LogError(0, "%s", callbackData->pMessage);
         break;
     case VK_DEBUG_UTILS_MESSAGE_SEVERITY_FLAG_BITS_MAX_ENUM_EXT:
         break;

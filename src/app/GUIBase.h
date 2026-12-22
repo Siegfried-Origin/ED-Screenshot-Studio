@@ -5,6 +5,7 @@
 #include <renderpass/HDROutput.h>
 
 #include <app/PanelSections.h>
+#include <app/WindowPlacement.h>
 
 #include <vkutils/Device.h>
 #include <vkutils/Instance.h>
@@ -32,7 +33,7 @@ protected:
     };
 
 public:
-    GUIBase(uint32_t width = 1280, uint32_t height = 720);
+    GUIBase();
     ~GUIBase();
 
     virtual void run();
@@ -264,9 +265,10 @@ private:
     // Exception thrown during a live resize redraw: it cannot cross SDL's C
     // callback, so it is rethrown from run().
     std::exception_ptr _liveResizeException;
-    bool _isMaximized;
     bool _borderlessWindow = true;
-    int _width, _height;
+    int _width = 0;
+    int _height = 0;
+    WindowPlacement _windowPlacement;
     bool _requestOpenFile = false;
     bool _requestSaveFile = false;
     bool _requestSaveAsFile = false;

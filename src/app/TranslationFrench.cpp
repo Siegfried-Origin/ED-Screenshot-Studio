@@ -16,6 +16,11 @@ const TranslationCatalog& frenchCatalog()
         { "Save As...",                 "Enregistrer sous..." },
         { "Export...",                  "Exporter..." },
         { "Exit",                       "Quitter" },
+        { "Help",                       "Aide" },
+        { "About",                      "À propos" },
+        { "About...",                   "À propos..." },
+        { "Version %s",                 "Version %s" },
+        { "Close",                      "Fermer" },
         { "Undo",                       "Annuler" },
         { "Redo",                       "Rétablir" },
         { "Copy Settings",              "Copier les réglages" },
@@ -106,6 +111,7 @@ const TranslationCatalog& frenchCatalog()
         { "ACES Filmic",                  "ACES Filmic" },
         { "Brings the highlights back into the range of the display\nNone: bright colors are clipped\nAgX: soft contrast, bright colors fade smoothly to white\nAgX Punchy: AgX with more contrast and saturation\nACES Filmic: strong contrast, deep blacks\nIn HDR, the highlights fill the range of the HDR display instead\nNot applied to the OpenEXR and 32 bits TIFF files, which stay HDR", "Ramène les hautes lumières dans la plage de l'écran\nAucun : les couleurs vives sont écrêtées\nAgX : contraste doux, les couleurs vives tendent vers le blanc\nAgX Punchy : AgX avec plus de contraste et de saturation\nACES Filmic : contraste fort, noirs profonds\nEn HDR, les hautes lumières occupent plutôt la plage de l'écran HDR\nNon appliqué aux fichiers OpenEXR et TIFF 32 bits, qui restent en HDR" },
         { "None",                       "Aucun" },
+        { "Off",                        "Désactivée" },
 
         // Tone curve
         { "Tone Curve",                 "Courbe des tonalités" },
@@ -283,7 +289,7 @@ const TranslationCatalog& frenchCatalog()
         { "What the mask does to the part of the image kept by the masks above it:\nadds to it, removes from it, or only keeps what they have in common", "Effet du masque sur la partie de l'image gardée par les masques au-dessus de lui :\nl'ajoute, la retire, ou ne garde que ce qu'ils ont en commun" },
         { "Crop to the Subject",            "Recadrer sur le sujet" },
         { "No transparency in this format: white background", "Pas de transparence dans ce format : fond blanc" },
-        { "At most %u x %u pixels",         "Au plus %u x %u pixels" },
+        { "At most %u × %u pixels",         "Au plus %u × %u pixels" },
 
         // Crop
         { "Crop",                       "Cadrage" },
@@ -298,8 +304,7 @@ const TranslationCatalog& frenchCatalog()
         { "Custom",                     "Personnalisé" },
         { "Unconstrained",              "Libre" },
         { "Portrait",                   "Portrait" },
-        { "Drag the border to resize, inside to move,", "Tirez le bord pour redimensionner, l'intérieur pour déplacer," },
-        { "outside to rotate. Middle button pans.",     "l'extérieur pour pivoter. Bouton du milieu : défilement." },
+        { "Drag the border to resize, inside to move, outside to rotate. Middle button pans.", "Tirez le bord pour redimensionner, l'intérieur pour déplacer, l'extérieur pour pivoter. Bouton du milieu : défilement." },
 
         // Straighten tool and composition grids
         { "Straighten",                   "Redresser" },
@@ -323,9 +328,7 @@ const TranslationCatalog& frenchCatalog()
         { "Delete Spot",                  "Supprimer la zone" },
         { "Delete All",                   "Tout supprimer" },
         { "Retouched Spot",               "Zone retouchée" },
-        { "Click or paint over a defect. Drag the spot", "Cliquez ou peignez sur un défaut. Glissez la zone" },
-        { "or its source to move them, Del to delete.", "ou sa source pour les déplacer, Suppr pour effacer." },
-        { "Ctrl + wheel for the size.",   "Ctrl + molette pour la taille." },
+        { "Click or paint over a defect. Drag the spot or its source to move them, Del to delete. Ctrl + wheel for the size.", "Cliquez ou peignez sur un défaut. Glissez la zone ou sa source pour les déplacer, Suppr pour effacer. Ctrl + molette pour la taille." },
 
         // Histogram
         { "RGB Channels",               "Canaux RVB" },
@@ -338,7 +341,7 @@ const TranslationCatalog& frenchCatalog()
 
         // Export
         { "Export",                       "Exporter" },
-        { "%u x %u pixels",               "%u x %u pixels" },
+        { "%u × %u pixels",               "%u × %u pixels" },
         { "Format",                       "Format" },
         { "Quality",                      "Qualité" },
         { "Bit Depth",                    "Profondeur" },
@@ -380,6 +383,8 @@ const TranslationCatalog& frenchCatalog()
         // Library
         { "Library",                      "Bibliothèque" },
         { "Previous Image",               "Image précédente" },
+        { "Left",                       "Gauche" },
+        { "Right",                      "Droite" },
         { "Next Image",                   "Image suivante" },
         { "Loading...",                   "Chargement..." },
         { "Open the folder of your captures", "Ouvrir le dossier de vos captures" },
@@ -415,6 +420,11 @@ const TranslationCatalog& frenchCatalog()
         { "Failed to save preset: ",    "Impossible d'enregistrer le préréglage : " },
         { "Unsupported image format: ", "Format d'image non pris en charge : " },
         { "Image too small: ",          "Image trop petite : " },
+        { "Image too large for the graphics card: ", "Image trop grande pour la carte graphique : " },
+        { "Could not open file for reading", "Impossible d'ouvrir le fichier" },
+        { "Error while reading the file", "Impossible de lire le fichier" },
+        { "[VULKAN] Could not find a suitable memory type", "Aucun type de mémoire adapté sur la carte graphique" },
+        { "Not enough memory on the graphics card", "Mémoire de la carte graphique insuffisante" },
         { "Failed to open file: ",      "Impossible d'ouvrir le fichier : " },
         { "Failed to write file: ",     "Impossible d'écrire le fichier : " },
         { "Failed to open TIFF file: ", "Impossible d'ouvrir le fichier TIFF : " },

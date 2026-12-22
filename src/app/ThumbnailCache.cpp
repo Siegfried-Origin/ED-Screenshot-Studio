@@ -217,6 +217,12 @@ const ThumbnailCache::Thumbnail* ThumbnailCache::get(const std::filesystem::path
 }
 
 
+bool ThumbnailCache::isUnreadable(const std::filesystem::path& filepath) const
+{
+    return _failures.count(filepath.u8string()) > 0;
+}
+
+
 void ThumbnailCache::requestMissing()
 {
     // Without a free cell, the thumbnails would be read for nothing, over and

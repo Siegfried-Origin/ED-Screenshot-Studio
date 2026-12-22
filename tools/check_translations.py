@@ -45,7 +45,7 @@ TABLES = {
 }
 
 # Shown in the error popup. The errors of the startup are not translated.
-ERROR_FILES = re.compile(r"(?:app|io)/(?!GUIBase)")
+ERROR_FILES = re.compile(r"(?:app/(?!GUIBase)|io/|vkutils/util)")
 ERROR = rf"(?:runtime_error|setErrorMessage)\(({LITERALS})"
 
 ESCAPES = {"n": "\n", "t": "\t", "0": "\0", '"': '"', "\\": "\\"}

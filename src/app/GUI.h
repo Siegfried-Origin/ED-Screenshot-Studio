@@ -39,6 +39,9 @@ public:
         VkImageLayout targetLayout
     ) override;
 
+    // Opens an image or a folder, as when it is dropped on the window.
+    void open(const std::filesystem::path& filepath) { eventFileDropped(filepath); }
+
     // Asks for a confirmation first when the image has unsaved changes.
     virtual void quit() override { _quitRequested = true; }
 
@@ -187,6 +190,9 @@ private:
     // Shows the last error reported by setErrorMessage() in a modal popup.
     void errorPopup();
 
+    // Name, version and graphics card, from the help menu.
+    void aboutPopup();
+
     // Edit menu: history, copy and paste of the settings.
     void editMenu();
 
@@ -201,6 +207,10 @@ private:
     // viewer by default.
     void libraryPanel();
     void dockLibraryPanel();
+
+    // Gives back its default height to a docked library which is too low to
+    // show its captures. To call in the window of the library.
+    void restoreLibraryHeight();
 
     // Previous / next image and ratings. Also available while an image is
     // being loaded, to go through the library quickly.
@@ -321,6 +331,9 @@ private:
         const char* const* filelist,
         int filter
     );
+
+    // Waits for the last commands submitted to a queue.
+    void waitForQueue(Queue queue);
 
     // Starts loading a document in the background. Returns false, doing
     // nothing, when another document is still loading or exporting.
@@ -505,6 +518,7 @@ private:
     // Captures to rename, waiting for the confirmation.
     std::vector<Capture> _renamedCaptures;
     bool _openRenamePopup = false;
+    bool _openAboutPopup = false;
 
     // Batch export: captures, preset (empty for the settings of each image) and
     // folder (empty for the default one).

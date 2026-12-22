@@ -11,6 +11,7 @@
 #include <fonts/eurostile.h>
 #include <fonts/eurocaps.h>
 
+#include <io/FileName.h>
 #include <io/Image.h>
 
 #include <vkutils/util.h>
@@ -394,6 +395,7 @@ void GUI::render(
     stopBatchExportPopup();
     savePresetPopup();
     unsavedChangesPopup();
+    aboutPopup();
     errorPopup();
 
     endMainWindow();
@@ -777,8 +779,15 @@ void GUI::menuBar()
             if (ImGui::MenuItem(trLabel(ICON_MD_HISTORY,    "History"),       nullptr, _showHistory))                       { _showHistory = !_showHistory; }
             if (ImGui::MenuItem(trLabel(ICON_MD_PHOTO_LIBRARY, "Library"),   nullptr, _showLibrary))                       { _showLibrary = !_showLibrary; }
             ImGui::Separator();
-            if (ImGui::MenuItem(trLabel(ICON_MD_ARROW_BACK,   "Previous Image"), "Left",  nullptr, !_library.shown().empty())) { openNeighbour(-1); }
-            if (ImGui::MenuItem(trLabel(ICON_MD_ARROW_FORWARD, "Next Image"),     "Right", nullptr, !_library.shown().empty())) { openNeighbour(1); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_ARROW_BACK,   "Previous Image"), tr("Left"),  nullptr, !_library.shown().empty())) { openNeighbour(-1); }
+            if (ImGui::MenuItem(trLabel(ICON_MD_ARROW_FORWARD, "Next Image"),     tr("Right"), nullptr, !_library.shown().empty())) { openNeighbour(1); }
+            ImGui::EndMenu();
+        }
+
+        if (beginBarMenu(trLabel("Help"))) {
+            menuOpen = true;
+
+            if (ImGui::MenuItem(trLabel(ICON_MD_INFO, "About..."))) { _openAboutPopup = true; }
             ImGui::EndMenu();
         }
 
@@ -1256,7 +1265,7 @@ void GUI::retouchControls()
         setRetouchMode(false);
     }
 
-    ImGui::SameLine();
+    sameLineIfFits(trLabel(ICON_MD_DELETE, "Delete Spot"));
     ImGui::BeginDisabled(!_retouchTool.hasSelection());
 
     if (ImGui::Button(trLabel(ICON_MD_DELETE, "Delete Spot"))) {
@@ -1265,7 +1274,7 @@ void GUI::retouchControls()
 
     ImGui::EndDisabled();
 
-    ImGui::SameLine();
+    sameLineIfFits(trLabel("Delete All"));
     ImGui::BeginDisabled(_settings.retouches.empty());
 
     if (ImGui::Button(trLabel("Delete All"))) {
@@ -1305,9 +1314,7 @@ void GUI::retouchControls()
         _retouchTool.setBrush(brush);
     }
 
-    ImGui::TextDisabled("%s", tr("Click or paint over a defect. Drag the spot"));
-    ImGui::TextDisabled("%s", tr("or its source to move them, Del to delete."));
-    ImGui::TextDisabled("%s", tr("Ctrl + wheel for the size."));
+    hintText(tr("Click or paint over a defect. Drag the spot or its source to move them, Del to delete. Ctrl + wheel for the size."));
 
     ImGui::PopID();
 }
@@ -1653,9 +1660,7 @@ void GUI::fogControls()
 void GUI::missingDepthNotice()
 {
     if (documentReady() && !_hasZBuffer) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        ImGui::TextWrapped("%s", tr("This image has no depth layer. Captures made with a recent version of ED Screenshot have one."));
-        ImGui::PopStyleColor();
+        hintText(tr("This image has no depth layer. Captures made with a recent version of ED Screenshot have one."));
     }
 }
 
@@ -1746,7 +1751,7 @@ void GUI::masksList()
     }
 
     if (masks.empty()) {
-        ImGui::TextDisabled("%s", tr("Adjust a part of the image only"));
+        hintText(tr("Adjust a part of the image only"));
         return;
     }
 
@@ -1832,11 +1837,11 @@ void GUI::maskShapeControls(LocalMask& mask)
 
             changed |= amountSlider(trLabel("Feather"), &mask.depthFeather, 0.05f, 0.5f);
 
-            ImGui::TextDisabled("%s", tr("Click on the image to pick a depth."));
+            hintText(tr("Click on the image to pick a depth."));
             break;
 
         case LocalMaskType::Linear:
-            ImGui::TextDisabled("%s", tr("Drag on the image to move the gradient."));
+            hintText(tr("Drag on the image to move the gradient."));
             break;
 
         case LocalMaskType::Radial:
@@ -1873,7 +1878,7 @@ void GUI::maskShapeControls(LocalMask& mask)
                 brush.flow = std::max(brush.flow, 0.01f);
             }
 
-            ImGui::TextDisabled("%s", tr("Alt to erase, Ctrl + wheel for the size."));
+            hintText(tr("Alt to erase, Ctrl + wheel for the size."));
             break;
         }
 
@@ -2389,7 +2394,8 @@ void GUI::savePresetPopup()
             ImGui::SetKeyboardFocusHere();
         }
 
-        const bool entered = ImGui::InputText(trLabel("Name"), _presetName, sizeof(_presetName), ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const bool entered = ImGui::InputTextWithHint("##Name", tr("Name"), _presetName, sizeof(_presetName), ImGuiInputTextFlags_EnterReturnsTrue);
 
         const std::string name = _presetName;
         const bool valid = PresetLibrary::isValidName(name);
@@ -2599,13 +2605,18 @@ void GUI::setFocusPoint(const ImVec2& imagePoint)
 
 void GUI::eventFileDropped(const std::filesystem::path& filepath)
 {
-    if (std::filesystem::is_directory(filepath)) {
+    std::error_code error;
+
+    if (std::filesystem::is_directory(filepath, error)) {
         _library.setFolder(filepath);
         _showLibrary = true;
     }
     else if (CaptureLibrary::isSupported(filepath)) {
         // Opened before the next frame, see eventBeforeFrame()
         _pendingOpenPath = filepath;
+    }
+    else {
+        setErrorMessage(tr("Unsupported image format: ") + filepath.filename().u8string());
     }
 }
 
@@ -2943,10 +2954,10 @@ void GUI::exportPopup()
 
         // The size of the subject is only known once exported.
         if (transparent && _exportSettings.options.trim && !_exportSettings.hdr()) {
-            ImGui::TextDisabled(tr("At most %u x %u pixels"), width, height);
+            ImGui::TextDisabled(tr("At most %u \xc3\x97 %u pixels"), width, height);
         }
         else {
-            ImGui::TextDisabled(tr("%u x %u pixels"), width, height);
+            ImGui::TextDisabled(tr("%u \xc3\x97 %u pixels"), width, height);
         }
 
         ImGui::Separator();
@@ -2981,7 +2992,9 @@ bool GUI::isBusy() const
 
 void GUI::errorPopup()
 {
-    if (_hasErrorMessage.exchange(false)) {
+    // The windows created by the first frames would close the popup, for a
+    // file opened with the application.
+    if (ImGui::GetFrameCount() > 2 && _hasErrorMessage.exchange(false)) {
         ImGui::OpenPopup("Error");
     }
 
@@ -2993,7 +3006,50 @@ void GUI::errorPopup()
             ImGui::TextUnformatted(_errorMessage.c_str());
         }
 
-        if (ImGui::Button(trLabel("OK"))) {
+        ImGui::Spacing();
+
+        if (primaryButton(trLabel("OK")) ||
+            ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+            ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+            ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+}
+
+
+void GUI::aboutPopup()
+{
+    if (_openAboutPopup) {
+        _openAboutPopup = false;
+        ImGui::OpenPopup(trLabel("About"));
+    }
+
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    if (ImGui::BeginPopupModal(trLabel("About"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const float iconSize = std::round(3.5f * ImGui::GetFontSize());
+
+        drawAppIcon(ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), iconSize);
+        ImGui::Dummy(ImVec2(iconSize, iconSize));
+        ImGui::SameLine(0.0f, ImGui::GetFontSize());
+
+        VkPhysicalDeviceProperties properties;
+        vkGetPhysicalDeviceProperties(device().physicalDevice(), &properties);
+
+        ImGui::BeginGroup();
+        ImGui::PushFont(nullptr, 1.5f * ImGui::GetStyle().FontSizeBase);
+        ImGui::TextUnformatted(APP_NAME_STR);
+        ImGui::PopFont();
+        ImGui::Text(tr("Version %s"), APP_VERSION_STR);
+        ImGui::TextDisabled("%s", properties.deviceName);
+        ImGui::EndGroup();
+
+        ImGui::Spacing();
+
+        if (primaryButton(trLabel("Close")) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
             ImGui::CloseCurrentPopup();
         }
 
@@ -3007,6 +3063,29 @@ void GUI::setErrorMessage(const std::string& message)
     std::scoped_lock lock(_errorMutex);
     _errorMessage = message;
     _hasErrorMessage = true;
+}
+
+
+void GUI::waitForQueue(Queue queue)
+{
+    // Poll the fence without holding the queue mutex while waiting: the render
+    // loop needs the one of the graphics queue to submit the frame that signals
+    // its fence. Blocking here with the mutex held would deadlock.
+    for (;;) {
+        VkResult status = VK_SUCCESS;
+
+        {
+            std::scoped_lock lock(queueMutex(queue));
+            status = vkWaitForFences(device().device(), 1, &_fences[queue], VK_TRUE, 0);
+        }
+
+        if (status != VK_TIMEOUT) {
+            VK_THROW_IF_FAILED(status);
+            return;
+        }
+
+        std::this_thread::yield();
+    }
 }
 
 
@@ -3027,24 +3106,8 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
     if (_pDocument) {
         _documentLoaded = false;
 
-        // Poll the fences without holding the queue mutexes while waiting:
-        // the render loop needs the graphics queue mutex to submit the frame
-        // that signals the graphics fence. Blocking here with the mutex held
-        // would deadlock.
-        for (const Queue queue : { Queue::Transfer, Queue::Graphics }) {
-            for (;;) {
-                {
-                    std::scoped_lock lockQueue(queueMutex(queue));
-                    const VkResult status = vkWaitForFences(device().device(), 1, &_fences[queue], VK_TRUE, 0);
-
-                    if (status == VK_SUCCESS) {
-                        break;
-                    }
-                }
-
-                std::this_thread::yield();
-            }
-        }
+        waitForQueue(Queue::Transfer);
+        waitForQueue(Queue::Graphics);
 
         delete _pDocument;
         _pDocument = nullptr;
@@ -3086,22 +3149,10 @@ bool GUI::openDocument(const std::filesystem::path& filepath)
             std::scoped_lock lock(_documentMutex);
             _documentLoaded = false;
 
-            // Wait for the graphics queue to finish, the next frame will not use
-            // the image until loaded
-            {
-                for(;;) {
-                    std::scoped_lock lock(queueMutex(Queue::Graphics));
-                    VkResult graphicsFenceStatus = vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, 0);
-
-                    if (graphicsFenceStatus == VK_SUCCESS) {
-                        break;
-                    }
-
-                    std::this_thread::yield();
-                }
-            }
-
             try {
+            // The next frame will not use the image until loaded.
+            waitForQueue(Queue::Graphics);
+
             _documentSettings = io::Image::load_settings(filepath);
 
             _pDocument = new Document(
@@ -3195,11 +3246,6 @@ void GUI::saveDocument(const std::filesystem::path& filepath)
     std::thread([this, save]() mutable {
         BackgroundTaskGuard guard{ _backgroundTasks };
 
-        // The file is written aside then moved in place: a failure never
-        // damages an existing file, which may be the original capture.
-        std::filesystem::path temporaryPath = save.filepath;
-        temporaryPath += ".tmp";
-
         try {
             std::vector<float> rgb;
             std::vector<float> z;
@@ -3209,6 +3255,9 @@ void GUI::saveDocument(const std::filesystem::path& filepath)
             {
                 std::scoped_lock lock(_documentMutex);
 
+                // The last frame may still be reading the image.
+                waitForQueue(Queue::Graphics);
+
                 rgb = downloadImage(_pDocument->imageRGB());
                 z = _pDocument->zbuffer();
                 width  = _pDocument->width();
@@ -3217,20 +3266,19 @@ void GUI::saveDocument(const std::filesystem::path& filepath)
 
             const std::string settings = serializeSettings(save.settings, SettingsScope::All);
 
-            if (io::lowercaseExtension(save.filepath) == ".exr") {
-                io::Image::save_exr(temporaryPath, rgb, z, width, height, settings);
-            }
-            else {
-                io::Image::save_tiff(temporaryPath, rgb, z, width, height, settings);
-            }
+            // The existing file may be the original capture.
+            io::replaceFile(save.filepath, [&](const std::filesystem::path& temporaryPath) {
+                if (io::lowercaseExtension(save.filepath) == ".exr") {
+                    io::Image::save_exr(temporaryPath, rgb, z, width, height, settings);
+                }
+                else {
+                    io::Image::save_tiff(temporaryPath, rgb, z, width, height, settings);
+                }
+            });
 
-            std::filesystem::rename(temporaryPath, save.filepath);
             save.success = true;
         }
         catch (const std::exception& e) {
-            std::error_code error;
-            std::filesystem::remove(temporaryPath, error);
-
             setErrorMessage(tr("Failed to save image: ") + trPrefix(e.what()));
         }
 
@@ -3250,7 +3298,7 @@ std::vector<float> GUI::downloadImage(GPU::Image& image)
         device(),
         pixels.size() * sizeof(float),
         VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+        readbackMemoryProperties(device().physicalDevice())
     );
 
     VK_THROW_IF_FAILED(vkWaitForFences(device().device(), 1, &_fences[Queue::Transfer], VK_TRUE, UINT64_MAX));
@@ -3337,19 +3385,7 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
         }
 
         try {
-            // Wait for the graphics queue to finish
-            {
-                for (;;) {
-                    std::scoped_lock lock(queueMutex(Queue::Graphics));
-                    VkResult graphicsFenceStatus = vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, 0);
-
-                    if (graphicsFenceStatus == VK_SUCCESS) {
-                        break;
-                    }
-
-                    std::this_thread::yield();
-                }
-            }
+            waitForQueue(Queue::Graphics);
 
             // Transfer image to CPU
             std::vector<uint16_t> imageData((size_t)_processedImageLDR->width() * _processedImageLDR->height() * 4);
@@ -3365,7 +3401,7 @@ void GUI::exportLDR(const std::filesystem::path& filepath)
                     device(),
                     imageData.size() * sizeof(uint16_t),
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+                    readbackMemoryProperties(device().physicalDevice())
                 );
 
                 const VkCommandBufferBeginInfo beginInfo = {
@@ -3457,19 +3493,7 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
         }
 
         try {
-            // Wait for the graphics queue to finish
-            {
-                for (;;) {
-                    std::scoped_lock lock(queueMutex(Queue::Graphics));
-                    VkResult graphicsFenceStatus = vkWaitForFences(device().device(), 1, &_fences[Queue::Graphics], VK_TRUE, 0);
-
-                    if (graphicsFenceStatus == VK_SUCCESS) {
-                        break;
-                    }
-
-                    std::this_thread::yield();
-                }
-            }
+            waitForQueue(Queue::Graphics);
 
             // Transfer image to CPU, with the original depth buffer if any: one
             // buffer holds the RGBA image followed by the depth.
@@ -3490,7 +3514,7 @@ void GUI::exportHDR(const std::filesystem::path& filepath)
                     device(),
                     (imageDataRGB.size() + imageDataZ.size()) * sizeof(float),
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+                    readbackMemoryProperties(device().physicalDevice())
                 );
 
                 const VkCommandBufferBeginInfo beginInfo = {

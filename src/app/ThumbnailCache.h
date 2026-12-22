@@ -56,6 +56,9 @@ public:
     // nullptr and asks for it. It is read again when modifyTime changes.
     const Thumbnail* get(const std::filesystem::path& filepath, SDL_Time modifyTime);
 
+    // True when the last reading of the file failed.
+    bool isUnreadable(const std::filesystem::path& filepath) const;
+
     // Starts reading the thumbnails which get() asked for, and gives up the
     // ones not needed anymore. To call once per frame, after get().
     void requestMissing();

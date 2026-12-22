@@ -150,6 +150,7 @@ void LibraryPanel::captures(CaptureLibrary& library, ThumbnailCache& thumbnails,
     const float spacing = style.ItemInnerSpacing.x;
 
     // Below the image: the place, then the date.
+    int textLines = 2;
     float textHeight = 2.0f * ImGui::GetTextLineHeight() + style.ItemInnerSpacing.y;
 
     // A single row as high as the window when a second one does not fit.
@@ -159,11 +160,20 @@ void LibraryPanel::captures(CaptureLibrary& library, ThumbnailCache& thumbnails,
     const bool filmstrip = available.y < 2.0f * (imageSize.y + textHeight + spacing);
 
     if (filmstrip) {
-        // Only the place: the height goes to the images.
+        // Only the place, or nothing in a very low window: the height goes to
+        // the images.
+        const float minImageHeight = 2.0f * ImGui::GetFontSize();
+
+        textLines = 1;
         textHeight = ImGui::GetTextLineHeight() + style.ItemInnerSpacing.y;
 
+        if (available.y - style.ScrollbarSize - textHeight < minImageHeight) {
+            textLines = 0;
+            textHeight = 0.0f;
+        }
+
         const auto fitHeight = [&](float height) {
-            imageSize.y = std::floor(std::max(height - textHeight, 2.0f * ImGui::GetFontSize()));
+            imageSize.y = std::floor(std::max(height - textHeight, minImageHeight));
             imageSize.x = std::floor(imageSize.y * 16.0f / 9.0f);
         };
 
@@ -251,7 +261,7 @@ void LibraryPanel::captures(CaptureLibrary& library, ThumbnailCache& thumbnails,
 
             const bool clicked = ImGui::InvisibleButton("##Capture", cellSize);
 
-            drawCapture(capture, thumbnails.get(capture.filepath, capture.modifyTime), thumbnails.texture(), imageSize, capture.filepath == current, !filmstrip);
+            drawCapture(capture, thumbnails.get(capture.filepath, capture.modifyTime), thumbnails.texture(), thumbnails.isUnreadable(capture.filepath), imageSize, capture.filepath == current, textLines);
             contextMenu(library, capture);
 
             ImGui::PopID();
@@ -279,9 +289,10 @@ void LibraryPanel::drawCapture(
     const Capture& capture,
     const ThumbnailCache::Thumbnail* thumbnail,
     ImTextureID texture,
+    bool unreadable,
     const ImVec2& imageSize,
     bool isCurrent,
-    bool showDate) const
+    int textLines) const
 {
     const ImGuiStyle& style = ImGui::GetStyle();
     const ImVec2 min = ImGui::GetItemRectMin();
@@ -309,6 +320,15 @@ void LibraryPanel::drawCapture(
             drawList->AddText(ImVec2(iconMin.x + style.ItemInnerSpacing.x, min.y + 0.5f * style.ItemInnerSpacing.y), IM_COL32_WHITE, ICON_MD_TUNE);
         }
     }
+    else if (unreadable) {
+        const ImVec2 iconSize = ImGui::CalcTextSize(ICON_MD_BROKEN_IMAGE);
+
+        drawList->AddText(
+            ImVec2(0.5f * (min.x + max.x - iconSize.x), 0.5f * (min.y + max.y - iconSize.y)),
+            ImGui::GetColorU32(ImGuiCol_TextDisabled),
+            ICON_MD_BROKEN_IMAGE
+        );
+    }
 
     if (capture.rating > 0) {
         const std::string stars = starsText(capture.rating);
@@ -334,13 +354,21 @@ void LibraryPanel::drawCapture(
         drawList->AddRect(min, max, color, 0.0f, 0, thickness);
     }
 
-    // Place, or name of the file when it is unknown
+    // Place, or name of the file when it is unknown. The names of the captures
+    // only differ by the date at their end: it is shown when they are cut.
     const std::string place = capture.location.name();
+    const bool nameFits = ImGui::CalcTextSize(capture.name.c_str()).x <= imageSize.x;
     const float textY = max.y + 0.5f * style.ItemInnerSpacing.y;
 
-    addClippedText(drawList, ImVec2(min.x, textY), imageSize.x, ImGui::GetColorU32(ImGuiCol_Text), place.empty() ? capture.name : place);
+    const std::string title =
+        !place.empty()  ? place :
+        nameFits        ? capture.name : io::formatLocalTime(capture.time, "%Y-%m-%d %H:%M");
 
-    if (showDate) {
+    if (textLines > 0) {
+        addClippedText(drawList, ImVec2(min.x, textY), imageSize.x, ImGui::GetColorU32(ImGuiCol_Text), title);
+    }
+
+    if (textLines > 1 && (!place.empty() || nameFits)) {
         const std::string date = io::formatLocalTime(capture.time, "%Y-%m-%d");
         addClippedText(drawList, ImVec2(min.x, textY + ImGui::GetTextLineHeight()), imageSize.x, ImGui::GetColorU32(ImGuiCol_TextDisabled), date);
     }

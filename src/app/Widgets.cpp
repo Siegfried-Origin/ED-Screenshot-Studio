@@ -372,6 +372,26 @@ bool colorRow(const char* label, float color[3])
 }
 
 
+void hintText(const char* text)
+{
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+}
+
+
+void sameLineIfFits(const char* buttonLabel)
+{
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const float width = ImGui::CalcTextSize(buttonLabel, nullptr, true).x + 2.0f * style.FramePadding.x;
+
+    if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right) {
+        ImGui::SameLine();
+    }
+}
+
+
 void itemTooltip(const char* text)
 {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {

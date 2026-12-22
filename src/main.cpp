@@ -1,5 +1,6 @@
 #include <iostream>
 #include <exception>
+#include <filesystem>
 
 #ifdef WIN32
 #include <windows.h>
@@ -20,6 +21,19 @@ int main(int argc, char* argv[])
 {
     try {
         GUI gui;
+
+        // File opened with the application, or dropped on its icon
+#ifdef WIN32
+        const std::filesystem::path filepath = (__argc > 1) ? __wargv[1] : L"";
+#else
+        const std::filesystem::path filepath = (argc > 1) ? argv[1] : "";
+#endif
+
+        if (!filepath.empty()) {
+            // The working directory may not be the one of the file.
+            gui.open(std::filesystem::absolute(filepath));
+        }
+
         gui.run();
     } catch (const std::exception& e) {
         // Also shown in a message box: there is no console to read it from

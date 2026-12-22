@@ -47,9 +47,10 @@ private:
         const Capture& capture,
         const ThumbnailCache::Thumbnail* thumbnail,
         ImTextureID texture,
+        bool unreadable,
         const ImVec2& imageSize,
         bool isCurrent,
-        bool showDate) const;
+        int textLines) const;
 
     void contextMenu(const CaptureLibrary& library, const Capture& capture);
 

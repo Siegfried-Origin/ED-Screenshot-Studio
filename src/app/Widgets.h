@@ -41,6 +41,13 @@ bool colorRow(const char* label, float color[3]);
 // the caller who gives this widget an empty label.
 void rowLabel(const char* label);
 
+// Dimmed help text, on as many lines as needed.
+void hintText(const char* text);
+
+// Puts a button next to the last item when it fits in the window, otherwise
+// below it.
+void sameLineIfFits(const char* buttonLabel);
+
 // Tooltip of the last item, also shown when it is disabled.
 void itemTooltip(const char* text);
 

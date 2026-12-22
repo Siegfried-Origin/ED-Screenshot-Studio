@@ -211,7 +211,7 @@ void drawCrosshairCursor(ImDrawList* drawList, const ImVec2& mouse)
 void drawAngleLabel(ImDrawList* drawList, const ImVec2& mouse, float angle)
 {
     char label[32];
-    snprintf(label, sizeof(label), "%.1f deg", angle);
+    snprintf(label, sizeof(label), "%.1f\xc2\xb0", angle);
 
     const float scale = ImGui::GetStyle().FontScaleDpi;
     const ImVec2 textPos = mouse + ImVec2(18.0f, 14.0f) * scale;
@@ -1457,7 +1457,7 @@ void ImageViewer::cropControls()
         setCropMode(false);
     }
 
-    ImGui::SameLine();
+    sameLineIfFits(trLabel("Reset Crop"));
 
     if (ImGui::Button(trLabel("Reset Crop"))) {
         resetCrop();
@@ -1548,6 +1548,5 @@ void ImageViewer::cropControls()
         itemTooltip(tr("Starts the spiral from the next corner (Shift+O)"));
     }
 
-    ImGui::TextDisabled("%s", tr("Drag the border to resize, inside to move,"));
-    ImGui::TextDisabled("%s", tr("outside to rotate. Middle button pans."));
+    hintText(tr("Drag the border to resize, inside to move, outside to rotate. Middle button pans."));
 }

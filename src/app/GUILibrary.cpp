@@ -12,11 +12,19 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <utility>
 
 
 namespace {
+
+// Part of the height of the viewer which the library takes by default, and its
+// limits in font sizes.
+constexpr float LibraryRatio     = 0.28f;
+constexpr float LibraryMaxHeight = 16.0f;
+constexpr float LibraryMinHeight = 7.0f;
+
 
 // Translated text with a number: whole sentences, as the plural differs between
 // the languages.
@@ -62,7 +70,20 @@ void GUI::libraryPanel()
 
     LibraryPanel::Action action = LibraryPanel::Action::None;
 
-    if (ImGui::Begin(trLabel("Library"), &_showLibrary)) {
+    // The tab already has a close button.
+    ImGuiWindowClass libraryClass;
+    libraryClass.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoCloseButton;
+
+    ImGui::SetNextWindowClass(&libraryClass);
+
+    const bool open = ImGui::Begin(trLabel("Library"), &_showLibrary);
+
+    // At startup, and when the panel is shown again
+    if (ImGui::IsWindowAppearing()) {
+        restoreLibraryHeight();
+    }
+
+    if (open) {
         action = _libraryPanel.draw(_library, *_thumbnails, _documentPath);
     }
 
@@ -116,10 +137,30 @@ void GUI::dockLibraryPanel()
     // Split the node of the viewer: the viewer moves to the top part.
     const ImGuiID parentNode = viewer->DockId;
     const ImGuiID libraryNode = ImGui::DockBuilderSplitNode(
-        parentNode, ImGuiDir_Down, 0.28f, nullptr, nullptr);
+        parentNode, ImGuiDir_Down, LibraryRatio, nullptr, nullptr);
 
     ImGui::DockBuilderDockWindow(trLabel("Library"), libraryNode);
     ImGui::DockBuilderFinish(parentNode);
+}
+
+
+void GUI::restoreLibraryHeight()
+{
+    // The height is wrong when the library was added to a layout saved without
+    // it, whose nodes had no size yet.
+    const ImGuiDockNode* node = ImGui::GetWindowDockNode();
+    const ImGuiDockNode* parent = node ? node->ParentNode : nullptr;
+    const float fontSize = ImGui::GetFontSize();
+
+    if (parent == nullptr || parent->SplitAxis != ImGuiAxis_Y || node->Size.y >= LibraryMinHeight * fontSize) {
+        return;
+    }
+
+    const float height = std::floor(std::min(LibraryRatio * parent->Size.y, LibraryMaxHeight * fontSize));
+
+    if (height > node->Size.y) {
+        ImGui::DockBuilderSetNodeSize(node->ID, ImVec2(node->Size.x, height));
+    }
 }
 
 
@@ -209,7 +250,7 @@ void GUI::renamePopup()
 
         ImGui::BeginDisabled(busy);
 
-        if (ImGui::Button(trLabel("Rename"))) {
+        if (primaryButton(trLabel("Rename"))) {
             renameCaptures();
             ImGui::CloseCurrentPopup();
         }
@@ -242,7 +283,7 @@ void GUI::renameCaptures()
             }
         }
         catch (const std::exception& e) {
-            errors.push_back(e.what());
+            errors.push_back(trPrefix(e.what()));
         }
     }
 
@@ -349,7 +390,9 @@ void GUI::batchExportPopup()
 
         const char* ownSettings = tr("Settings of each image");
 
-        if (ImGui::BeginCombo(trLabel("Preset"), _batchPreset.empty() ? ownSettings : _batchPreset.c_str())) {
+        rowLabel(trLabel("Preset"));
+
+        if (ImGui::BeginCombo("##BatchPreset", _batchPreset.empty() ? ownSettings : _batchPreset.c_str())) {
             if (ImGui::Selectable(ownSettings, _batchPreset.empty())) {
                 _batchPreset.clear();
             }
@@ -388,7 +431,8 @@ void GUI::batchExportPopup()
 
         if (ImGui::Button(trLabel(ICON_MD_FOLDER_OPEN, "Folder..."))) {
             // The dialog needs an existing folder to start from.
-            const bool exists = std::filesystem::is_directory(batchExportFolder());
+            std::error_code error;
+            const bool exists = std::filesystem::is_directory(batchExportFolder(), error);
             const std::string start = exists ? folder : _library.folder().u8string();
 
             SDL_ShowOpenFolderDialog(GUI::onBatchFolder, this, window(), start.c_str(), false);

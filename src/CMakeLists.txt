@@ -112,6 +112,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/Translation.cpp
     app/TranslationFrench.cpp
     app/Widgets.cpp
+    app/WindowPlacement.cpp
 
     descriptor/IDescriptorSet.cpp
     descriptor/DescriptorSetCombinedImageSampler.cpp
