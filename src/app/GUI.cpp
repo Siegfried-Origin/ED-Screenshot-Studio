@@ -1,5 +1,7 @@
 #include <app/GUI.h>
 #include <app/AppIcon.h>
+#include <app/LanguageMenu.h>
+#include <app/Translation.h>
 #include <app/Widgets.h>
 #include <config.h>
 
@@ -364,6 +366,7 @@ GUI::GUI()
     _histogram = new Histogram(device(), *pipelineCache());
 
     registerSettingsHandler();
+    initLanguageSettings();
 
     //const std::filesystem::path testImage = "C:\\samples\\test.tiff";
     //openDocument(testImage);
@@ -1885,6 +1888,15 @@ void GUI::editMenu()
     ImGui::Separator();
     if (ImGui::MenuItem(ICON_MD_RESTART_ALT   " Reset Adjustments", nullptr, nullptr, ready)) {
         setAdjustments(_defaultSettings, "Reset Adjustments");
+    }
+    ImGui::Separator();
+    if (ImGui::BeginMenu(trLabel(ICON_MD_SETTINGS, "Preferences"))) {
+        if (ImGui::BeginMenu(trLabel(ICON_MD_LANGUAGE, "Language"))) {
+            languageMenuItems();
+            ImGui::EndMenu();
+        }
+
+        ImGui::EndMenu();
     }
 }
 

@@ -80,6 +80,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/HistogramView.cpp
     app/ImageSettings.cpp
     app/ImageViewer.cpp
+    app/LanguageMenu.cpp
     app/MaskTool.cpp
     app/Preferences.cpp
     app/PresetLibrary.cpp
