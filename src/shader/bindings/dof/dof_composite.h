@@ -21,37 +21,19 @@ layout(set = SET_ZBUFFER, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform samp
 #endif
 
 
-#define SET_BACKGROUND 2
+#define SET_BLURRED 2
 #include "../common/set_combined_image_sampler.h"
 
 #ifndef __cplusplus
-layout(set = SET_BACKGROUND, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_background;
+layout(set = SET_BLURRED, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_blurred;
 #endif
 
 
-#define SET_FOREGROUND 3
+#define SET_FRONT 3
 #include "../common/set_combined_image_sampler.h"
 
 #ifndef __cplusplus
-layout(set = SET_FOREGROUND, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_foreground;
-#endif
-
-
-#define SET_SCATTER 4
-#include "../common/set_combined_image_sampler.h"
-
-#ifndef __cplusplus
-layout(set = SET_SCATTER, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_scatter;
-#endif
-
-
-#define SET_PARAMS 5
-#include "../common/set_uniform_buffer.h"
-
-#ifndef __cplusplus
-layout(set = SET_PARAMS, binding = BINDING_UNIFORM) uniform _Params {
-    DepthOfFieldParams params;
-} _dof;
+layout(set = SET_FRONT, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_front;
 #endif
 
 

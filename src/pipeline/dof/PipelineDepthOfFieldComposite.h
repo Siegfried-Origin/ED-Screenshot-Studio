@@ -3,13 +3,12 @@
 #include <pipeline/IPipelineQuad.h>
 
 #include <descriptor/DescriptorSetCombinedImageSampler.h>
-#include <descriptor/DescriptorSetUniformBuffer.h>
 
 #include <array>
 
 
-// Composites the blurred background and foreground layers with the sharp
-// full resolution image.
+// Composites the blurred layers with the sharp full resolution image, and
+// writes the ZBuffer of the masks applied after the depth of field.
 class PipelineDepthOfFieldComposite : public IPipelineQuad
 {
 public:
@@ -17,10 +16,8 @@ public:
     {
         INPUT_IMAGE = 0,
         INPUT_ZBUFFER,
-        INPUT_BACKGROUND,
-        INPUT_FOREGROUND,
-        INPUT_SCATTER,
-        DOF_PARAMS,
+        INPUT_BLURRED,
+        INPUT_FRONT,
         N_PARAMS
     };
 
@@ -28,6 +25,7 @@ public:
         const GPU::Device& device,
         const GPU::PipelineCache& pipelineCache,
         VkFormat outputFormat,
+        VkFormat masksZbufferFormat,
         const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags
     );
 
@@ -35,11 +33,10 @@ public:
         VkCommandBuffer commandBuffer,
         const DescriptorSetCombinedImageSampler& input,
         const DescriptorSetCombinedImageSampler& zbuffer,
-        const DescriptorSetCombinedImageSampler& background,
-        const DescriptorSetCombinedImageSampler& foreground,
-        const DescriptorSetCombinedImageSampler& scatter,
-        const DescriptorSetUniformBuffer& dofParams,
-        VkImageView target
+        const DescriptorSetCombinedImageSampler& blurred,
+        const DescriptorSetCombinedImageSampler& front,
+        VkImageView target,
+        VkImageView targetMasksZbuffer
     ) const;
 
     static constexpr VkShaderStageFlags stageFlagsForParam(Params param)
@@ -47,10 +44,8 @@ public:
         switch (param) {
             case INPUT_IMAGE:       return VK_SHADER_STAGE_FRAGMENT_BIT;
             case INPUT_ZBUFFER:     return VK_SHADER_STAGE_FRAGMENT_BIT;
-            case INPUT_BACKGROUND:  return VK_SHADER_STAGE_FRAGMENT_BIT;
-            case INPUT_FOREGROUND:  return VK_SHADER_STAGE_FRAGMENT_BIT;
-            case INPUT_SCATTER:     return VK_SHADER_STAGE_FRAGMENT_BIT;
-            case DOF_PARAMS:        return VK_SHADER_STAGE_FRAGMENT_BIT;
+            case INPUT_BLURRED:     return VK_SHADER_STAGE_FRAGMENT_BIT;
+            case INPUT_FRONT:       return VK_SHADER_STAGE_FRAGMENT_BIT;
             default:                return 0;
         }
     }

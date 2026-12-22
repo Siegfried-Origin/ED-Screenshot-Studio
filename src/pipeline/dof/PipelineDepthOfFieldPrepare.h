@@ -9,9 +9,8 @@
 
 
 // Downscales the image to the depth of field processing resolution and
-// computes the circle of confusion from the ZBuffer (stored in alpha).
-// In hybrid mode, also extracts the highlights that are scattered as
-// aperture shaped sprites.
+// computes the circle of confusion from the ZBuffer (stored in alpha), with
+// the depth that goes with it in a second target.
 class PipelineDepthOfFieldPrepare : public IPipelineQuad
 {
 public:
@@ -27,6 +26,7 @@ public:
         const GPU::Device& device,
         const GPU::PipelineCache& pipelineCache,
         VkFormat outputFormat,
+        VkFormat depthFormat,
         const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags
     );
 
@@ -36,7 +36,7 @@ public:
         const DescriptorSetCombinedImageSampler& zbuffer,
         const DescriptorSetUniformBuffer& dofParams,
         VkImageView targetColor,
-        VkImageView targetHighlights
+        VkImageView targetDepth
     ) const;
 
     static constexpr VkShaderStageFlags stageFlagsForParam(Params param)

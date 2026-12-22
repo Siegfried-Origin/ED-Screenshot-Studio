@@ -92,7 +92,7 @@ void visitAdjustments(Visitor&& visit)
 
     visit("dof.blur",           "Blur",             [](auto& s) -> auto& { return s.depthOfFieldBlur; },     0.0f, 1.0f);
     visit("dof.range",          "Focus Range",      [](auto& s) -> auto& { return s.depthOfFieldRange; },    0.0f, 0.99f);
-    visit("dof.mode",           "Depth of Field Rendering", [](auto& s) -> auto& { return s.depthOfFieldMode; }, 0, 1);
+    visit("dof.quality",        "Depth of Field Quality", [](auto& s) -> auto& { return s.depthOfFieldQuality; }, 0, 1);
     visit("aperture.blades",    "Aperture Blades",  [](auto& s) -> auto& { return s.apertureBlades; },       false, true);
     visit("aperture.count",     "Blades",           [](auto& s) -> auto& { return s.apertureBladeCount; },   3, 16);
     visit("aperture.rotation",  "Blade Rotation",   [](auto& s) -> auto& { return s.apertureRotation; },     0.0f, 180.0f);

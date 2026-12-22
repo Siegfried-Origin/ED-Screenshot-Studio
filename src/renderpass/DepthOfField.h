@@ -8,7 +8,6 @@
 #include <pipeline/dof/PipelineDepthOfFieldComposite.h>
 #include <pipeline/dof/PipelineDepthOfFieldGather.h>
 #include <pipeline/dof/PipelineDepthOfFieldPrepare.h>
-#include <pipeline/dof/PipelineDepthOfFieldScatter.h>
 #include <pipeline/dof/PipelineDepthOfFieldTiles.h>
 
 #include <vkutils/DescriptorPool.h>
@@ -25,8 +24,9 @@
 // Internal resources for the depth of field effect
 // ------------------------------------------------
 // Intermediate images at the processing resolution: prepared image (color +
-// CoC), highlights (color + CoC), max CoC tiles, blurred background and
-// foreground layers and scattered highlights.
+// CoC) and its depth, max CoC tiles, blurred layers and layers in front of
+// each pixel. At full resolution: the ZBuffer of the masks applied after the
+// depth of field.
 // ----------------------------------------------------------------------------
 
 class DepthOfFieldResources
@@ -40,29 +40,36 @@ public:
 
     virtual ~DepthOfFieldResources();
 
-    // Full resolution size of the image to process.
-    virtual void resize(uint32_t width, uint32_t height);
+    // Full resolution size of the image to process, and quality (see
+    // DepthOfField::downscale()).
+    virtual void resize(uint32_t width, uint32_t height, bool highQuality);
 
     GPU::Image& prepared()      const { return *_prepared; }
-    GPU::Image& highlights()    const { return *_highlights; }
+    GPU::Image& depth()         const { return *_depth; }
     GPU::Image& tiles()         const { return *_tiles; }
-    GPU::Image& background()    const { return *_background; }
-    GPU::Image& foreground()    const { return *_foreground; }
-    GPU::Image& scatter()       const { return *_scatter; }
+    GPU::Image& blurred()       const { return *_blurred; }
+    GPU::Image& front()         const { return *_front; }
+    GPU::Image& masksZbuffer()  const { return *_masksZbuffer; }
 
-    const DescriptorSetCombinedImageSampler& preparedSource()   const { return *_preparedDescriptor; }
-    const DescriptorSetCombinedImageSampler& highlightsSource() const { return *_highlightsDescriptor; }
-    const DescriptorSetCombinedImageSampler& tilesSource()      const { return *_tilesDescriptor; }
-    const DescriptorSetCombinedImageSampler& backgroundSource() const { return *_backgroundDescriptor; }
-    const DescriptorSetCombinedImageSampler& foregroundSource() const { return *_foregroundDescriptor; }
-    const DescriptorSetCombinedImageSampler& scatterSource()    const { return *_scatterDescriptor; }
+    const DescriptorSetCombinedImageSampler& preparedSource()       const { return *_preparedDescriptor; }
+    const DescriptorSetCombinedImageSampler& depthSource()          const { return *_depthDescriptor; }
+    const DescriptorSetCombinedImageSampler& tilesSource()          const { return *_tilesDescriptor; }
+    const DescriptorSetCombinedImageSampler& blurredSource()        const { return *_blurredDescriptor; }
+    const DescriptorSetCombinedImageSampler& frontSource()          const { return *_frontDescriptor; }
+    const DescriptorSetCombinedImageSampler& masksZbufferSource()   const { return *_masksZbufferDescriptor; }
 
     static std::vector<std::vector<VkDescriptorSetLayoutBinding>> layoutBindings();
 
     static constexpr VkFormat TILES_FORMAT = VK_FORMAT_R16_SFLOAT;
 
+    // log2 of the depth, see dof_prepare.frag.
+    static constexpr VkFormat DEPTH_FORMAT = VK_FORMAT_R16_SFLOAT;
+
+    // Raw depths, see dof_composite.frag.
+    static constexpr VkFormat MASKS_ZBUFFER_FORMAT = VK_FORMAT_R32G32B32A32_SFLOAT;
+
 private:
-    void createImages(uint32_t width, uint32_t height);
+    void createImages(uint32_t width, uint32_t height, bool highQuality);
     void destroyImages();
 
     const GPU::Device& _device;
@@ -71,19 +78,19 @@ private:
 
     VkSampler _sampler = VK_NULL_HANDLE;
 
-    GPU::Image* _prepared   = nullptr;
-    GPU::Image* _highlights = nullptr;
-    GPU::Image* _tiles      = nullptr;
-    GPU::Image* _background = nullptr;
-    GPU::Image* _foreground = nullptr;
-    GPU::Image* _scatter    = nullptr;
+    GPU::Image* _prepared       = nullptr;
+    GPU::Image* _depth          = nullptr;
+    GPU::Image* _tiles          = nullptr;
+    GPU::Image* _blurred        = nullptr;
+    GPU::Image* _front          = nullptr;
+    GPU::Image* _masksZbuffer   = nullptr;
 
-    DescriptorSetCombinedImageSampler* _preparedDescriptor   = nullptr;
-    DescriptorSetCombinedImageSampler* _highlightsDescriptor = nullptr;
-    DescriptorSetCombinedImageSampler* _tilesDescriptor      = nullptr;
-    DescriptorSetCombinedImageSampler* _backgroundDescriptor = nullptr;
-    DescriptorSetCombinedImageSampler* _foregroundDescriptor = nullptr;
-    DescriptorSetCombinedImageSampler* _scatterDescriptor    = nullptr;
+    DescriptorSetCombinedImageSampler* _preparedDescriptor      = nullptr;
+    DescriptorSetCombinedImageSampler* _depthDescriptor         = nullptr;
+    DescriptorSetCombinedImageSampler* _tilesDescriptor         = nullptr;
+    DescriptorSetCombinedImageSampler* _blurredDescriptor       = nullptr;
+    DescriptorSetCombinedImageSampler* _frontDescriptor         = nullptr;
+    DescriptorSetCombinedImageSampler* _masksZbufferDescriptor  = nullptr;
 };
 
 
@@ -91,16 +98,15 @@ private:
 // Depth of field effect
 // ---------------------
 // Thin lens depth of field from the ZBuffer saved with the screenshot, at a
-// reduced resolution with max CoC tiles, in one of two modes:
-// - hybrid (default): scatter-as-gather with separate background /
-//   foreground layers, the highlights are scattered as aperture shaped
-//   sprites, as the Unreal Engine diaphragm depth of field;
-// - layered: the gather splits the samples into CoC layers composited from
-//   back to front, which handles the occlusions better, after the layered
-//   rendering of Dr. Bokeh (without the inpainting of the hidden layers).
+// reduced resolution with max CoC tiles. The gather splits the samples into
+// CoC layers composited from back to front, which handles the occlusions,
+// after the layered rendering of Dr. Bokeh (without the inpainting of the
+// hidden layers).
 // See: https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/
-//      https://dev.epicgames.com/documentation/en-us/unreal-engine/cinematic-depth-of-field-in-unreal-engine
 //      https://openaccess.thecvf.com/content/CVPR2024/html/Sheng_Dr._Bokeh_DiffeRentiable_Occlusion-aware_Bokeh_Rendering_CVPR_2024_paper.html
+//
+// Two qualities: fast, for editing, and high, for the final image (full
+// resolution up to a size, denser samples and more layers).
 // ----------------------------------------------------------------------------
 
 class DepthOfField : public IRenderPass
@@ -114,6 +120,14 @@ public:
         N_PARAMS
     };
 
+    // Sampling of the bokeh filter, see DepthOfFieldParams.
+    struct Sampling
+    {
+        float ringSpacing;
+        float maxRings;
+        float layerCount;
+    };
+
     DepthOfField(
         const GPU::Device& device,
         const GPU::PipelineCache& pipelineCache,
@@ -123,10 +137,11 @@ public:
 
     virtual ~DepthOfField();
 
-    virtual void resize(uint32_t width, uint32_t height);
+    virtual void resize(uint32_t width, uint32_t height, bool highQuality);
 
     // The input image and the ZBuffer are read at full resolution. The
-    // internal resources must have been resized to the same size.
+    // internal resources must have been resized to the same size and
+    // quality. The masks ZBuffer of the internal resources is written too.
     virtual void cmdRender(
         VkCommandBuffer commandBuffer,
         const DescriptorSetCombinedImageSampler& input,
@@ -141,14 +156,16 @@ public:
     // not grow with the image size.
 
     // Ratio between the full and the processing resolutions (power of 2).
-    static uint32_t downscale(uint32_t width, uint32_t height);
+    static uint32_t downscale(uint32_t width, uint32_t height, bool highQuality);
 
     // Largest circle of confusion radius (full resolution pixels).
     static float maxRadius(uint32_t width, uint32_t height);
 
     // Size of the max CoC tiles (processing resolution pixels): at least the
     // largest CoC radius so the 3x3 neighboring tiles cover any CoC.
-    static uint32_t tileSize(uint32_t width, uint32_t height);
+    static uint32_t tileSize(uint32_t width, uint32_t height, bool highQuality);
+
+    static Sampling sampling(bool highQuality);
 
     static constexpr VkPipelineStageFlags inputStageMask()
     {
@@ -197,26 +214,23 @@ public:
             case DOF_PARAMS:
                 return PipelineDepthOfFieldPrepare::stageFlagsForParam(PipelineDepthOfFieldPrepare::DOF_PARAMS)
                     | PipelineDepthOfFieldTiles::stageFlagsForParam(PipelineDepthOfFieldTiles::DOF_PARAMS)
-                    | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::DOF_PARAMS)
-                    | PipelineDepthOfFieldScatter::stageFlagsForParam(PipelineDepthOfFieldScatter::DOF_PARAMS)
-                    | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::DOF_PARAMS);
+                    | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::DOF_PARAMS);
             default:
                 return 0;
         }
     }
 
-    // Stage flags of the internal images descriptors.
+    // Stage flags of the internal images descriptors. The masks ZBuffer is
+    // read by the fragment shaders of the masks.
     static constexpr VkShaderStageFlags internalStageFlags()
     {
         return PipelineDepthOfFieldTiles::stageFlagsForParam(PipelineDepthOfFieldTiles::INPUT_IMAGE)
             | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_IMAGE)
+            | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_DEPTH)
             | PipelineDepthOfFieldGather::stageFlagsForParam(PipelineDepthOfFieldGather::INPUT_TILES)
-            | PipelineDepthOfFieldScatter::stageFlagsForParam(PipelineDepthOfFieldScatter::INPUT_HIGHLIGHTS)
-            | PipelineDepthOfFieldScatter::stageFlagsForParam(PipelineDepthOfFieldScatter::INPUT_IMAGE)
-            | PipelineDepthOfFieldScatter::stageFlagsForParam(PipelineDepthOfFieldScatter::INPUT_FOREGROUND)
-            | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_BACKGROUND)
-            | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_FOREGROUND)
-            | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_SCATTER);
+            | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_BLURRED)
+            | PipelineDepthOfFieldComposite::stageFlagsForParam(PipelineDepthOfFieldComposite::INPUT_FRONT)
+            | VK_SHADER_STAGE_FRAGMENT_BIT;
     }
 
     static VkImageUsageFlags internalUsage()
@@ -224,7 +238,7 @@ public:
         return PipelineDepthOfFieldPrepare::targetUsage()
             | PipelineDepthOfFieldTiles::targetUsage()
             | PipelineDepthOfFieldGather::targetUsage()
-            | PipelineDepthOfFieldScatter::targetUsage()
+            | PipelineDepthOfFieldComposite::targetUsage()
             | DescriptorSetCombinedImageSampler::imageUsage();
     }
 
@@ -232,6 +246,5 @@ private:
     PipelineDepthOfFieldPrepare*    _pipelinePrepare    = nullptr;
     PipelineDepthOfFieldTiles*      _pipelineTiles      = nullptr;
     PipelineDepthOfFieldGather*     _pipelineGather     = nullptr;
-    PipelineDepthOfFieldScatter*    _pipelineScatter    = nullptr;
     PipelineDepthOfFieldComposite*  _pipelineComposite  = nullptr;
 };

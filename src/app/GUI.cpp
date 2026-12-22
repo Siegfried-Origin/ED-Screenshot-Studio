@@ -1262,14 +1262,14 @@ void GUI::controlsPanel()
         if (sliderWithDefault("Blur",          &_settings.depthOfFieldBlur,  0.0f, 0.0f, 1.0f))   { _imageProcessingRenderer->setDepthOfFieldBlur(_settings.depthOfFieldBlur); }
         if (sliderWithDefault("Focus Range",   &_settings.depthOfFieldRange, 0.0f, 0.0f, 0.95f))  { _imageProcessingRenderer->setDepthOfFieldRange(_settings.depthOfFieldRange); }
 
-        if (ImGui::Combo("Rendering", &_settings.depthOfFieldMode, "Hybrid\0Layered\0")) {
-            _imageProcessingRenderer->setDepthOfFieldLayered(_settings.depthOfFieldMode == 1);
+        if (ImGui::Combo("Quality", &_settings.depthOfFieldQuality, "Fast\0High\0")) {
+            _imageProcessingRenderer->setDepthOfFieldHighQuality(_settings.depthOfFieldQuality == 1);
         }
 
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
             ImGui::SetTooltip(
-                "Hybrid: fast, bright highlights scattered with the aperture shape\n"
-                "Layered: depth layers composited from back to front, better occlusions, slower"
+                "Fast: reduced resolution, for editing\n"
+                "High: full resolution, smoother bokeh, slower (for the final image)"
             );
         }
 
@@ -2106,7 +2106,7 @@ void GUI::applySettings()
 
     renderer.setDepthOfFieldBlur(settings.depthOfFieldBlur);
     renderer.setDepthOfFieldRange(settings.depthOfFieldRange);
-    renderer.setDepthOfFieldLayered(settings.depthOfFieldMode == 1);
+    renderer.setDepthOfFieldHighQuality(settings.depthOfFieldQuality == 1);
     renderer.setApertureBladeCount(settings.apertureBlades ? settings.apertureBladeCount : 0);
     renderer.setApertureRotation(settings.apertureRotation);
     renderer.setApertureBladeCurvature(settings.apertureCurvature);

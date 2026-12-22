@@ -137,9 +137,10 @@ public:
     void setApertureRotation(float degrees);
     void setApertureBladeCurvature(float curvature);
 
-    // Rendering of the depth of field: hybrid (gather with scattered
-    // highlights, default) or layered (better occlusions, slower).
-    void setDepthOfFieldLayered(bool layered);
+    // Quality of the depth of field: fast (default) for editing, or high for
+    // the final image (full resolution up to a size, denser samples and more
+    // layers, slower). It is not reset by setDefaultParameters().
+    void setDepthOfFieldHighQuality(bool highQuality);
 
     // Fog between the camera and the geometry, available when the document has
     // a ZBuffer.
@@ -186,7 +187,7 @@ public:
     int   apertureBladeCount()  const { return (int)_depthOfFieldParams.bladeCount; }
     float apertureRotation()    const { return _apertureRotation; }
     float apertureBladeCurvature() const { return _depthOfFieldParams.bladeCurvature; }
-    bool  depthOfFieldLayered() const { return _depthOfFieldParams.layered > 0.5f; }
+    bool  depthOfFieldHighQuality() const { return _depthOfFieldHighQuality; }
 
     // targetDisplay: optional, the LDR target with the highlights of a HDR
     // display (HDR_DISPLAY_FORMAT).
@@ -211,6 +212,15 @@ private:
     void uploadToneMappingParams();
     void uploadMixParams();
     void uploadDepthOfFieldParams();
+
+    // Depth of field parameters and resources that depend on the quality.
+    void setDepthOfFieldSampling();
+    void resizeDepthOfField();
+
+    // ZBuffer of the masks: after the depth of field, it also describes the
+    // blurred edges of the objects (see DepthOfFieldResources).
+    const DescriptorSetCombinedImageSampler& masksZbufferDescriptor() const;
+    GPU::Image& masksZbuffer() const;
     void uploadLensParams();
     void uploadColorGradingParams();
     void uploadFinishingParams();
@@ -351,6 +361,9 @@ private:
 
     // Aperture rotation requested through setApertureRotation(), in degrees.
     float _apertureRotation = 0.0f;
+
+    // Quality requested through setDepthOfFieldHighQuality().
+    bool _depthOfFieldHighQuality = false;
 
     // Fog resources
     DepthFogParams _depthFogParams = {};

@@ -8,14 +8,15 @@
 #include <array>
 
 
-// Scatter-as-gather bokeh filter, renders the blurred background and
-// foreground layers at the processing resolution.
+// Layered bokeh filter, renders the blurred layers composited together, and
+// the layers in front of each pixel, at the processing resolution.
 class PipelineDepthOfFieldGather : public IPipelineQuad
 {
 public:
     enum Params
     {
         INPUT_IMAGE = 0,
+        INPUT_DEPTH,
         INPUT_TILES,
         DOF_PARAMS,
         N_PARAMS
@@ -31,16 +32,18 @@ public:
     void cmdRender(
         VkCommandBuffer commandBuffer,
         const DescriptorSetCombinedImageSampler& input,
+        const DescriptorSetCombinedImageSampler& depth,
         const DescriptorSetCombinedImageSampler& tiles,
         const DescriptorSetUniformBuffer& dofParams,
-        VkImageView targetBackground,
-        VkImageView targetForeground
+        VkImageView targetColor,
+        VkImageView targetFront
     ) const;
 
     static constexpr VkShaderStageFlags stageFlagsForParam(Params param)
     {
         switch (param) {
             case INPUT_IMAGE:   return VK_SHADER_STAGE_FRAGMENT_BIT;
+            case INPUT_DEPTH:   return VK_SHADER_STAGE_FRAGMENT_BIT;
             case INPUT_TILES:   return VK_SHADER_STAGE_FRAGMENT_BIT;
             case DOF_PARAMS:    return VK_SHADER_STAGE_FRAGMENT_BIT;
             default:            return 0;

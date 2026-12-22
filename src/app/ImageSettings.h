@@ -80,8 +80,8 @@ struct ImageSettings
     float depthOfFieldBlur  = 0.0f;
     float depthOfFieldRange = 0.0f;
 
-    // Depth of field rendering: 0 hybrid, 1 layered.
-    int depthOfFieldMode    = 0;
+    // Depth of field quality: 0 fast, 1 high.
+    int depthOfFieldQuality = 0;
 
     // Aperture shape: polygonal (blades) or circular.
     bool apertureBlades     = true;

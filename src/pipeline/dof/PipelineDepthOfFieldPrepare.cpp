@@ -10,12 +10,13 @@ PipelineDepthOfFieldPrepare::PipelineDepthOfFieldPrepare(
     const GPU::Device& device,
     const GPU::PipelineCache& pipelineCache,
     VkFormat outputFormat,
+    VkFormat depthFormat,
     const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags)
     : IPipelineQuad(
         "PipelineDepthOfFieldPrepare",
         device,
         pipelineCache,
-        { outputFormat, outputFormat },
+        { outputFormat, depthFormat },
         dof_prepare_frag_size,
         dof_prepare_frag,
         {
@@ -37,7 +38,7 @@ void PipelineDepthOfFieldPrepare::cmdRender(
     const DescriptorSetCombinedImageSampler& zbuffer,
     const DescriptorSetUniformBuffer& dofParams,
     VkImageView targetColor,
-    VkImageView targetHighlights) const
+    VkImageView targetDepth) const
 {
     for (const auto& [set, descriptorSet] : std::vector<std::pair<uint32_t, const IDescriptorSet*>>{
         { SET_IMAGE,   &input },
@@ -59,7 +60,7 @@ void PipelineDepthOfFieldPrepare::cmdRender(
     for (size_t i = 0; i < colorAttachmentInfos.size(); i++) {
         colorAttachmentInfos[i] = {
             VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, nullptr,   // sType, pNext
-            (i == 0) ? targetColor : targetHighlights,              // imageView
+            (i == 0) ? targetColor : targetDepth,                   // imageView
             targetLayout(),                                         // imageLayout
 
             VK_RESOLVE_MODE_NONE,                                   // resolveMode

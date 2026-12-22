@@ -392,7 +392,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _depthOfFieldParams.bladeRotation = 0.0f;
     _depthOfFieldParams.bladeCurvature = 0.0f;
     _depthOfFieldParams.apertureAreaRatio = 1.0f;
-    _depthOfFieldParams.layered = 0.0f;
+    setDepthOfFieldSampling();
 
     setDefaultParameters();
 }
@@ -495,9 +495,6 @@ void ImageProcessingRenderer::setDocument(Document& document)
     _pipelineBloom              ->resize(document.width(), document.height());
     _bloomResources             ->resize(document.width(), document.height());
 
-    _pipelineDepthOfField       ->resize(document.width(), document.height());
-    _depthOfFieldResources      ->resize(document.width(), document.height());
-
     _pipelineGlare              ->resize(document.width(), document.height());
     _glareResources             ->resize(document.width(), document.height());
     _pipelineLensComposite      ->resize(document.width(), document.height());
@@ -510,9 +507,7 @@ void ImageProcessingRenderer::setDocument(Document& document)
     _pipelineMaskOverlayHDR     ->resize(document.width(), document.height());
     _brushMasks                 ->resize(document.width(), document.height());
 
-    _depthOfFieldParams.maxRadius = DepthOfField::maxRadius(document.width(), document.height());
-    _depthOfFieldParams.downscale = (float)DepthOfField::downscale(document.width(), document.height());
-    _depthOfFieldParams.tileSize  = (float)DepthOfField::tileSize(document.width(), document.height());
+    resizeDepthOfField();
 
     setDefaultParameters();
 }
@@ -801,10 +796,58 @@ void ImageProcessingRenderer::setApertureBladeCurvature(float curvature)
 }
 
 
-void ImageProcessingRenderer::setDepthOfFieldLayered(bool layered)
+void ImageProcessingRenderer::setDepthOfFieldHighQuality(bool highQuality)
 {
-    _depthOfFieldParams.layered = layered ? 1.0f : 0.0f;
+    if (highQuality == _depthOfFieldHighQuality) {
+        return;
+    }
+
+    _depthOfFieldHighQuality = highQuality;
+
+    setDepthOfFieldSampling();
+
+    // The processing resolution changes with the quality. Its images may
+    // still be used by the last frame.
+    if (_width > 0 && _height > 0) {
+        vkDeviceWaitIdle(_device.device());
+        resizeDepthOfField();
+    }
+
     uploadDepthOfFieldParams();
+}
+
+
+const DescriptorSetCombinedImageSampler& ImageProcessingRenderer::masksZbufferDescriptor() const
+{
+    return depthOfFieldEnabled() ? _depthOfFieldResources->masksZbufferSource() : *_imageZbufferDescriptor;
+}
+
+
+GPU::Image& ImageProcessingRenderer::masksZbuffer() const
+{
+    return depthOfFieldEnabled() ? _depthOfFieldResources->masksZbuffer() : *_inputZbuffer;
+}
+
+
+void ImageProcessingRenderer::setDepthOfFieldSampling()
+{
+    const DepthOfField::Sampling sampling = DepthOfField::sampling(_depthOfFieldHighQuality);
+
+    _depthOfFieldParams.ringSpacing = sampling.ringSpacing;
+    _depthOfFieldParams.maxRings    = sampling.maxRings;
+    _depthOfFieldParams.layerCount  = sampling.layerCount;
+}
+
+
+void ImageProcessingRenderer::resizeDepthOfField()
+{
+    _pipelineDepthOfField   ->resize(_width, _height, _depthOfFieldHighQuality);
+    _depthOfFieldResources  ->resize(_width, _height, _depthOfFieldHighQuality);
+
+    _depthOfFieldParams.maxRadius = DepthOfField::maxRadius(_width, _height);
+    _depthOfFieldParams.downscale = (float)DepthOfField::downscale(_width, _height, _depthOfFieldHighQuality);
+    _depthOfFieldParams.tileSize  = (float)DepthOfField::tileSize(_width, _height, _depthOfFieldHighQuality);
+    _depthOfFieldParams.blurRadius = _depthOfFieldBlur * _depthOfFieldParams.maxRadius;
 }
 
 
@@ -1111,8 +1154,6 @@ void ImageProcessingRenderer::setDefaultParameters()
     setApertureRotation (0.0f);
     setApertureBladeCurvature(0.0f);
 
-    setDepthOfFieldLayered(false);
-
     // Set default fog parameters
     setFogAmount    (0.0f);
     setFogDistance  (0.5f);
@@ -1398,7 +1439,9 @@ void ImageProcessingRenderer::cmdRender(
 
         // Bound even when they are not used. The input image takes the place
         // of the missing ones, see setDocument().
-        for (GPU::Image* input : { _luminanceLayers, _inputImage, _inputZbuffer, _brushMasks->image() }) {
+        GPU::Image* masksZbufferImage = _inputZbuffer ? &masksZbuffer() : nullptr;
+
+        for (GPU::Image* input : { _luminanceLayers, _inputImage, masksZbufferImage, _brushMasks->image() }) {
             if (input) {
                 input->cmdBarrierTransition(
                     commandBuffer,
@@ -1422,7 +1465,7 @@ void ImageProcessingRenderer::cmdRender(
             *_luminanceLayersDescriptor,
             *_standardAdjustmentsParamsDescriptor,
             *_localMasksParamsDescriptor,
-            *_imageZbufferDescriptor,
+            masksZbufferDescriptor(),
             *_brushMasksDescriptor,
             dst.imageView()
         );
@@ -1532,7 +1575,7 @@ void ImageProcessingRenderer::cmdRender(
         pipeline.cmdRender(
             commandBuffer,
             *_localMasksParamsDescriptor,
-            *_imageZbufferDescriptor,
+            masksZbufferDescriptor(),
             *_brushMasksDescriptor,
             target.targetView()
         );

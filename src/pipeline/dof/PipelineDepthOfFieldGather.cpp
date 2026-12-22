@@ -20,6 +20,7 @@ PipelineDepthOfFieldGather::PipelineDepthOfFieldGather(
         dof_gather_frag,
         {
             DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_IMAGE]),
+            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_DEPTH]),
             DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_TILES]),
             DescriptorSetUniformBuffer::       layoutBindings(stageFlags[DOF_PARAMS])
         }
@@ -34,13 +35,15 @@ PipelineDepthOfFieldGather::PipelineDepthOfFieldGather(
 void PipelineDepthOfFieldGather::cmdRender(
     VkCommandBuffer commandBuffer,
     const DescriptorSetCombinedImageSampler& input,
+    const DescriptorSetCombinedImageSampler& depth,
     const DescriptorSetCombinedImageSampler& tiles,
     const DescriptorSetUniformBuffer& dofParams,
-    VkImageView targetBackground,
-    VkImageView targetForeground) const
+    VkImageView targetColor,
+    VkImageView targetFront) const
 {
     for (const auto& [set, descriptorSet] : std::vector<std::pair<uint32_t, const IDescriptorSet*>>{
         { SET_IMAGE,  &input },
+        { SET_DEPTH,  &depth },
         { SET_TILES,  &tiles },
         { SET_PARAMS, &dofParams }
     }) {
@@ -59,7 +62,7 @@ void PipelineDepthOfFieldGather::cmdRender(
     for (size_t i = 0; i < colorAttachmentInfos.size(); i++) {
         colorAttachmentInfos[i] = {
             VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, nullptr,   // sType, pNext
-            (i == 0) ? targetBackground : targetForeground,         // imageView
+            (i == 0) ? targetColor : targetFront,                   // imageView
             targetLayout(),                                         // imageLayout
 
             VK_RESOLVE_MODE_NONE,                                   // resolveMode

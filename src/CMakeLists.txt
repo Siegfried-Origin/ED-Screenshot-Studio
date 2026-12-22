@@ -50,8 +50,6 @@ set(SHADERS
     shader/dof/dof_prepare.frag
     shader/dof/dof_tiles.frag
     shader/dof/dof_gather.frag
-    shader/dof/dof_scatter.vert
-    shader/dof/dof_scatter.frag
     shader/dof/dof_composite.frag
 
     shader/histogram/histogram.comp
@@ -121,7 +119,6 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/dof/PipelineDepthOfFieldComposite.cpp
     pipeline/dof/PipelineDepthOfFieldGather.cpp
     pipeline/dof/PipelineDepthOfFieldPrepare.cpp
-    pipeline/dof/PipelineDepthOfFieldScatter.cpp
     pipeline/dof/PipelineDepthOfFieldTiles.cpp
 
     pipeline/lens/PipelineGlarePrepare.cpp

@@ -10,21 +10,20 @@ PipelineDepthOfFieldComposite::PipelineDepthOfFieldComposite(
     const GPU::Device& device,
     const GPU::PipelineCache& pipelineCache,
     VkFormat outputFormat,
+    VkFormat masksZbufferFormat,
     const std::array<VkShaderStageFlags, N_PARAMS>& stageFlags)
     : IPipelineQuad(
         "PipelineDepthOfFieldComposite",
         device,
         pipelineCache,
-        { outputFormat },
+        { outputFormat, masksZbufferFormat },
         dof_composite_frag_size,
         dof_composite_frag,
         {
             DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_IMAGE]),
             DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_ZBUFFER]),
-            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_BACKGROUND]),
-            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_FOREGROUND]),
-            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_SCATTER]),
-            DescriptorSetUniformBuffer::       layoutBindings(stageFlags[DOF_PARAMS])
+            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_BLURRED]),
+            DescriptorSetCombinedImageSampler::layoutBindings(stageFlags[INPUT_FRONT])
         }
     )
 {
@@ -38,19 +37,16 @@ void PipelineDepthOfFieldComposite::cmdRender(
     VkCommandBuffer commandBuffer,
     const DescriptorSetCombinedImageSampler& input,
     const DescriptorSetCombinedImageSampler& zbuffer,
-    const DescriptorSetCombinedImageSampler& background,
-    const DescriptorSetCombinedImageSampler& foreground,
-    const DescriptorSetCombinedImageSampler& scatter,
-    const DescriptorSetUniformBuffer& dofParams,
-    VkImageView target) const
+    const DescriptorSetCombinedImageSampler& blurred,
+    const DescriptorSetCombinedImageSampler& front,
+    VkImageView target,
+    VkImageView targetMasksZbuffer) const
 {
     for (const auto& [set, descriptorSet] : std::vector<std::pair<uint32_t, const IDescriptorSet*>>{
         { SET_IMAGE,      &input },
         { SET_ZBUFFER,    &zbuffer },
-        { SET_BACKGROUND, &background },
-        { SET_FOREGROUND, &foreground },
-        { SET_SCATTER,    &scatter },
-        { SET_PARAMS,     &dofParams }
+        { SET_BLURRED,    &blurred },
+        { SET_FRONT,      &front }
     }) {
         descriptorSet->bind(
             commandBuffer,
@@ -62,20 +58,24 @@ void PipelineDepthOfFieldComposite::cmdRender(
 
     cmdBindPipeline(commandBuffer);
 
-    const VkRenderingAttachmentInfo colorAttachmentInfo = {
-        VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, nullptr,   // sType, pNext
-        target,                                                 // imageView
-        targetLayout(),                                         // imageLayout
+    std::array<VkRenderingAttachmentInfo, 2> colorAttachmentInfos;
 
-        VK_RESOLVE_MODE_NONE,                                   // resolveMode
-        VK_NULL_HANDLE,                                         // resolveImageView
-        VK_IMAGE_LAYOUT_UNDEFINED,                              // resolveImageLayout
+    for (size_t i = 0; i < colorAttachmentInfos.size(); i++) {
+        colorAttachmentInfos[i] = {
+            VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, nullptr,   // sType, pNext
+            (i == 0) ? target : targetMasksZbuffer,                 // imageView
+            targetLayout(),                                         // imageLayout
 
-        VK_ATTACHMENT_LOAD_OP_DONT_CARE,                        // loadOp
-        VK_ATTACHMENT_STORE_OP_STORE,                           // storeOp
+            VK_RESOLVE_MODE_NONE,                                   // resolveMode
+            VK_NULL_HANDLE,                                         // resolveImageView
+            VK_IMAGE_LAYOUT_UNDEFINED,                              // resolveImageLayout
 
-        {0.f, 0.f, 0.f, 1.f}
-    };
+            VK_ATTACHMENT_LOAD_OP_DONT_CARE,                        // loadOp
+            VK_ATTACHMENT_STORE_OP_STORE,                           // storeOp
+
+            {0.f, 0.f, 0.f, 0.f}
+        };
+    }
 
     const VkRenderingInfo renderingInfo = {
         VK_STRUCTURE_TYPE_RENDERING_INFO, nullptr, 0,           // sType, pNext, flags
@@ -84,7 +84,8 @@ void PipelineDepthOfFieldComposite::cmdRender(
             _renderingExtent,                                   // extent
         },
         1, 0,                                                   // layerCount, viewMask
-        1, &colorAttachmentInfo,                                // colorAttachmentCount, pColorAttachments
+        (uint32_t)colorAttachmentInfos.size(),                  // colorAttachmentCount
+        colorAttachmentInfos.data(),                            // pColorAttachments
         nullptr,                                                // pDepthAttachment
         nullptr                                                 // pStencilAttachment
     };

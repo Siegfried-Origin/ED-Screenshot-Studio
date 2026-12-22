@@ -77,8 +77,12 @@ struct DepthOfFieldParams
     // Area of the aperture relative to the disc of the same radius.
     float apertureAreaRatio;
 
-    // Rendering mode: 0 = hybrid (gather + scattered highlights), 1 = layered.
-    float layered;
+    // Quality of the bokeh filter: smallest spacing between the rings of
+    // samples (processing resolution pixels), largest number of rings and
+    // number of CoC layers (odd, at most DOF_MAX_LAYER_COUNT).
+    float ringSpacing;
+    float maxRings;
+    float layerCount;
 };
 
 
