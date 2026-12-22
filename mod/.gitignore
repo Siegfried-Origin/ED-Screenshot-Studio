@@ -1,0 +1,11 @@
+build/
+out/
+.vs/
+CMakeSettings.json
+CMakeUserPresets.json
+
+# Local test scripts
+*Local.bat
+
+# Installer output
+installer/Output/
