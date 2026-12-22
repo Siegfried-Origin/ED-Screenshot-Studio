@@ -443,6 +443,11 @@ private:
     // the masks panel opens the first time.
     int _controlsFocusFrames = 0;
 
+    // Tools which were on in the last frame. The controls panel shows their
+    // settings when they start.
+    bool _cropWasActive = false;
+    bool _retouchWasActive = false;
+
     EditHistory _history;
     double _lastEditTime = 0.0;
     bool _showHistory = false;

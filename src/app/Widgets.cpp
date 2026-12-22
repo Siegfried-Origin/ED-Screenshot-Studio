@@ -1,5 +1,7 @@
 #include <app/Widgets.h>
 
+#include <imgui_internal.h>
+
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -417,6 +419,15 @@ void sameLineIfFits(const char* buttonLabel)
     if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right) {
         ImGui::SameLine();
     }
+}
+
+
+void hideDockCloseButton()
+{
+    ImGuiWindowClass windowClass;
+    windowClass.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoCloseButton;
+
+    ImGui::SetNextWindowClass(&windowClass);
 }
 
 

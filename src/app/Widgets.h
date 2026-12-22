@@ -50,6 +50,10 @@ void hintText(const char* text);
 // below it.
 void sameLineIfFits(const char* buttonLabel);
 
+// Hides the close button at the right of the tabs of the next window: its own tab
+// already has one.
+void hideDockCloseButton();
+
 // Tooltip of the last item, also shown when it is disabled.
 void itemTooltip(const char* text);
 

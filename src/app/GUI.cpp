@@ -1212,6 +1212,19 @@ void GUI::shortcuts()
 
 void GUI::controlsPanel()
 {
+    // The settings of the tools are at the top of the panel.
+    const bool toolStarted =
+        (_imageViewer.cropMode() && !_cropWasActive) ||
+        (_retouchMode && !_retouchWasActive);
+
+    _cropWasActive = _imageViewer.cropMode();
+    _retouchWasActive = _retouchMode;
+
+    if (toolStarted) {
+        ImGui::SetNextWindowFocus();
+        ImGui::SetNextWindowScroll(ImVec2(-1.0f, 0.0f));
+    }
+
     if (ImGui::Begin(trLabel("Controls"))) {
         // Tighter than the other windows: the basic settings must fit without
         // scrolling.
@@ -2467,6 +2480,8 @@ void GUI::historyPanel()
     if (const ImGuiWindow* controls = ImGui::FindWindowByName("Controls")) {
         ImGui::SetNextWindowDockID(controls->DockId, ImGuiCond_FirstUseEver);
     }
+
+    hideDockCloseButton();
 
     if (ImGui::Begin(trLabel("History"), &_showHistory)) {
         if (!documentReady()) {

@@ -112,6 +112,12 @@ void GUIBase::run()
             }
 
             ImGui_ImplSDL3_ProcessEvent(&event);
+
+            // The keys of a shortcut may all be released before the end of a
+            // slow frame: this frame must see it with its modifiers.
+            if (event.type == SDL_EVENT_KEY_DOWN && (event.key.mod & SDL_KMOD_CTRL) && !event.key.repeat) {
+                break;
+            }
         }
 
         if (_liveResizeException) {

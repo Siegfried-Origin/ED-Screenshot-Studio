@@ -70,11 +70,7 @@ void GUI::libraryPanel()
 
     LibraryPanel::Action action = LibraryPanel::Action::None;
 
-    // The tab already has a close button.
-    ImGuiWindowClass libraryClass;
-    libraryClass.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoCloseButton;
-
-    ImGui::SetNextWindowClass(&libraryClass);
+    hideDockCloseButton();
 
     const bool open = ImGui::Begin(trLabel("Library"), &_showLibrary);
 
