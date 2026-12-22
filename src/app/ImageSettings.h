@@ -123,6 +123,11 @@ struct ImageSettings
     // point, the crop and the retouched spots.
     ImageSettings withAdjustmentsOf(const ImageSettings& other) const;
 
+    // The same, but also keeping what was made for this image: antialiasing,
+    // depth of field, fog, local masks and cutout. For the built-in presets,
+    // which only change the look.
+    ImageSettings withLookOf(const ImageSettings& other) const;
+
     bool operator==(const ImageSettings& other) const;
     bool operator!=(const ImageSettings& other) const { return !(*this == other); }
 };

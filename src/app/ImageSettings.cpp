@@ -660,6 +660,21 @@ ImageSettings ImageSettings::withAdjustmentsOf(const ImageSettings& other) const
 }
 
 
+ImageSettings ImageSettings::withLookOf(const ImageSettings& other) const
+{
+    ImageSettings settings = withAdjustmentsOf(other);
+
+    copyGroup(SettingsGroup::DepthOfField, *this, settings);
+    copyGroup(SettingsGroup::Fog, *this, settings);
+    copyGroup(SettingsGroup::Cutout, *this, settings);
+
+    settings.antialiasing = antialiasing;
+    settings.masks = masks;
+
+    return settings;
+}
+
+
 bool ImageSettings::operator==(const ImageSettings& other) const
 {
     bool same = true;

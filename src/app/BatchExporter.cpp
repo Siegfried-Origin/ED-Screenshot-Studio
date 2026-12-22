@@ -313,7 +313,7 @@ void BatchExporter::exportItem(Context& context, const Item& item, const Job& jo
     parseSettings(io::Image::load_settings(item.source), settings);
 
     if (job.preset) {
-        settings = settings.withAdjustmentsOf(*job.preset);
+        settings = job.presetIsLook ? settings.withLookOf(*job.preset) : settings.withAdjustmentsOf(*job.preset);
     }
 
     viewer.setCropState(settings.crop);

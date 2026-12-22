@@ -502,6 +502,7 @@ void GUI::startBatchExport()
 
         if (_batchBuiltInPreset != nullptr) {
             job.preset = _batchBuiltInPreset->settings;
+            job.presetIsLook = true;
         }
         else if (!_batchPreset.empty()) {
             job.preset = _presets.load(_batchPreset);

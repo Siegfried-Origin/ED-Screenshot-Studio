@@ -49,6 +49,9 @@ public:
         // is kept.
         std::optional<ImageSettings> preset;
 
+        // The preset only changes the look, see ImageSettings::withLookOf().
+        bool presetIsLook = false;
+
         ExportSettings settings;
     };
 

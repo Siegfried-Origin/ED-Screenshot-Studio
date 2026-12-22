@@ -2509,7 +2509,8 @@ void GUI::presetsMenu()
 
     for (const BuiltInPreset& preset : builtInPresets()) {
         if (ImGui::Selectable(trLabel(preset.name), false, ready ? 0 : ImGuiSelectableFlags_Disabled)) {
-            setAdjustments(preset.settings, std::string("Built-in preset: ") + preset.name);
+            _editName = std::string("Built-in preset: ") + preset.name;
+            setSettings(_settings.withLookOf(preset.settings));
         }
     }
 
