@@ -42,7 +42,7 @@ jobs:
           curl.exe --fail --silent --show-error --location --retry 3 --output $setup $url
           if ($LASTEXITCODE) { throw "Failed to download the Vulkan SDK" }
 
-          $install = Start-Process $setup -Wait -PassThru -ArgumentList '--root', $sdk, '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'copy_only=1'
+          $install = Start-Process $setup -Wait -PassThru -ArgumentList '--root', $sdk, '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'com.lunarg.vulkan.glm', 'copy_only=1'
           if ($install.ExitCode) { throw "Failed to install the Vulkan SDK" }
 
           "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
