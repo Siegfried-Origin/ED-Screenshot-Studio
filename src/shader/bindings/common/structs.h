@@ -44,6 +44,9 @@ struct MixParams
 };
 
 
+// Depth and space masks blurred with the image by the depth of field.
+#define DOF_MASKS_MAX 4
+
 struct DepthOfFieldParams
 {
     // Raw ZBuffer depth at the focus point, > 0. The ZBuffer of Elite
@@ -85,6 +88,18 @@ struct DepthOfFieldParams
     float ringSpacing;
     float maxRings;
     float layerCount;
+
+    // The vec4 below start at a multiple of 16 bytes.
+    float padding0;
+    float padding1;
+    float padding2;
+
+    // Depth and space masks blurred with the image, so they follow the
+    // blurred objects (see dof_gather.frag): LOCAL_MASK_* type of each one
+    // (< 0 for none) and its shape (see LocalMaskParams::shape). A local mask
+    // uses the one of its channel.
+    vec4 masksType;
+    vec4 masksShape[DOF_MASKS_MAX];
 };
 
 
@@ -256,7 +271,8 @@ struct LocalMaskParams
     // One of the LOCAL_MASK_* values.
     int type;
 
-    // Channel of a painted mask.
+    // Channel of a painted mask, or of a depth or space mask blurred by the
+    // depth of field (see DepthOfFieldParams::masksType), < 0 for none.
     int channel;
 
     // 1 to apply the adjustments outside of the mask, 0 otherwise.

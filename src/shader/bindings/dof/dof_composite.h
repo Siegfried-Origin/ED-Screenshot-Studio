@@ -29,19 +29,11 @@ layout(set = SET_BLURRED, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform samp
 #endif
 
 
-#define SET_EDGES 3
+#define SET_MASKS 3
 #include "../common/set_combined_image_sampler.h"
 
 #ifndef __cplusplus
-layout(set = SET_EDGES, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_edges;
-#endif
-
-
-#define SET_DEPTH 4
-#include "../common/set_combined_image_sampler.h"
-
-#ifndef __cplusplus
-layout(set = SET_DEPTH, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_depth;
+layout(set = SET_MASKS, binding = BINDING_COMBINED_IMAGE_SAMPLER) uniform sampler2D i_masks;
 #endif
 
 

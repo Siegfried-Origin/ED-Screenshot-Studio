@@ -410,6 +410,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _depthOfFieldParams.bladeRotation = 0.0f;
     _depthOfFieldParams.bladeCurvature = 0.0f;
     _depthOfFieldParams.apertureAreaRatio = 1.0f;
+    _depthOfFieldParams.masksType = glm::vec4(-1.0f);
     setDepthOfFieldSampling();
 
     setDefaultParameters();
@@ -929,6 +930,12 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
     std::vector<LocalMaskParams> cutoutMasks;
     int channel = 0;
 
+    // The depth and space masks in use are blurred with the image by the
+    // depth of field, up to DOF_MASKS_MAX of them.
+    glm::vec4 dofMasksType(-1.0f);
+    glm::vec4 dofMasksShape[DOF_MASKS_MAX] = {};
+    int dofChannel = 0;
+
     for (size_t i = 0; i < masks.size(); ++i) {
         const LocalMask& mask = masks[i];
         const bool isBrush = mask.type == LOCAL_MASK_BRUSH;
@@ -943,10 +950,18 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
             _brushMasks->requireImage();
         }
 
-        const LocalMaskParams params = localMaskParams(mask, isBrush ? channel++ : 0);
+        LocalMaskParams params = localMaskParams(mask, isBrush ? channel++ : -1);
 
         if (mask.needsZBuffer() && _inputZbuffer == nullptr) {
             continue;
+        }
+
+        const bool inUse = mask.enabled && mask.amount > 0.0f && mask.hasAdjustments();
+
+        if (mask.needsZBuffer() && (inUse || (int)i == overlay) && dofChannel < DOF_MASKS_MAX) {
+            dofMasksType[dofChannel] = (float)mask.type;
+            dofMasksShape[dofChannel] = params.shape;
+            params.channel = dofChannel++;
         }
 
         if ((int)i == overlay) {
@@ -956,7 +971,7 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
         }
 
         // The masks without effect cost nothing.
-        if (mask.enabled && mask.amount > 0.0f && mask.hasAdjustments() && _localMasksParams.count < LOCAL_MASKS_MAX) {
+        if (inUse && _localMasksParams.count < LOCAL_MASKS_MAX) {
             _localMasksParams.masks[_localMasksParams.count++] = params;
             _localMasksUseLayers |= mask.hasLocalToneAdjustments();
         }
@@ -974,6 +989,25 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
 
     std::memcpy(_mappedLocalMasksParams, &_localMasksParams, sizeof(LocalMasksParams));
     _needsRender = true;
+
+    // Only a change of the blurred masks renders the depth of field again,
+    // not a change of their adjustments.
+    bool dofMasksChanged = dofMasksType != _depthOfFieldParams.masksType;
+
+    for (int i = 0; i < DOF_MASKS_MAX; ++i) {
+        dofMasksChanged |= dofMasksShape[i] != _depthOfFieldParams.masksShape[i];
+        _depthOfFieldParams.masksShape[i] = dofMasksShape[i];
+    }
+
+    _depthOfFieldParams.masksType = dofMasksType;
+
+    if (dofMasksChanged) {
+        std::memcpy(_mappedDepthOfFieldParams, &_depthOfFieldParams, sizeof(DepthOfFieldParams));
+
+        if (depthOfFieldEnabled()) {
+            invalidateScene();
+        }
+    }
 }
 
 

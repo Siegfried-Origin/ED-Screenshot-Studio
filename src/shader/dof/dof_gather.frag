@@ -3,10 +3,11 @@
 layout(location = 0) in vec2 i_uv;
 
 layout(location = 0) out vec4 o_color;
-layout(location = 1) out vec4 o_edges;
+layout(location = 1) out vec4 o_masks;
 
 #include "bindings/dof/dof_gather.h"
 #include "dof/dof_common.glsl"
+#include "masks/depth_range.glsl"
 
 
 // Bokeh filter at the processing resolution, with the layered rendering of
@@ -27,9 +28,10 @@ layout(location = 1) out vec4 o_edges;
 // Output:
 // - o_color: rgb = blurred color without the in focus layers, a = part of
 //   the in focus layers, taken from the full resolution image.
-// - o_edges: blurred edges of the other objects than this pixel's one, which
-//   its depth does not describe (see dof_composite.frag): r = log2 of their
-//   depth premultiplied by their coverage, g = their coverage.
+// - o_masks: depth and space masks of the channels 0 to 3 (see
+//   DepthOfFieldParams::masksType), blurred with the image, without the in
+//   focus layers: their part of the mask comes from the full resolution
+//   ZBuffer (see local_masks.glsl).
 
 
 // Layers whose CoC is under this radius (processing resolution pixels) are
@@ -44,6 +46,24 @@ float layer_coc(int layer, int centerLayer, float maxCoc)
 {
     const float t = float(layer - centerLayer) / float(centerLayer);
     return sign(t) * t * t * maxCoc;
+}
+
+
+// Coverage of the depth and space masks blurred with the image, for the
+// log2 of a depth.
+vec4 masks_coverage(float logDepth)
+{
+    const float depth = (logDepth <= SKY_LOG_DEPTH) ? 0.f : exp2(logDepth);
+
+    vec4 coverage = vec4(0.f);
+
+    for (int i = 0; i < DOF_MASKS_MAX; i++) {
+        if (_dof.params.masksType[i] >= 0.f) {
+            coverage[i] = depthRangeCoverage(depth, int(_dof.params.masksType[i]), _dof.params.masksShape[i]);
+        }
+    }
+
+    return coverage;
 }
 
 
@@ -62,7 +82,6 @@ void main()
     const vec2 texelSize = 1.f / vec2(size);
     const ivec2 pixel = ivec2(gl_FragCoord.xy);
     const float cocCenter = texelFetch(i_image, pixel, 0).a;
-    const float ownLogDepth = texelFetch(i_depth, pixel, 0).r;
 
     // Largest CoC which can reach this pixel: the max CoC of the 3x3
     // neighboring tiles (tiles are at least as large as the CoC limit).
@@ -80,7 +99,7 @@ void main()
     // Nothing blurry around: the pixel is in focus.
     if (radius < 0.5f) {
         o_color = vec4(0.f, 0.f, 0.f, 1.f);
-        o_edges = vec4(0.f);
+        o_masks = vec4(0.f);
         return;
     }
 
@@ -103,20 +122,18 @@ void main()
     const int lastLayer = 2 * centerLayer;
 
     // Accumulators: rgb = sum of colors in the layer, a = sum of weights.
-    // Edges: samples of other objects than this pixel's one, x = sum of
-    // weights, y = log2 depth of the nearest one. Several objects can share
-    // a layer (a planet and the sky): an average of their depths would be a
-    // depth between them, where none is.
     // Hidden: part of the layer from the background hidden behind the
     // visible image, rgb = sum of colors, a = sum of weights.
+    // Masks: sum of the weighted masks coverages, without the visible samples
+    // of the in focus layers.
     vec4 layers[DOF_MAX_LAYER_COUNT];
-    vec2 layersEdges[DOF_MAX_LAYER_COUNT];
     vec4 layersHidden[DOF_MAX_LAYER_COUNT];
+    vec4 layersMasks[DOF_MAX_LAYER_COUNT];
 
     for (int i = 0; i <= lastLayer; i++) {
         layers[i] = vec4(0.f);
-        layersEdges[i] = vec2(0.f, SKY_LOG_DEPTH);
         layersHidden[i] = vec4(0.f);
+        layersMasks[i] = vec4(0.f);
     }
 
     for (int iRing = 0; iRing <= nRings; iRing++) {
@@ -155,7 +172,7 @@ void main()
                 const vec3 sampleColor = isHidden ? hiddenSample.rgb : textureLod(i_image, uv, 0.f).rgb;
                 const float sampleCoc = isHidden ? hiddenSample.a : texelFetch(i_image, texel, 0).a;
                 const float logDepth = isHidden ? hidden.x : texelFetch(i_depth, texel, 0).r;
-                const float edge = depth_edge(logDepth, ownLogDepth);
+                const vec4 sampleMasks = masks_coverage(logDepth);
 
                 // The sample belongs to the two layers closest to its CoC.
                 const float position = layer_position(sampleCoc, centerLayer, maxCoc);
@@ -184,10 +201,8 @@ void main()
                         layersHidden[i] += vec4(sampleColor, 1.f) * w;
                     }
 
-                    // The masks keep one depth for the edges: the hidden
-                    // background, a guess, would mix the objects behind.
-                    if (!isHidden && w * edge > 0.f) {
-                        layersEdges[i] = vec2(layersEdges[i].x + w * edge, max(layersEdges[i].y, logDepth));
+                    if (isHidden || abs(layer_coc(i, centerLayer, maxCoc)) >= SHARP_LAYER_RADIUS) {
+                        layersMasks[i] += sampleMasks * w;
                     }
                 }
             }
@@ -198,10 +213,9 @@ void main()
     // (premultiplied alpha). The in focus layers only count their part:
     // their color is taken from the full resolution image, but the one of
     // the hidden background, which the image does not have.
-    float layersAlpha[DOF_MAX_LAYER_COUNT];
-
     vec4 color = vec4(0.f);
     float sharp = 0.f;
+    vec4 masks = vec4(0.f);
 
     for (int i = lastLayer; i >= 0; i--) {
         const float layerCoc = layer_coc(i, centerLayer, maxCoc);
@@ -222,41 +236,13 @@ void main()
         color.rgb = (inFocus ? hidden.rgb : layer.rgb) + (1.f - layer.a) * color.rgb;
         color.a   = layer.a + (1.f - layer.a) * color.a;
         sharp     = (inFocus ? layer.a - hidden.a : 0.f) + (1.f - layer.a) * sharp;
-
-        layersAlpha[i] = layer.a;
+        masks     = layersMasks[i] * scale + (1.f - layer.a) * masks;
     }
-
-    // Blurred edges of the other objects than this pixel's one, which its
-    // depth does not describe: the edges of a foreground object over this
-    // pixel, or the background seen through the edges of this pixel's
-    // object. Each layer weighs its part of the composite (its coverage times
-    // the transmittance of the layers in front of it) times the part of its
-    // samples which are other objects.
-    float layersPart[DOF_MAX_LAYER_COUNT];
-
-    float transmittance = 1.f;
-    float edgesCoverage = 0.f;
-    int dominantLayer = 0;
-
-    for (int i = 0; i <= lastLayer; i++) {
-        const float edgesPart = (layers[i].a > 0.f) ? layersEdges[i].x / layers[i].a : 0.f;
-
-        layersPart[i] = layersAlpha[i] * transmittance * edgesPart;
-        transmittance *= 1.f - layersAlpha[i];
-        edgesCoverage += layersPart[i];
-
-        if (layersPart[i] > layersPart[dominantLayer]) {
-            dominantLayer = i;
-        }
-    }
-
-    // Depth of the edges: the one of the layer which weighs the most.
-    const float edgesDepth = layersEdges[dominantLayer].y;
 
     // Where the hidden background is missing (beyond the reach of its
     // reconstruction), normalize by the total coverage.
     const float coverage = max(color.a, 1e-6f);
 
     o_color = vec4(color.rgb / coverage, sharp / coverage);
-    o_edges = vec4(edgesDepth, 1.f, 0.f, 0.f) * (edgesCoverage / coverage);
+    o_masks = masks / coverage;
 }

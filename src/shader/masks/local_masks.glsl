@@ -2,6 +2,7 @@
 #define LOCAL_MASKS_GLSL
 
 #include "common/zbuffer.glsl"
+#include "masks/depth_range.glsl"
 
 
 // Weights of the local masks, computed for each pixel from their description.
@@ -9,30 +10,15 @@
 // must include bindings/masks/local_masks.h first.
 
 
-// Part of the mask covered by a raw depth. The depth range does not include
-// the sky, which has its own mask.
+// Part of the mask covered by a raw depth.
 float depthCoverage(float depth, LocalMaskParams mask)
 {
-    if (mask.type == LOCAL_MASK_SPACE) {
-        return (depth <= 0.0) ? 1.0 : 0.0;
-    }
-
-    if (depth <= 0.0) {
-        return 0.0;
-    }
-
-    const float d       = log2(depth);
-    const float feather = mask.shape.z;
-
-    return smoothstep(mask.shape.x - feather, mask.shape.x, d)
-         * (1.0 - smoothstep(mask.shape.y, mask.shape.y + feather, d));
+    return depthRangeCoverage(depth, mask.type, mask.shape);
 }
 
 
 float depthMask(vec2 position, LocalMaskParams mask)
 {
-    const vec4 pixel = texelFetch(i_masksZbuffer, ivec2(position), 0);
-
     // Depth edges smoothed over the neighbors, as the sharp image.
     float coverage = 0.0;
 
@@ -40,19 +26,18 @@ float depthMask(vec2 position, LocalMaskParams mask)
         coverage += zbufferWeight(i) * depthCoverage(zbufferDepth(i_masksZbuffer, ivec2(position), i), mask);
     }
 
-    // After the depth of field (see dof_composite.frag, alpha <= 0), only the
-    // sharp part of the pixel has these edges, and the ZBuffer also has the
-    // blurred edges of the objects over the pixel: on their coverage, the
-    // mask follows their depth instead of the pixel's, so the edges are not
-    // adjusted as what is around them.
-    if (pixel.a <= 0.0) {
-        coverage = mix(depthCoverage(pixel.r, mask), coverage, -pixel.a);
+    // After the depth of field (see dof_composite.frag, alpha <= 0), the
+    // mask is blurred with the image, so it follows the blurred objects:
+    // only the sharp part of the pixel takes the mask of its own depth.
+    const vec4 pixel = texelFetch(i_masksZbuffer, ivec2(position), 0);
 
-        if (pixel.b > 0.0) {
-            const float edgesDepth = (pixel.g <= SKY_LOG_DEPTH) ? 0.0 : exp2(pixel.g);
+    if (pixel.a <= 0.0 && mask.channel >= 0 && mask.channel < DOF_MASKS_MAX) {
+        const vec4 blurred = vec4(
+            unpackHalf2x16(floatBitsToUint(pixel.g)),
+            unpackHalf2x16(floatBitsToUint(pixel.b))
+        );
 
-            coverage = mix(coverage, depthCoverage(edgesDepth, mask), pixel.b);
-        }
+        coverage = blurred[mask.channel] + -pixel.a * coverage;
     }
 
     return coverage;
