@@ -60,6 +60,8 @@ set(SHADERS
     shader/masks/brush_strokes.vert
     shader/masks/brush_strokes.frag
     shader/masks/mask_overlay.frag
+
+    shader/retouch/retouch.comp
 )
 
 foreach(SHADER ${SHADERS})
@@ -73,6 +75,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/BatchExporter.cpp
     app/BorderlessWindow.cpp
     app/CaptureLibrary.cpp
+    app/CompositionGrid.cpp
     app/DisplayLuminance.cpp
     app/EditHistory.cpp
     app/ExportSettings.cpp
@@ -89,6 +92,8 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/Preferences.cpp
     app/PresetLibrary.cpp
     app/RenderSettings.cpp
+    app/RetouchSource.cpp
+    app/RetouchTool.cpp
     app/ThumbnailCache.cpp
     app/ToneCurveEditor.cpp
     app/Translation.cpp
@@ -140,6 +145,8 @@ set(ED_SCREENSHOT_STUDIO_SRC
     pipeline/masks/PipelineBrushStrokes.cpp
     pipeline/masks/PipelineMaskOverlay.cpp
 
+    pipeline/retouch/PipelineRetouch.cpp
+
     renderer/ImageProcessingRenderer.cpp
     renderer/ToneCurve.cpp
 
@@ -150,6 +157,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     renderpass/DepthOfField.cpp
     renderpass/Glare.cpp
     renderpass/HDROutput.cpp
+    renderpass/Retouch.cpp
 
     vkutils/Buffer.cpp
     vkutils/CommandPool.cpp

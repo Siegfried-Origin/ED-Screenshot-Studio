@@ -374,6 +374,10 @@ void GUI::render(
     if (hasImage) {
         imageViewer();
 
+        if (_retouchTool.takeChange()) {
+            applyRetouches();
+        }
+
         if (_maskTool.takeChange() || maskOverlay() != _renderedMaskOverlay) {
             applyMasks();
         }
@@ -577,6 +581,8 @@ void GUI::initDocument()
     _hasZBuffer = _pDocument->hasZBuffer();
     _showOriginal = false;
     _selectedMask = -1;
+    _retouchMode = false;
+    _retouchTool.clearSelection();
 
     ImageSettings settings = _defaultSettings;
     const bool hasSettings = parseSettings(_documentSettings, settings);
@@ -746,6 +752,8 @@ void GUI::menuBar()
                 _imageViewer.setCropMode(!_imageViewer.cropMode());
             }
             if (ImGui::MenuItem(trLabel(ICON_MD_RESTART_ALT,  "Reset Crop"),    nullptr, false, hasImage))              { _imageViewer.resetCrop(); }
+            ImGui::Separator();
+            if (ImGui::MenuItem(trLabel(ICON_MD_HEALING,      "Retouch"), "Q", _retouchMode, hasImage))                 { setRetouchMode(!_retouchMode); }
             ImGui::EndMenu();
         }
 
@@ -968,6 +976,9 @@ void GUI::toolbar()
     if (toolbarButton(ICON_MD_CROP_ROTATE,  tr("Crop & Rotate"),        "R",      buttonSize, hasImage, _imageViewer.cropMode())) {
         _imageViewer.setCropMode(!_imageViewer.cropMode());
     }
+    if (toolbarButton(ICON_MD_HEALING,      tr("Retouch"),              "Q",      buttonSize, hasImage, _retouchMode)) {
+        setRetouchMode(!_retouchMode);
+    }
 
     toolbarSeparator();
 
@@ -1131,7 +1142,38 @@ void GUI::shortcuts()
             _imageViewer.setCropMode(!_imageViewer.cropMode());
         }
 
-        if (selectedMask()) {
+        if (ImGui::Shortcut(ImGuiKey_Q, global)) {
+            setRetouchMode(!_retouchMode);
+        }
+
+        if (_imageViewer.cropMode()) {
+            // Composition guides, as in Lightroom
+            if (ImGui::Shortcut(ImGuiKey_O, global))                  { _imageViewer.nextCompositionGrid(); }
+            if (ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_O, global)) { _imageViewer.flipCompositionGrid(); }
+
+            if (_imageViewer.straightenMode() && ImGui::Shortcut(ImGuiKey_Escape, global)) {
+                _imageViewer.setStraightenMode(false);
+            }
+        }
+        else if (_retouchMode) {
+            if (ImGui::Shortcut(ImGuiKey_Delete, global) || ImGui::Shortcut(ImGuiKey_Backspace, global)) {
+                _retouchTool.deleteSelection();
+            }
+
+            if (ImGui::Shortcut(ImGuiKey_LeftBracket,  repeat)) { _retouchTool.resizeBrush(-1); }
+            if (ImGui::Shortcut(ImGuiKey_RightBracket, repeat)) { _retouchTool.resizeBrush(1); }
+
+            // Escape unselects the spot, then ends the retouching.
+            if (ImGui::Shortcut(ImGuiKey_Escape, global)) {
+                if (_retouchTool.hasSelection()) {
+                    _retouchTool.clearSelection();
+                }
+                else {
+                    setRetouchMode(false);
+                }
+            }
+        }
+        else if (selectedMask()) {
             if (ImGui::Shortcut(ImGuiKey_O, global)) { _showMaskOverlay = !_showMaskOverlay; }
 
             // Size of the brush, as in Lightroom
@@ -1205,6 +1247,90 @@ void GUI::controlsPanel()
 }
 
 
+void GUI::retouchControls()
+{
+    ImGui::SeparatorText(tr("Retouch"));
+    ImGui::PushID("Retouch");
+
+    if (primaryButton(trLabel("Done"))) {
+        setRetouchMode(false);
+    }
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!_retouchTool.hasSelection());
+
+    if (ImGui::Button(trLabel(ICON_MD_DELETE, "Delete Spot"))) {
+        _retouchTool.deleteSelection();
+    }
+
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    ImGui::BeginDisabled(_settings.retouches.empty());
+
+    if (ImGui::Button(trLabel("Delete All"))) {
+        _settings.retouches.clear();
+        _retouchTool.clearSelection();
+        applyRetouches();
+    }
+
+    ImGui::EndDisabled();
+
+    // The brush, or the selected spot if any.
+    RetouchTool::Brush brush = _retouchTool.brush();
+    bool changed = false;
+    int mode = brush.heal ? 0 : 1;
+
+    changed |= ImGui::RadioButton(trLabel("Heal"), &mode, 0);
+    itemTooltip(tr("Copies the texture of the source, with the colors around the spot"));
+
+    ImGui::SameLine();
+    changed |= ImGui::RadioButton(trLabel("Clone"), &mode, 1);
+    itemTooltip(tr("Copies the source as it is"));
+
+    brush.heal = mode == 0;
+
+    const RetouchTool::Brush defaultBrush;
+    float size = brush.radius * 100.0f;
+
+    if (sliderWithDefault(trLabel("Size"), &size, 100.0f * defaultBrush.radius, 100.0f * RetouchTool::MinBrushRadius, 100.0f * RetouchTool::MaxBrushRadius)) {
+        brush.radius = size / 100.0f;
+        changed = true;
+    }
+
+    changed |= amountSlider(trLabel("Feather"), &brush.feather, defaultBrush.feather);
+    changed |= amountSlider(trLabel("Opacity"), &brush.opacity, defaultBrush.opacity);
+
+    if (changed) {
+        _retouchTool.setBrush(brush);
+    }
+
+    ImGui::TextDisabled("%s", tr("Click or paint over a defect. Drag the spot"));
+    ImGui::TextDisabled("%s", tr("or its source to move them, Del to delete."));
+    ImGui::TextDisabled("%s", tr("Ctrl + wheel for the size."));
+
+    ImGui::PopID();
+}
+
+
+void GUI::setRetouchMode(bool enabled)
+{
+    if (enabled) {
+        _imageViewer.setCropMode(false);
+        _imageViewer.setFocusPickMode(false);
+    }
+
+    _retouchMode = enabled;
+    _retouchTool.clearSelection();
+}
+
+
+void GUI::applyRetouches()
+{
+    _imageProcessingRenderer->setRetouches((_showOriginal ? _defaultSettings : _settings).retouches);
+}
+
+
 bool GUI::controlsSection(SettingsGroup group, const char* icon, const char* label, bool openByDefault)
 {
     const bool modified = documentReady() && !sameGroup(group, _settings, _defaultSettings);
@@ -1225,7 +1351,7 @@ bool GUI::controlsSection(SettingsGroup group, const char* icon, const char* lab
 void GUI::toolButtons()
 {
     const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-    const float width = std::max(std::floor((ImGui::GetContentRegionAvail().x - 2.0f * spacing) / 3.0f), 1.0f);
+    const float width = std::max(std::floor((ImGui::GetContentRegionAvail().x - 3.0f * spacing) / 4.0f), 1.0f);
 
     // The text is left out when it does not fit.
     const auto toolButton = [&](const char* icon, const char* label, const char* tooltip, bool active) {
@@ -1240,6 +1366,12 @@ void GUI::toolButtons()
 
     if (toolButton(ICON_MD_CROP_ROTATE, "Crop", "Crop and rotate the image (R)", _imageViewer.cropMode())) {
         _imageViewer.setCropMode(!_imageViewer.cropMode());
+    }
+
+    ImGui::SameLine(0.0f, spacing);
+
+    if (toolButton(ICON_MD_HEALING, "Retouch", "Removes a defect, a star or a ship: replaces it by another part of the image (Q)", _retouchMode)) {
+        setRetouchMode(!_retouchMode);
     }
 
     ImGui::SameLine(0.0f, spacing);
@@ -1261,6 +1393,9 @@ void GUI::toolButtons()
     if (_imageViewer.cropMode()) {
         ImGui::SeparatorText(tr("Crop & Rotate"));
         _imageViewer.cropControls();
+    }
+    else if (_retouchMode) {
+        retouchControls();
     }
 }
 
@@ -1643,6 +1778,7 @@ void GUI::masksList()
         // A click on the selected mask unselects it, and hides its tool.
         if (ImGui::Selectable(name.c_str(), i == _selectedMask)) {
             _selectedMask = (i == _selectedMask) ? -1 : i;
+            setRetouchMode(false);
             _maskTool.setMask(nullptr, nullptr);
         }
 
@@ -1787,6 +1923,7 @@ void GUI::addMask(LocalMaskType type, bool invert)
 
     _imageViewer.setCropMode(false);
     _imageViewer.setFocusPickMode(false);
+    setRetouchMode(false);
 
     _maskTool.setMask(nullptr, nullptr);
 
@@ -1919,11 +2056,19 @@ void GUI::imageViewer()
     ImGui::PopStyleVar();
 
     if (open) {
-        // The tool of the selected mask, while its panel is visible.
-        LocalMask* mask = (_masksPanelVisible && !_showOriginal) ? selectedMask() : nullptr;
+        // The other modes of the viewer end the retouching.
+        if (_imageViewer.cropMode() || _imageViewer.focusPickMode()) {
+            setRetouchMode(false);
+        }
 
+        const bool retouching = _retouchMode && !_showOriginal;
+
+        // The tool of the selected mask, while its panel is visible.
+        LocalMask* mask = (_masksPanelVisible && !_showOriginal && !retouching) ? selectedMask() : nullptr;
+
+        _retouchTool.setSpots(retouching ? &_settings.retouches : nullptr, _pDocument);
         _maskTool.setMask(mask, _pDocument);
-        _imageViewer.setTool(mask ? &_maskTool : nullptr);
+        _imageViewer.setTool(retouching ? static_cast<ViewerTool*>(&_retouchTool) : mask ? &_maskTool : nullptr);
 
         _imageViewer.draw(
             (ImTextureID)(_processedImageDisplay ? _displayDescriptorSet : _imageDescriptorSet),

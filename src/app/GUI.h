@@ -11,6 +11,7 @@
 #include <app/LibraryPanel.h>
 #include <app/MaskTool.h>
 #include <app/PresetLibrary.h>
+#include <app/RetouchTool.h>
 #include <app/ThumbnailCache.h>
 #include <app/ToneCurveEditor.h>
 #include <io/Document.h>
@@ -118,11 +119,21 @@ private:
     // Shape of the aperture, for the depth of field and the diffraction spikes.
     void apertureControls();
 
-    // Buttons of the tools used on the image, with the options of the crop.
+    // Buttons of the tools used on the image, with the options of the active one.
     void toolButtons();
 
     // Tells why the effects using the depth are disabled.
     void missingDepthNotice();
+
+    // Options of the retouching, shown while it is active.
+    void retouchControls();
+
+    // Starts or ends the retouching of the image, instead of the other tools of
+    // the viewer.
+    void setRetouchMode(bool enabled);
+
+    // Sends the retouched spots to the renderer.
+    void applyRetouches();
 
     // Renders the list of the local masks, with the shape and the adjustments
     // of the selected one, inside a dockable window next to the controls.
@@ -395,6 +406,10 @@ private:
     MaskTool _maskTool;
     bool _masksPanelVisible = false;
     bool _showMaskOverlay = false;
+
+    // Retouched spots: tool editing them on the image, while enabled.
+    RetouchTool _retouchTool;
+    bool _retouchMode = false;
 
     // Overlay last sent to the renderer.
     int _renderedMaskOverlay = -1;

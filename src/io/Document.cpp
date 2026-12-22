@@ -84,6 +84,13 @@ Document::Document(
         }
     }
 
+    _encodedColors.resize(rgb.size());
+
+    std::transform(rgb.begin(), rgb.end(), _encodedColors.begin(), [](float value) {
+        // The comparison also turns invalid values (NaN) into 0
+        return (uint8_t)((value > 0.0f) ? std::sqrt(std::min(value, 1.0f)) * 255.0f + 0.5f : 0.0f);
+    });
+
     if (stagingBufferZ) {
         std::memcpy(stagingBufferZ->mappedMemory(), z.data(), width * height * sizeof(float));
     }
@@ -245,6 +252,17 @@ float Document::depthAt(float x, float y) const
     }
 
     return _z[(size_t)y * _zWidth + (size_t)x];
+}
+
+
+glm::vec3 Document::encodedColorAt(int x, int y) const
+{
+    const size_t px = (size_t)std::clamp(x, 0, (int)width()  - 1);
+    const size_t py = (size_t)std::clamp(y, 0, (int)height() - 1);
+
+    const uint8_t* color = &_encodedColors[3 * (py * width() + px)];
+
+    return glm::vec3(color[0], color[1], color[2]) / 255.0f;
 }
 
 

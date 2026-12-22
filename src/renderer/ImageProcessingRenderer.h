@@ -15,12 +15,14 @@
 #include <pipeline/masks/PipelineMaskOverlay.h>
 
 #include <renderer/LocalMask.h>
+#include <renderer/RetouchSpot.h>
 #include <renderer/ToneCurve.h>
 
 #include <renderpass/Bloom.h>
 #include <renderpass/BrushMasks.h>
 #include <renderpass/DepthOfField.h>
 #include <renderpass/Glare.h>
+#include <renderpass/Retouch.h>
 
 #include <shader/bindings/common/structs.h>
 
@@ -59,6 +61,10 @@ public:
     // The images of the document are used by cmdRender(): the document must
     // stay alive until another one is set.
     void setDocument(Document& document);
+
+    // Spots replaced in the original image, before any other effect. The
+    // ZBuffer is left as is.
+    void setRetouches(const std::vector<RetouchSpot>& spots);
 
     // Adjustments of the Basic panel of Lightroom. exposure is in stops, gamma
     // is a power > 0 (1 by default), the other parameters are in [-1, 1]
@@ -226,6 +232,10 @@ private:
     void uploadFinishingParams();
     void uploadDepthFogParams();
 
+    // Renders again what is kept between two renders and depends on the image
+    // coming out of the first passes.
+    void invalidateSceneEffects();
+
     // Converts a mask for the shaders. channel: channel of a painted mask.
     LocalMaskParams localMaskParams(const LocalMask& mask, int channel) const;
 
@@ -282,6 +292,9 @@ private:
     // Painted masks
     DescriptorSetCombinedImageSampler* _brushMasksDescriptor = nullptr;
 
+    // Retouched image
+    DescriptorSetCombinedImageSampler* _retouchDescriptor = nullptr;
+
     PipelineLuminanceLayers*        _pipelineLuminanceLayers        = nullptr;
     PipelineStandardAdjustments*    _pipelineStandardAdjustments    = nullptr;
     PipelineToHDR*                  _pipelineToHDR                  = nullptr;
@@ -297,6 +310,7 @@ private:
     PipelineMaskOverlay*            _pipelineMaskOverlay            = nullptr;
     PipelineMaskOverlay*            _pipelineMaskOverlayHDR         = nullptr;
     BrushMasks*                     _brushMasks                     = nullptr;
+    Retouch*                        _retouch                        = nullptr;
 
     // Original image and its depth, owned by the document (no depth: nullptr)
     GPU::Image* _inputImage     = nullptr;
@@ -389,6 +403,7 @@ private:
     std::atomic<bool> _needsRender = true;
 
     const VkShaderStageFlags IMAGE_PROCESSED_STAGE_FLAGS =
+        Retouch::           stageFlagsForParam(Retouch::            SCRATCH)        |
         PipelineDepthFog::  stageFlagsForParam(PipelineDepthFog::   INPUT_RENDER)   |
         PipelineDepthFog::  stageFlagsForParam(PipelineDepthFog::   INPUT_ZBUFFER)  |
         DepthOfField::      stageFlagsForParam(DepthOfField::       INPUT_IMAGE)    |

@@ -60,19 +60,8 @@ void BrushMasks::setStrokes(uint32_t channel, const std::vector<BrushStroke>& st
     const glm::vec2 size((float)_width, (float)_height);
 
     for (const BrushStroke& stroke : strokes) {
-        for (size_t i = 0; i < stroke.points.size(); ++i) {
-            // The first segment is a dot: more points only add segments.
-            segments.push_back({
-                {
-                    stroke.points[(i > 0) ? i - 1 : 0] * size,
-                    stroke.points[i] * size,
-                    stroke.radius * size.y,
-                    stroke.feather,
-                    stroke.flow,
-                    (int)channel
-                },
-                stroke.erase
-            });
+        for (const BrushSegment& segment : stroke.segments(size, (int)channel)) {
+            segments.push_back({ segment, stroke.erase });
         }
     }
 

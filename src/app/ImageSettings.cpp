@@ -443,6 +443,45 @@ bool fromText(const std::string& text, BrushStroke& stroke)
 }
 
 
+// A retouched spot is a list of numbers: heal, offset of the source, then its
+// brush stroke.
+std::string toText(const RetouchSpot& spot)
+{
+    return toText(spot.heal) + " " + toText(spot.sourceOffset) + " " + toText(spot.stroke);
+}
+
+
+bool fromText(const std::string& text, RetouchSpot& spot)
+{
+    std::istringstream stream(text);
+    std::string heal, offsetX, offsetY, stroke;
+
+    if (!(stream >> heal >> offsetX >> offsetY >> std::ws) || !std::getline(stream, stroke)) {
+        return false;
+    }
+
+    return fromText(heal, spot.heal, false, true)
+        && fromText(offsetX + " " + offsetY, spot.sourceOffset, glm::vec2(-10.0f), glm::vec2(10.0f))
+        && fromText(stroke, spot.stroke);
+}
+
+
+// Name, for the user, of the edit turning a list of spots into another one.
+// Empty when they are the same.
+std::string changedRetouchName(const std::vector<RetouchSpot>& a, const std::vector<RetouchSpot>& b)
+{
+    if (a == b) {
+        return "";
+    }
+
+    if (a.size() < b.size()) {
+        return b.back().heal ? "Heal" : "Clone";
+    }
+
+    return (a.size() > b.size()) ? "Delete Spot" : "Retouched Spot";
+}
+
+
 // Name, for the user, of the first setting which differs between two masks.
 // Empty when they are the same.
 std::string changedMaskSettingName(const LocalMask& a, const LocalMask& b)
@@ -526,6 +565,40 @@ void parseMasks(const std::unordered_map<std::string, std::string>& values, std:
     }
 }
 
+
+std::string serializeRetouches(const std::vector<RetouchSpot>& spots)
+{
+    std::string text = "retouch.count = " + std::to_string(spots.size()) + "\n";
+
+    for (size_t i = 0; i < spots.size(); ++i) {
+        text += "retouch." + std::to_string(i) + " = " + toText(spots[i]) + "\n";
+    }
+
+    return text;
+}
+
+
+void parseRetouches(const std::unordered_map<std::string, std::string>& values, std::vector<RetouchSpot>& spots)
+{
+    const auto countText = values.find("retouch.count");
+    int count = 0;
+
+    if (countText == values.end() || !fromText(countText->second, count, 0, (int)RetouchSpotsMax)) {
+        return;
+    }
+
+    spots.clear();
+
+    for (int i = 0; i < count; ++i) {
+        const auto value = values.find("retouch." + std::to_string(i));
+        RetouchSpot spot;
+
+        if (value != values.end() && fromText(value->second, spot)) {
+            spots.push_back(std::move(spot));
+        }
+    }
+}
+
 } // namespace
 
 
@@ -564,6 +637,7 @@ ImageSettings ImageSettings::withAdjustmentsOf(const ImageSettings& other) const
 
     settings.focusPoint = focusPoint;
     settings.crop = crop;
+    settings.retouches = retouches;
 
     return settings;
 }
@@ -580,7 +654,7 @@ bool ImageSettings::operator==(const ImageSettings& other) const
     visitAdjustments(compare);
     visitImageSettings(compare);
 
-    return same && masks.size() == other.masks.size()
+    return same && retouches == other.retouches && masks.size() == other.masks.size()
         && std::equal(masks.begin(), masks.end(), other.masks.begin(), [](const LocalMask& a, const LocalMask& b) {
             return changedMaskSettingName(a, b).empty();
         });
@@ -599,6 +673,10 @@ std::string changedSettingName(const ImageSettings& a, const ImageSettings& b)
 
     visitAdjustments(compare);
     visitImageSettings(compare);
+
+    if (name.empty()) {
+        name = changedRetouchName(a.retouches, b.retouches);
+    }
 
     if (name.empty() && a.masks.size() != b.masks.size()) {
         name = (a.masks.size() < b.masks.size()) ? "Add Mask" : "Delete Mask";
@@ -629,6 +707,7 @@ std::string serializeSettings(const ImageSettings& settings, SettingsScope scope
 
     if (scope == SettingsScope::All) {
         visitImageSettings(write);
+        text += serializeRetouches(settings.retouches);
     }
 
     return text;
@@ -679,6 +758,7 @@ bool parseSettings(const std::string& text, ImageSettings& settings)
     visitAdjustments(read);
     visitImageSettings(read);
     parseMasks(values, settings.masks);
+    parseRetouches(values, settings.retouches);
 
     return true;
 }

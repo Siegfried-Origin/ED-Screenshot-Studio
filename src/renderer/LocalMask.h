@@ -1,37 +1,10 @@
 #pragma once
 
+#include <renderer/BrushStroke.h>
+
 #include <shader/bindings/common/structs.h>
 
 #include <vector>
-
-
-// Line painted with the brush of a mask.
-struct BrushStroke
-{
-    // Removes from the mask instead of adding to it.
-    bool erase = false;
-
-    // Fraction of the image height.
-    float radius = 0.05f;
-
-    // Part of the radius used by the soft edge, in [0, 1].
-    float feather = 0.5f;
-
-    // Opacity, in [0, 1].
-    float flow = 1.0f;
-
-    // Positions of the brush, as fractions of the image size.
-    std::vector<glm::vec2> points;
-
-    bool operator==(const BrushStroke& other) const
-    {
-        return erase == other.erase
-            && radius == other.radius
-            && feather == other.feather
-            && flow == other.flow
-            && points == other.points;
-    }
-};
 
 
 enum class LocalMaskType : int

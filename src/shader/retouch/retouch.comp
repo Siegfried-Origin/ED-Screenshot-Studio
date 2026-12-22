@@ -1,0 +1,181 @@
+#version 450 core
+
+// Replaces a spot of the image by a copy of another part.
+//
+// To heal the spot, the differences between the image and the copy, known
+// around the spot, are smoothly interpolated inside and added to the copy: it
+// joins the image without any seam. The interpolation uses the convolution
+// pyramids of Farbman, Fattal and Lischinski ("Convolution Pyramids", SIGGRAPH
+// Asia 2011), with the filters given for this purpose. The cost only depends
+// on the size of the spot.
+//
+// The finest level is never stored: it is computed from the image.
+
+#include "bindings/retouch/retouch.h"
+
+layout(local_size_x = RETOUCH_GROUP_SIZE, local_size_y = RETOUCH_GROUP_SIZE, local_size_z = 1) in;
+
+
+// Filters of the pyramids, separable and symmetric: between two levels, and
+// inside a level.
+const float LEVEL_FILTER[3] = { 1.0334, 0.6836, 0.1507 };
+const float INNER_FILTER[2] = { 0.7753, 0.0312 };
+const float UPSCALE_FACTOR  = 0.0270;
+
+
+// The colors are matched on nearly perceptual values, as an image editor
+// does: a linear offset would crush the dark areas.
+vec3 encodeColor(vec3 color)  { return sqrt(max(color, 0.0)); }
+vec3 decodeColor(vec3 color)  { color = max(color, 0.0); return color * color; }
+
+
+bool isInside(ivec2 position, ivec2 size)
+{
+    return all(greaterThanEqual(position, ivec2(0))) && all(lessThan(position, size));
+}
+
+
+vec4 imageColor(ivec2 position)
+{
+    return texelFetch(i_image, _retouch.params.origin + position, 0);
+}
+
+
+// The copy is extended by its last pixels out of the image.
+vec4 sourceColor(ivec2 position)
+{
+    const ivec2 pixel = _retouch.params.origin + position + _retouch.params.sourceOffset;
+
+    return texelFetch(i_image, clamp(pixel, ivec2(0), textureSize(i_image, 0) - 1), 0);
+}
+
+
+float spotOpacity(ivec2 position)
+{
+    return texelFetch(i_mask, _retouch.params.origin + position, 0).r;
+}
+
+
+// Finest level: known around the spot only.
+vec4 knownDifference(ivec2 position)
+{
+    if (!isInside(position, _retouch.params.size) || spotOpacity(position) > 0.0) {
+        return vec4(0.0);
+    }
+
+    return vec4(encodeColor(imageColor(position).rgb) - encodeColor(sourceColor(position).rgb), 1.0);
+}
+
+
+vec4 pyramidTexel(int level, ivec2 size, ivec2 position)
+{
+    return isInside(position, size) ? b_pyramid.texels[level + position.y * size.x + position.x] : vec4(0.0);
+}
+
+
+vec4 fineTexel(ivec2 position)
+{
+    return (_retouch.params.pass == RETOUCH_PASS_DIFFERENCES || _retouch.params.pass == RETOUCH_PASS_COMPOSITE)
+        ? knownDifference(position)
+        : pyramidTexel(_retouch.params.fineKnown, _retouch.params.fineSize, position);
+}
+
+
+vec4 downscale(ivec2 position)
+{
+    vec4 sum = vec4(0.0);
+
+    for (int y = -2; y <= 2; ++y) {
+        for (int x = -2; x <= 2; ++x) {
+            sum += LEVEL_FILTER[abs(x)] * LEVEL_FILTER[abs(y)] * fineTexel(2 * position + ivec2(x, y));
+        }
+    }
+
+    return sum;
+}
+
+
+// Interpolated differences of the fine level, from the ones of the coarse
+// level.
+vec4 upscale(ivec2 position)
+{
+    vec4 sum = vec4(0.0);
+
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            sum += INNER_FILTER[abs(x)] * INNER_FILTER[abs(y)] * fineTexel(position + ivec2(x, y));
+        }
+    }
+
+    if (_retouch.params.coarseResult < 0) {
+        return sum;
+    }
+
+    // Only the even texels of the fine level have a coarse one.
+    const ivec2 first = (position - 1) >> 1;
+
+    for (int y = 0; y <= 2; ++y) {
+        for (int x = 0; x <= 2; ++x) {
+            const ivec2 coarse = first + ivec2(x, y);
+            const ivec2 delta  = abs(2 * coarse - position);
+
+            if (delta.x <= 2 && delta.y <= 2) {
+                sum += UPSCALE_FACTOR * LEVEL_FILTER[delta.x] * LEVEL_FILTER[delta.y] *
+                    pyramidTexel(_retouch.params.coarseResult, _retouch.params.coarseSize, coarse);
+            }
+        }
+    }
+
+    return sum;
+}
+
+
+void composite(ivec2 position)
+{
+    const float opacity = spotOpacity(position);
+
+    if (opacity == 0.0) {
+        return;
+    }
+
+    const vec4 color = imageColor(position);
+    vec3 copied = sourceColor(position).rgb;
+
+    if (_retouch.params.heal != 0) {
+        const vec4 difference = upscale(position);
+
+        // Nothing is known when the spot covers the whole image.
+        if (difference.a > 0.0) {
+            copied = decodeColor(encodeColor(copied) + difference.rgb / difference.a);
+        }
+    }
+
+    imageStore(o_target, _retouch.params.origin + position, vec4(mix(color.rgb, copied, opacity), color.a));
+}
+
+
+void main()
+{
+    const ivec2 position = ivec2(gl_GlobalInvocationID.xy);
+
+    switch (_retouch.params.pass) {
+        case RETOUCH_PASS_DIFFERENCES:
+        case RETOUCH_PASS_DOWNSCALE:
+            if (isInside(position, _retouch.params.coarseSize)) {
+                b_pyramid.texels[_retouch.params.coarseKnown + position.y * _retouch.params.coarseSize.x + position.x] = downscale(position);
+            }
+            break;
+
+        case RETOUCH_PASS_UPSCALE:
+            if (isInside(position, _retouch.params.fineSize)) {
+                b_pyramid.texels[_retouch.params.fineResult + position.y * _retouch.params.fineSize.x + position.x] = upscale(position);
+            }
+            break;
+
+        case RETOUCH_PASS_COMPOSITE:
+            if (isInside(position, _retouch.params.size)) {
+                composite(position);
+            }
+            break;
+    }
+}

@@ -5,6 +5,9 @@
 #include <vkutils/Device.h>
 #include <vkutils/Image.h>
 
+#include <glm/glm.hpp>
+
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -45,6 +48,11 @@ public:
     // a ZBuffer.
     float depthAt(float x, float y) const;
 
+    // Color of a pixel, clipped to the range of the display and encoded with a
+    // square root, close to what the eye sees. The position is clamped to the
+    // image.
+    glm::vec3 encodedColorAt(int x, int y) const;
+
     // Depths of the geometry of the image.
     DepthRange depthRange() const;
 
@@ -55,6 +63,10 @@ private:
     std::unique_ptr<GPU::Image> _pImageZ;
 
     bool _hasZBuffer = false;
+
+    // CPU copy of the image, 3 encoded channels per pixel, to look for similar
+    // parts.
+    std::vector<uint8_t> _encodedColors;
 
     // CPU copy of the ZBuffer, for focus picking.
     std::vector<float> _z;

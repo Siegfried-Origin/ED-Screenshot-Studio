@@ -3,6 +3,8 @@
 
 void applyAdjustments(ImageProcessingRenderer& renderer, const ImageSettings& settings)
 {
+    renderer.setRetouches(settings.retouches);
+
     renderer.setTemperature(settings.temperature);
     renderer.setTint(settings.tint);
     renderer.setExposure(settings.exposure);

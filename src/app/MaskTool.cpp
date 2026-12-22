@@ -1,4 +1,5 @@
 #include <app/MaskTool.h>
+#include <app/ToolDrawing.h>
 
 #include <algorithm>
 #include <cmath>
@@ -11,29 +12,6 @@ constexpr float Pi = 3.14159265358979f;
 float distance(const ImVec2& a, const ImVec2& b)
 {
     return std::hypot(a.x - b.x, a.y - b.y);
-}
-
-
-// Draws a shape twice: a dark outline, then the shape itself, so it is visible
-// over any image. draw receives the color and the extra thickness.
-template<typename Draw>
-void drawOutlined(ImU32 color, Draw&& draw)
-{
-    const float scale = ImGui::GetStyle().FontScaleDpi;
-
-    draw(IM_COL32(0, 0, 0, 160), 2.0f * scale);
-    draw(color, 0.0f);
-}
-
-
-void drawHandle(ImDrawList* drawList, const ImVec2& position, bool highlighted)
-{
-    const float scale = ImGui::GetStyle().FontScaleDpi;
-    const ImU32 color = highlighted ? IM_COL32(255, 170, 0, 255) : IM_COL32(255, 255, 255, 255);
-
-    drawOutlined(color, [&](ImU32 passColor, float grow) {
-        drawList->AddCircleFilled(position, 5.0f * scale + 0.5f * grow, passColor);
-    });
 }
 
 } // namespace
@@ -421,24 +399,18 @@ void MaskTool::drawRadial(ImDrawList* drawList, const ViewTransform& view, Handl
 void MaskTool::drawBrush(ImDrawList* drawList, const ViewTransform& view, const ImVec2& mouse) const
 {
     const float scale = ImGui::GetStyle().FontScaleDpi;
-    const float radius = std::max(_brush.radius * _imageHeight * view.zoom, 1.0f);
     const float sign = 4.0f * scale;
 
+    drawBrushCircle(drawList, mouse, _brush.radius * _imageHeight * view.zoom, _brush.feather);
+
+    // Plus sign when painting, minus sign when erasing
     drawOutlined(IM_COL32(255, 255, 255, 255), [&](ImU32 color, float grow) {
         const float thickness = 1.25f * scale + grow;
 
-        drawList->AddCircle(mouse, radius, color, 0, thickness);
-
-        // Plus sign when painting, minus sign when erasing
         drawList->AddLine(ImVec2(mouse.x - sign, mouse.y), ImVec2(mouse.x + sign, mouse.y), color, thickness);
 
         if (!erasing()) {
             drawList->AddLine(ImVec2(mouse.x, mouse.y - sign), ImVec2(mouse.x, mouse.y + sign), color, thickness);
         }
     });
-
-    // Limit of the full effect
-    if (_brush.feather > 0.0f && _brush.feather < 1.0f) {
-        drawList->AddCircle(mouse, radius * (1.0f - _brush.feather), IM_COL32(255, 255, 255, 110), 0, 1.0f * scale);
-    }
 }

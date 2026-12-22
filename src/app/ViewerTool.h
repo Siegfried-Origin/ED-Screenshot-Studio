@@ -46,9 +46,11 @@ public:
     virtual bool hitTest(const ViewTransform& view, const ImVec2& mouse) = 0;
 
     // The drag starts with the click and ends when the button is released.
-    // drag() is called at least once.
+    // drag() is called at least once. endDrag() is not called when the drag is
+    // interrupted, by another tool for instance.
     virtual void beginDrag(const ViewTransform& view, const ImVec2& mouse) = 0;
     virtual void drag(const ViewTransform& view, const ImVec2& mouse) = 0;
+    virtual void endDrag() {}
 
     // Mouse wheel with the Ctrl key. Returns false when the tool does not use
     // it: the wheel then zooms the view.

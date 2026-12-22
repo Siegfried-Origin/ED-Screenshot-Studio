@@ -3,6 +3,7 @@
 #include <app/ImageViewer.h>
 
 #include <renderer/LocalMask.h>
+#include <renderer/RetouchSpot.h>
 #include <renderer/ToneCurve.h>
 
 #include <shader/bindings/common/structs.h>
@@ -108,8 +109,11 @@ struct ImageSettings
 
     ImageViewer::CropState crop;
 
+    // Replaced spots, in the order they were made. At most RetouchSpotsMax.
+    std::vector<RetouchSpot> retouches;
+
     // These settings with the adjustments of another image, keeping the focus
-    // point and the crop.
+    // point, the crop and the retouched spots.
     ImageSettings withAdjustmentsOf(const ImageSettings& other) const;
 
     bool operator==(const ImageSettings& other) const;
@@ -120,7 +124,7 @@ struct ImageSettings
 enum class SettingsScope
 {
     All,            // Everything, to edit the same image again
-    Adjustments     // Without the focus point and the crop
+    Adjustments     // Without the focus point, the crop and the retouches
 };
 
 // Adjustments shown, and reset, together in the interface.

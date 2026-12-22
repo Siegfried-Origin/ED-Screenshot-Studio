@@ -1,5 +1,6 @@
 #pragma once
 
+#include <app/CompositionGrid.h>
 #include <app/ViewerTool.h>
 
 #include <imgui.h>
@@ -102,6 +103,16 @@ public:
     bool cropMode() const { return _cropMode; }
     void setCropMode(bool enabled);
 
+    // Straightening: while enabled in the crop mode, the user draws a line on
+    // the image, which is rotated to make it horizontal or vertical. Ends with
+    // the line. Dragging with the Ctrl key does the same at any time.
+    bool straightenMode() const { return _straightenMode; }
+    void setStraightenMode(bool enabled) { _straightenMode = enabled && _cropMode; }
+
+    // Composition guides of the crop mode: next kind, or next orientation.
+    void nextCompositionGrid();
+    void flipCompositionGrid();
+
     // Focus picking: while enabled, a left click (or drag) on the image
     // picks the focus point of the depth of field instead of panning.
     // Exclusive with the crop mode.
@@ -142,6 +153,7 @@ private:
         Move,
         Resize,
         Rotate,
+        Straighten,
         Pick,
         Tool
     };
@@ -156,6 +168,11 @@ private:
 
     void resetCrop(float imageWidth, float imageHeight);
     void setAngle(float angle);
+
+    // Angle making the line from the start of the drag to a screen position
+    // horizontal or vertical, whichever is the closest. Unchanged when the
+    // line is too short.
+    float straightenedAngle(const ImVec2& mouse) const;
 
     // Current crop aspect ratio (width / height), <= 0 when unconstrained.
     float aspectRatio() const;
@@ -213,6 +230,11 @@ private:
     ImVec2 _requestedMax = ImVec2(0.0f, 0.0f);
 
     bool _cropMode = false;
+    bool _straightenMode = false;
+
+    // Guides of the crop mode. They belong to the user, not to the image.
+    CompositionGrid _compositionGrid = CompositionGrid::Thirds;
+    int _compositionGridOrientation = 0;
 
     // Focus picking state.
     bool _focusPickMode = false;
@@ -271,6 +293,7 @@ private:
     static constexpr float EdgeGrabDistance = 8.0f;
     static constexpr float CornerGrabDistance = 16.0f;
     static constexpr float CropModePadding = 48.0f;
+    static constexpr float MinStraightenLength = 12.0f;
 
     // Zoom in / out steps: zoom levels are powers of 2^(1 / ZoomStepsPerOctave)
     // so 100% is always one of them.

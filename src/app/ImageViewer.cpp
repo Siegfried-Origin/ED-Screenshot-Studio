@@ -1,6 +1,9 @@
 #include <app/ImageViewer.h>
+#include <app/ToolDrawing.h>
 #include <app/Translation.h>
 #include <app/Widgets.h>
+
+#include <fonts/IconsMaterialDesign.h>
 
 #include <algorithm>
 #include <cmath>
@@ -177,8 +180,9 @@ void drawPanCursor(ImDrawList* drawList, const ImVec2& mouse, bool grabbing)
 }
 
 
-// Draws a crosshair centered on the mouse position (focus picking cursor).
-void drawFocusCursor(ImDrawList* drawList, const ImVec2& mouse)
+// Draws a crosshair centered on the mouse position (focus picking and
+// straightening cursor).
+void drawCrosshairCursor(ImDrawList* drawList, const ImVec2& mouse)
 {
     const float scale = ImGui::GetStyle().FontScaleDpi;
 
@@ -200,6 +204,25 @@ void drawFocusCursor(ImDrawList* drawList, const ImVec2& mouse)
             drawList->AddLine(mouse + dir * (gap - grow), mouse + dir * (length + grow), color, thickness);
         }
     }
+}
+
+
+// Draws the rotation angle next to the mouse position.
+void drawAngleLabel(ImDrawList* drawList, const ImVec2& mouse, float angle)
+{
+    char label[32];
+    snprintf(label, sizeof(label), "%.1f deg", angle);
+
+    const float scale = ImGui::GetStyle().FontScaleDpi;
+    const ImVec2 textPos = mouse + ImVec2(18.0f, 14.0f) * scale;
+    const ImVec2 textSize = ImGui::CalcTextSize(label);
+
+    drawList->AddRectFilled(
+        textPos - ImVec2(4.0f, 2.0f) * scale,
+        textPos + textSize + ImVec2(4.0f, 2.0f) * scale,
+        IM_COL32(0, 0, 0, 180), 3.0f * scale
+    );
+    drawList->AddText(textPos, IM_COL32(255, 255, 255, 255), label);
 }
 
 
@@ -470,6 +493,7 @@ void ImageViewer::setCropMode(bool enabled)
 
     if (_cropMode != enabled) {
         _cropMode = enabled;
+        _straightenMode = false;
         _dragMode = DragMode::None;
 
         // The displayed content changes: fit it again.
@@ -570,6 +594,31 @@ void ImageViewer::setAngle(float angle)
     _crop.min = _requestedMin;
     _crop.max = _requestedMax;
     constrainCrop();
+}
+
+
+float ImageViewer::straightenedAngle(const ImVec2& mouse) const
+{
+    const ImVec2 line = mouse - _dragStartMouse;
+
+    if (std::hypot(line.x, line.y) < MinStraightenLength * ImGui::GetStyle().FontScaleDpi) {
+        return _crop.angle;
+    }
+
+    // Always in [-45, 45]: the line is then along one of the axes.
+    return std::remainder(_crop.angle - std::atan2(line.y, line.x) * 180.0f / Pi, 90.0f);
+}
+
+
+void ImageViewer::nextCompositionGrid()
+{
+    _compositionGrid = (CompositionGrid)(((int)_compositionGrid + 1) % CompositionGridCount);
+}
+
+
+void ImageViewer::flipCompositionGrid()
+{
+    _compositionGridOrientation = (_compositionGridOrientation + 1) % CompositionGridOrientations;
 }
 
 
@@ -841,16 +890,13 @@ void ImageViewer::drawCropOverlay(
     drawList->AddRectFilled(ImVec2(canvasMin.x, cropMin.y), ImVec2(cropMin.x, cropMax.y), shade);
     drawList->AddRectFilled(ImVec2(cropMax.x, cropMin.y), ImVec2(canvasMax.x, cropMax.y), shade);
 
-    // Grid: rule of thirds, finer while rotating to help straighten.
-    const int divisions = (_dragMode == DragMode::Rotate) ? 9 : 3;
-
-    for (int i = 1; i < divisions; ++i) {
-        const float t = (float)i / (float)divisions;
-        const float x = cropMin.x + t * (cropMax.x - cropMin.x);
-        const float y = cropMin.y + t * (cropMax.y - cropMin.y);
-
-        drawList->AddLine(ImVec2(x, cropMin.y), ImVec2(x, cropMax.y), grid);
-        drawList->AddLine(ImVec2(cropMin.x, y), ImVec2(cropMax.x, y), grid);
+    // Composition guides, replaced by a finer grid while rotating to help
+    // straighten.
+    if (_dragMode == DragMode::Rotate) {
+        drawAlignmentGrid(drawList, cropMin, cropMax, grid);
+    }
+    else {
+        drawCompositionGrid(drawList, _compositionGrid, _compositionGridOrientation, cropMin, cropMax, grid);
     }
 
     // Sizes are in pixels at 100% display scale.
@@ -892,6 +938,7 @@ void ImageViewer::reset(float imageWidth, float imageHeight)
 
     resetCrop(imageWidth, imageHeight);
     _cropMode = false;
+    _straightenMode = false;
     _focusPickMode = false;
     _hasFocusPick = false;
     _dragMode = DragMode::None;
@@ -993,6 +1040,9 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         else if (!_cropMode) {
             _dragMode = DragMode::Pan;
         }
+        else if (_straightenMode || io.KeyCtrl) {
+            _dragMode = DragMode::Straighten;
+        }
         else {
             const int hit = hitTestCrop(io.MousePos, toScreen(_crop.min), toScreen(_crop.max));
 
@@ -1014,6 +1064,18 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
     }
 
     if (!active) {
+        if (_dragMode == DragMode::Tool && tool) {
+            tool->endDrag();
+        }
+        else if (_dragMode == DragMode::Straighten) {
+            const float angle = straightenedAngle(io.MousePos);
+
+            if (angle != _crop.angle) {
+                setAngle(angle);
+                _straightenMode = false;
+            }
+        }
+
         _dragMode = DragMode::None;
     }
 
@@ -1189,7 +1251,7 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
 
     bool showRotateCursor = false;
     bool showPanCursor = false;
-    bool showFocusCursor = false;
+    bool showCrosshairCursor = false;
 
     // The view can be panned when the image does not fit in the canvas.
     const ImVec2 viewMin = canvasPos + _viewOffset;
@@ -1207,7 +1269,12 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
     if (_focusPickMode && (_dragMode == DragMode::Pick || (_dragMode == DragMode::None && overImage))) {
         // No system crosshair: hide the cursor and draw our own.
         ImGui::SetMouseCursor(ImGuiMouseCursor_None);
-        showFocusCursor = true;
+        showCrosshairCursor = true;
+    }
+    else if (_cropMode && (_dragMode == DragMode::Straighten ||
+        (_dragMode == DragMode::None && overImage && (_straightenMode || io.KeyCtrl)))) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+        showCrosshairCursor = true;
     }
     else if (canPan && (_dragMode == DragMode::Pan || hoverPan)) {
         // No system cursor for panning: hide it and draw our own, an open
@@ -1287,14 +1354,24 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         drawCropOverlay(drawList, canvasPos, canvasMax, cropMin, cropMax);
     }
 
+    if (_dragMode == DragMode::Straighten) {
+        drawOutlined(IM_COL32(255, 170, 0, 255), [&](ImU32 color, float grow) {
+            drawList->AddLine(_dragStartMouse, io.MousePos, color, 1.75f * ImGui::GetStyle().FontScaleDpi + grow);
+        });
+    }
+
     drawList->PopClipRect();
 
     if (showPanCursor) {
         drawPanCursor(ImGui::GetForegroundDrawList(), io.MousePos, _dragMode == DragMode::Pan);
     }
 
-    if (showFocusCursor) {
-        drawFocusCursor(ImGui::GetForegroundDrawList(), io.MousePos);
+    if (showCrosshairCursor) {
+        drawCrosshairCursor(ImGui::GetForegroundDrawList(), io.MousePos);
+
+        if (_dragMode == DragMode::Straighten) {
+            drawAngleLabel(ImGui::GetForegroundDrawList(), io.MousePos, straightenedAngle(io.MousePos));
+        }
     }
 
     if (showRotateCursor) {
@@ -1304,19 +1381,7 @@ void ImageViewer::draw(ImTextureID texture, float imageWidth, float imageHeight)
         drawRotateCursor(foreground, io.MousePos, pivot);
 
         if (_dragMode == DragMode::Rotate) {
-            char label[32];
-            snprintf(label, sizeof(label), "%.1f deg", _crop.angle);
-
-            const float scale = ImGui::GetStyle().FontScaleDpi;
-            const ImVec2 textPos = io.MousePos + ImVec2(18.0f, 14.0f) * scale;
-            const ImVec2 textSize = ImGui::CalcTextSize(label);
-
-            foreground->AddRectFilled(
-                textPos - ImVec2(4.0f, 2.0f) * scale,
-                textPos + textSize + ImVec2(4.0f, 2.0f) * scale,
-                IM_COL32(0, 0, 0, 180), 3.0f * scale
-            );
-            foreground->AddText(textPos, IM_COL32(255, 255, 255, 255), label);
+            drawAngleLabel(foreground, io.MousePos, _crop.angle);
         }
     }
 }
@@ -1347,6 +1412,12 @@ void ImageViewer::cropControls()
     if (sliderWithDefault(trLabel("Angle"), &angle, 0.0f, -MaxAngle, MaxAngle, "%.2f\xc2\xb0")) {
         setAngle(angle);
     }
+
+    if (toggleButton(trLabel(ICON_MD_STRAIGHTEN, "Straighten"), _straightenMode)) {
+        setStraightenMode(!_straightenMode);
+    }
+
+    itemTooltip(tr("Draw a line along the horizon, or along a vertical, to level the image (Ctrl + drag)"));
 
     bool ratioChanged = false;
 
@@ -1391,6 +1462,34 @@ void ImageViewer::cropControls()
 
     if (ratioChanged) {
         applyAspectRatio();
+    }
+
+    rowLabel(trLabel("Grid"));
+
+    if (ImGui::BeginCombo("##Grid", tr(compositionGridName(_compositionGrid)))) {
+        for (int i = 0; i < CompositionGridCount; ++i) {
+            const CompositionGrid grid = (CompositionGrid)i;
+
+            if (ImGui::Selectable(trLabel(compositionGridName(grid)), grid == _compositionGrid)) {
+                _compositionGrid = grid;
+            }
+
+            if (grid == _compositionGrid) {
+                ImGui::SetItemDefaultFocus();
+            }
+        }
+
+        ImGui::EndCombo();
+    }
+
+    itemTooltip(tr("Composition guides, never exported (O for the next ones)"));
+
+    if (_compositionGrid == CompositionGrid::GoldenSpiral) {
+        if (ImGui::Button(trLabel("Flip Spiral"))) {
+            flipCompositionGrid();
+        }
+
+        itemTooltip(tr("Starts the spiral from the next corner (Shift+O)"));
     }
 
     ImGui::TextDisabled("%s", tr("Drag the border to resize, inside to move,"));

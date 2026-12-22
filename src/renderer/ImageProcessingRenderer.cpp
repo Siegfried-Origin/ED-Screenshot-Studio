@@ -96,7 +96,8 @@ ImageProcessingRenderer::ImageProcessingRenderer(
         DescriptorSetUniformBuffer::layoutBindings(FINISHING_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(DEPTH_FOG_PARAMS_STAGE_FLAGS),
         DescriptorSetUniformBuffer::layoutBindings(LOCAL_MASKS_PARAMS_STAGE_FLAGS),
-        DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS)  // Painted masks
+        DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS), // Painted masks
+        DescriptorSetCombinedImageSampler::layoutBindings(IMAGE_PROCESSED_STAGE_FLAGS)  // Retouched image
     };
 
     std::vector<std::vector<VkDescriptorSetLayoutBinding>> bloomBindings = BloomResources::layoutBindings(BLOOM_MAX_STEPS);
@@ -141,6 +142,7 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     _depthFogParamsDescriptor               = new DescriptorSetUniformBuffer(device, *_descriptorPool, DEPTH_FOG_PARAMS_STAGE_FLAGS);
     _localMasksParamsDescriptor             = new DescriptorSetUniformBuffer(device, *_descriptorPool, LOCAL_MASKS_PARAMS_STAGE_FLAGS);
     _brushMasksDescriptor                   = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
+    _retouchDescriptor                      = new DescriptorSetCombinedImageSampler(device, *_descriptorPool, IMAGE_PROCESSED_STAGE_FLAGS);
 
     _lensParamsDescriptor                   = new DescriptorSetUniformBuffer(device, *_descriptorPool, LENS_PARAMS_STAGE_FLAGS);
     _colorGradingParamsDescriptor           = new DescriptorSetUniformBuffer(device, *_descriptorPool, COLOR_GRADING_PARAMS_STAGE_FLAGS);
@@ -255,6 +257,13 @@ ImageProcessingRenderer::ImageProcessingRenderer(
     }
 
     _brushMasks = new BrushMasks(device, pipelineCache);
+
+    {
+        std::array<VkShaderStageFlags, Retouch::N_PARAMS> retouchStageFlags;
+        retouchStageFlags[Retouch::SCRATCH] = IMAGE_PROCESSED_STAGE_FLAGS;
+
+        _retouch = new Retouch(device, pipelineCache, COMPOSITING_FORMAT, retouchStageFlags);
+    }
 
     // Create standard adjustments parameters buffer
     _standardAdjustmentsParamsBuffer = new GPU::Buffer(
@@ -413,6 +422,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _depthFogParamsDescriptor;
     delete _localMasksParamsDescriptor;
     delete _brushMasksDescriptor;
+    delete _retouchDescriptor;
 
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         delete _imageProcessedDescriptor[i];
@@ -440,6 +450,7 @@ ImageProcessingRenderer::~ImageProcessingRenderer()
     delete _pipelineMaskOverlay;
     delete _pipelineMaskOverlayHDR;
     delete _brushMasks;
+    delete _retouch;
 
     delete _standardAdjustmentsParamsBuffer;
     delete _toneMappingParamsBuffer;
@@ -506,10 +517,20 @@ void ImageProcessingRenderer::setDocument(Document& document)
     _pipelineMaskOverlay        ->resize(document.width(), document.height());
     _pipelineMaskOverlayHDR     ->resize(document.width(), document.height());
     _brushMasks                 ->resize(document.width(), document.height());
+    _retouch                    ->resize(document.width(), document.height());
 
     resizeDepthOfField();
 
     setDefaultParameters();
+}
+
+
+void ImageProcessingRenderer::setRetouches(const std::vector<RetouchSpot>& spots)
+{
+    if (_retouch->setSpots(spots)) {
+        invalidateSceneEffects();
+        _needsRender = true;
+    }
 }
 
 
@@ -1041,6 +1062,14 @@ bool ImageProcessingRenderer::localAdjustmentsEnabled() const
 }
 
 
+void ImageProcessingRenderer::invalidateSceneEffects()
+{
+    _luminanceLayersOutdated = true;
+    _spikesOutdated = true;
+    _halationOutdated = true;
+}
+
+
 void ImageProcessingRenderer::uploadStandardAdjustmentsParams()
 {
     std::memcpy(_mappedStandardAdjustmentsParams, &_standardAdjustmentsParams, sizeof(StandardAdjustmentsParams));
@@ -1066,9 +1095,7 @@ void ImageProcessingRenderer::uploadMixParams()
 void ImageProcessingRenderer::uploadDepthOfFieldParams()
 {
     std::memcpy(_mappedDepthOfFieldParams, &_depthOfFieldParams, sizeof(DepthOfFieldParams));
-    _luminanceLayersOutdated = true;
-    _spikesOutdated = true;
-    _halationOutdated = true;
+    invalidateSceneEffects();
     _needsRender = true;
 
     // The spikes depend on the shape of the aperture
@@ -1104,9 +1131,7 @@ void ImageProcessingRenderer::uploadFinishingParams()
 void ImageProcessingRenderer::uploadDepthFogParams()
 {
     std::memcpy(_mappedDepthFogParams, &_depthFogParams, sizeof(DepthFogParams));
-    _luminanceLayersOutdated = true;
-    _spikesOutdated = true;
-    _halationOutdated = true;
+    invalidateSceneEffects();
     _needsRender = true;
 }
 
@@ -1162,6 +1187,7 @@ void ImageProcessingRenderer::setDefaultParameters()
     setFogSky       (0.0f);
 
     setLocalMasks   ({});
+    setRetouches    ({});
 }
 
 
@@ -1181,6 +1207,23 @@ void ImageProcessingRenderer::cmdRender(
     // Output of the last pass: the input of the next one.
     GPU::Image* src = _inputImage;
     DescriptorSetCombinedImageSampler* srcDescriptor = _imageInputDescriptor;
+
+    // Retouched image, kept between two renders. The first processed image is
+    // free: the next pass writes the second one.
+    if (_retouch->enabled()) {
+        if (_retouch->outdated()) {
+            const GPU::Image* previousImage = _retouch->image();
+
+            _retouch->cmdRender(commandBuffer, *_inputImage, *_imageProcessed[iPingPong], *_imageProcessedDescriptor[iPingPong]);
+
+            if (_retouch->image() != previousImage) {
+                _retouchDescriptor->update(_samplerProcessed, *_retouch->image());
+            }
+        }
+
+        src = _retouch->image();
+        srcDescriptor = _retouchDescriptor;
+    }
 
     // Fog pass. First: it belongs to the scene, in front of the lens.
     if (depthFogEnabled()) {
@@ -1598,7 +1641,7 @@ void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height)
     for (size_t i = 0; i < _imageProcessed.size(); ++i) {
         _imageProcessed[i] = new GPU::Image(
             _device,
-            VK_IMAGE_USAGE_TRANSFER_SRC_BIT | _imageProcessedDescriptor[i]->imageUsage() | PipelineStandardAdjustments::targetUsage(),
+            VK_IMAGE_USAGE_TRANSFER_SRC_BIT | Retouch::scratchUsage() | _imageProcessedDescriptor[i]->imageUsage() | PipelineStandardAdjustments::targetUsage(),
             COMPOSITING_FORMAT,
             width, height
         );
@@ -1614,9 +1657,7 @@ void ImageProcessingRenderer::createImages(uint32_t width, uint32_t height)
     );
 
     _luminanceLayersDescriptor->update(_samplerProcessed, *_luminanceLayers);
-    _luminanceLayersOutdated = true;
-    _spikesOutdated = true;
-    _halationOutdated = true;
+    invalidateSceneEffects();
 }
 
 
