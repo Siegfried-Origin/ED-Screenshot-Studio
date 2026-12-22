@@ -1013,8 +1013,9 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
     std::vector<LocalMaskParams> cutoutMasks;
     int channel = 0;
 
-    // The depth and space masks in use and the one shown are blurred with the
-    // image by the depth of field, one channel each.
+    // The masks in use and the one shown are blurred with the image by the
+    // depth of field, one channel each: as the scene seen through the lens,
+    // before its blur.
     DepthOfFieldMasksParams dofMasks = {};
 
     for (size_t i = 0; i < masks.size(); ++i) {
@@ -1039,7 +1040,7 @@ void ImageProcessingRenderer::setLocalMasks(const std::vector<LocalMask>& masks,
 
         const bool inUse = mask.enabled && mask.amount > 0.0f && mask.hasAdjustments();
 
-        if (mask.needsZBuffer() && (inUse || (int)i == overlay) && dofMasks.count < DOF_BLURRED_MASKS_MAX) {
+        if ((inUse || (int)i == overlay) && dofMasks.count < DOF_BLURRED_MASKS_MAX) {
             LocalMaskParams& blurred = dofMasks.masks[dofMasks.count];
 
             blurred.geometry = params.geometry;
