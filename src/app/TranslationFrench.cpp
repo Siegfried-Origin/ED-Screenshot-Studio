@@ -74,7 +74,7 @@ const TranslationCatalog& frenchCatalog()
         // Controls
         { "Export the edited image",      "Exporter l'image retouchée" },
         { "Crop and rotate the image (R)", "Recadrer et pivoter l'image (R)" },
-        { "Focus",                        "Focus" },
+        { "Pick Focus Point",             "Choisir la mise au point" },
         { "Click or drag on the image to choose what is in focus (F)", "Cliquez ou glissez sur l'image pour choisir ce qui est net (F)" },
         { "Basic",                        "Réglages de base" },
         { "Light",                        "Lumière" },

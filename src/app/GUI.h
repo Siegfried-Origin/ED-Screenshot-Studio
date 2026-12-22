@@ -24,6 +24,8 @@
 #include <string>
 #include <vector>
 
+struct ImGuiDockNode;
+
 
 class GUI : public GUIBase
 {
@@ -171,9 +173,14 @@ private:
     // already has a place in the saved layout.
     void dockHistogramPanel();
 
-    // Gives the room gained, or lost, when the window is resized to the
-    // controls below the histogram. ImGui would share it between them.
-    void keepHistogramHeight();
+    // Dock node of the histogram, when it has its own place above or below
+    // another panel. Null otherwise.
+    static ImGuiDockNode* histogramNode();
+
+    // Gives the histogram the height of its content, reduced down to a
+    // minimum in a short window. Must be called before DockSpace(), which
+    // would share the height between the histogram and the controls.
+    static void fitHistogramHeight();
 
     // Renders the loaded image inside a dockable window (see ImageViewer).
     void imageViewer();
@@ -532,12 +539,12 @@ private:
     // Ensures the default docking layout is only built on first launch.
     bool _dockLayoutInitialized = false;
 
-    // Height of the window in the last frame, see keepHistogramHeight().
-    float _viewportHeight = 0.0f;
-
     // Size of the panels in this layout, in font sizes.
     static constexpr float ControlsWidth = 21.0f;
     static constexpr float HistogramHeight = 14.0f;
+
+    // Part of the height of its column that the histogram can take.
+    static constexpr float HistogramMaxShare = 0.35f;
 
     // Formats which can hold the original image with its settings.
     static constexpr SDL_DialogFileFilter saveFilters[] = {

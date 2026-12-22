@@ -7,6 +7,18 @@
 #include <cstdio>
 
 
+float HistogramView::minHeight()
+{
+    return MinHeight * ImGui::GetFontSize() + ImGui::GetTextLineHeightWithSpacing();
+}
+
+
+float HistogramView::maxHeight(float width)
+{
+    return std::max(std::round(width * AspectRatio) + ImGui::GetTextLineHeightWithSpacing(), minHeight());
+}
+
+
 HistogramView::ToneZone HistogramView::draw(const HistogramData& histogram, const ToneControls* tones)
 {
     const ImGuiStyle& style = ImGui::GetStyle();

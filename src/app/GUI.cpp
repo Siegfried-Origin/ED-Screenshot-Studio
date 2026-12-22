@@ -357,7 +357,7 @@ void GUI::render(
         dockLibraryPanel();
     }
 
-    keepHistogramHeight();
+    fitHistogramHeight();
 
     // The status bar is right below the dockspace.
     ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0.0f);
@@ -1357,7 +1357,7 @@ bool GUI::controlsSection(SettingsGroup group, const char* icon, const char* lab
 void GUI::toolButtons()
 {
     const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-    const float width = std::max(std::floor((ImGui::GetContentRegionAvail().x - 3.0f * spacing) / 4.0f), 1.0f);
+    const float width = std::max(std::floor((ImGui::GetContentRegionAvail().x - 2.0f * spacing) / 3.0f), 1.0f);
 
     // The text is left out when it does not fit.
     const auto toolButton = [&](const char* icon, const char* label, const char* tooltip, bool active) {
@@ -1385,16 +1385,6 @@ void GUI::toolButtons()
     if (toolButton(ICON_MD_BRUSH, "Mask", "Adjust a part of the image only", false)) {
         ImGui::SetWindowFocus("Masks");
     }
-
-    // The depth is only in the images of recent versions of ED Screenshot.
-    ImGui::SameLine(0.0f, spacing);
-    ImGui::BeginDisabled(!_hasZBuffer);
-
-    if (toolButton(ICON_MD_CENTER_FOCUS_STRONG, "Focus", "Click or drag on the image to choose what is in focus (F)", _imageViewer.focusPickMode())) {
-        _imageViewer.setFocusPickMode(!_imageViewer.focusPickMode());
-    }
-
-    ImGui::EndDisabled();
 
     if (_imageViewer.cropMode()) {
         ImGui::SeparatorText(tr("Crop & Rotate"));
@@ -1586,6 +1576,12 @@ void GUI::depthOfFieldControls()
     // The depth of field is computed from the ZBuffer saved by recent
     // versions of ED Screenshot.
     ImGui::BeginDisabled(!_hasZBuffer);
+
+    if (toggleButton(trLabel(ICON_MD_CENTER_FOCUS_STRONG, "Pick Focus Point"), _imageViewer.focusPickMode(), ImVec2(-FLT_MIN, 0.0f))) {
+        _imageViewer.setFocusPickMode(!_imageViewer.focusPickMode());
+    }
+
+    itemTooltip(tr("Click or drag on the image to choose what is in focus (F)"));
 
     // Cubic scale: the usual blurs (0.01 to 0.1 of the maximum) take the
     // first half of the slider. The saved value is unchanged.
@@ -2082,7 +2078,15 @@ LocalMask* GUI::selectedMask()
 
 void GUI::histogramPanel()
 {
-    if (ImGui::Begin(trLabel("Histogram"))) {
+    // The height follows the content, see fitHistogramHeight().
+    if (histogramNode() != nullptr) {
+        ImGuiWindowClass histogramClass;
+        histogramClass.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoResizeY;
+
+        ImGui::SetNextWindowClass(&histogramClass);
+    }
+
+    if (ImGui::Begin(trLabel("Histogram"), nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         if (!documentReady()) {
             _histogramView.draw(HistogramData());
         }
@@ -2132,7 +2136,7 @@ void GUI::dockHistogramPanel()
     // Split the node of the controls: the controls move to the bottom part.
     const ImGuiID parentNode = controls->DockId;
     const float parentHeight = std::max(ImGui::DockBuilderGetNode(parentNode)->Size.y, 1.0f);
-    const float histogramRatio = std::clamp(HistogramHeight * ImGui::GetFontSize() / parentHeight, 0.15f, 0.35f);
+    const float histogramRatio = std::clamp(HistogramHeight * ImGui::GetFontSize() / parentHeight, 0.15f, HistogramMaxShare);
 
     const ImGuiID histogramNode = ImGui::DockBuilderSplitNode(
         parentNode, ImGuiDir_Up, histogramRatio, nullptr, nullptr);
@@ -2142,29 +2146,43 @@ void GUI::dockHistogramPanel()
 }
 
 
-void GUI::keepHistogramHeight()
+ImGuiDockNode* GUI::histogramNode()
 {
-    const float viewportHeight = ImGui::GetMainViewport()->Size.y;
-    const float previousHeight = std::exchange(_viewportHeight, viewportHeight);
-
-    if (previousHeight == 0.0f || previousHeight == viewportHeight) {
-        return;
-    }
-
     const ImGuiWindow* window = ImGui::FindWindowByName("Histogram");
-    const ImGuiDockNode* node = window ? window->DockNode : nullptr;
-    const ImGuiDockNode* parent = node ? node->ParentNode : nullptr;
+    ImGuiDockNode* node = window ? window->DockNode : nullptr;
 
-    if (parent == nullptr || parent->SplitAxis != ImGuiAxis_Y) {
+    // The other panels in the same tabs need the whole height.
+    if (node == nullptr || node->Windows.Size != 1) {
+        return nullptr;
+    }
+
+    const ImGuiDockNode* parent = node->ParentNode;
+
+    return parent && parent->SplitAxis == ImGuiAxis_Y ? node : nullptr;
+}
+
+
+void GUI::fitHistogramHeight()
+{
+    ImGuiDockNode* node = histogramNode();
+
+    if (node == nullptr) {
         return;
     }
 
-    const ImGuiDockNode* sibling = parent->ChildNodes[parent->ChildNodes[0] == node ? 1 : 0];
-    const float parentHeight = std::max(parent->Size.y + viewportHeight - previousHeight, 2.0f);
-    const float height = std::min(node->Size.y, std::floor(0.5f * parentHeight));
+    const ImVec2 padding = ImGui::GetStyle().WindowPadding;
+    const float decorations = ImGui::GetFrameHeight() + 2.0f * padding.y;
 
-    ImGui::DockBuilderSetNodeSize(node->ID,     ImVec2(node->Size.x, height));
-    ImGui::DockBuilderSetNodeSize(sibling->ID,  ImVec2(node->Size.x, parentHeight - height));
+    const float minHeight = decorations + HistogramView::minHeight();
+    const float maxHeight = decorations + HistogramView::maxHeight(node->Size.x - 2.0f * padding.x);
+    const float sharedHeight = HistogramMaxShare * node->ParentNode->Size.y;
+
+    // Computed again from the current layout, never from the previous height:
+    // the histogram gets its size back when the window is enlarged.
+    node->Size.y = std::ceil(std::max(std::min(maxHeight, sharedHeight), minHeight));
+
+    // The panel next to it takes the rest.
+    node->WantLockSizeOnce = true;
 }
 
 

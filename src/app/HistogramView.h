@@ -55,6 +55,11 @@ public:
     // changed, ToneZoneCount when none did.
     ToneZone draw(const HistogramData& histogram, const ToneControls* tones = nullptr);
 
+    // Bounds of the height drawn with tone controls: below the minimum, the
+    // content is cut. The maximum depends on the available width.
+    static float minHeight();
+    static float maxHeight(float width);
+
 private:
     void contextMenu();
 
