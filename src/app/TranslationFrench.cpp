@@ -91,8 +91,8 @@ const TranslationCatalog& frenchCatalog()
         { "Fit on Screen",              "Ajuster à l'écran" },
         { "Actual Pixels (100%)",       "Taille réelle (100 %)" },
         { "Show Original",              "Afficher l'original" },
-        { "HDR Display",                "Affichage HDR" },
-        { "Shows the highlights brighter than the white of the interface\nThe histogram and the exported images stay SDR", "Affiche les hautes lumières plus claires que le blanc de l'interface\nL'histogramme et les images exportées restent en SDR" },
+        { "HDR Display (experimental)", "Affichage HDR (expérimental)" },
+        { "Shows the highlights brighter than the white of the interface\nThe histogram and the exported images stay SDR\nExperimental: not checked on a real HDR display yet", "Affiche les hautes lumières plus claires que le blanc de l'interface\nL'histogramme et les images exportées restent en SDR\nExpérimental : pas encore vérifié sur un vrai écran HDR" },
         { "The display is not in HDR mode: the image is shown in SDR\nHDR is turned on in the display settings of Windows", "L'écran n'est pas en mode HDR : l'image est affichée en SDR\nLe HDR s'active dans les paramètres d'affichage de Windows" },
 
         // Panels

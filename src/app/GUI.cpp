@@ -832,7 +832,7 @@ void GUI::menuBar()
 void GUI::hdrMenuItem()
 {
     // Can always be turned off, e.g. from a SDR display.
-    if (ImGui::MenuItem(trLabel(ICON_MD_HDR_ON,     "HDR Display"),   nullptr, hdrEnabled(), hdrAvailable() || hdrEnabled())) {
+    if (ImGui::MenuItem(trLabel(ICON_MD_HDR_ON,     "HDR Display (experimental)"),   nullptr, hdrEnabled(), hdrAvailable() || hdrEnabled())) {
         setHdrEnabled(!hdrEnabled());
         ImGui::MarkIniSettingsDirty();
     }
@@ -841,7 +841,8 @@ void GUI::hdrMenuItem()
         if (hdrAvailable()) {
             ImGui::SetTooltip("%s", tr(
                 "Shows the highlights brighter than the white of the interface\n"
-                "The histogram and the exported images stay SDR"
+                "The histogram and the exported images stay SDR\n"
+                "Experimental: not checked on a real HDR display yet"
             ));
         }
         else {
@@ -1020,7 +1021,7 @@ void GUI::toolbar()
     if (toolbarButton(ICON_MD_RESTART_ALT, tr("Reset Image"), nullptr, buttonSize, documentReady() && _settings != _defaultSettings)) { resetImage(); }
 
     // Only with a HDR display
-    if (hdrAvailable() && toolbarButton(ICON_MD_HDR_ON, tr("HDR Display"), nullptr, buttonSize, true, hdrEnabled())) {
+    if (hdrAvailable() && toolbarButton(ICON_MD_HDR_ON, tr("HDR Display (experimental)"), nullptr, buttonSize, true, hdrEnabled())) {
         setHdrEnabled(!hdrEnabled());
         ImGui::MarkIniSettingsDirty();
     }
