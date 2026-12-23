@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide d'ED Screenshot</title>
+<meta name="description" content="Installe le mod, prends des captures HDR dans Elite Dangerous et retouche-les dans ED Screenshot Studio.">
+<meta name="theme-color" content="#00246b">
+<link rel="canonical" href="https://siegfried-origin.github.io/ED-Screenshot-Studio/fr/guide.html">
+<link rel="alternate" hreflang="en" href="https://siegfried-origin.github.io/ED-Screenshot-Studio/guide.html">
+<link rel="alternate" hreflang="fr" href="https://siegfried-origin.github.io/ED-Screenshot-Studio/fr/guide.html">
+<link rel="alternate" hreflang="x-default" href="https://siegfried-origin.github.io/ED-Screenshot-Studio/guide.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Guide d'ED Screenshot">
+<meta property="og:description" content="Installe le mod, prends des captures HDR dans Elite Dangerous et retouche-les dans ED Screenshot Studio.">
+<meta property="og:image" content="https://siegfried-origin.github.io/ED-Screenshot-Studio/media/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../media/icon.png">
+<link rel="preload" href="../fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../css/style.css">
+<script src="../js/main.js" defer></script>
+</head>
+<body class="guide-page">
+<a class="skip" href="#main">Aller au contenu</a>
+
+<header class="top">
+  <a class="brand" href="index.html"><img src="../media/icon.png" alt="" width="28" height="28">ED Screenshot</a>
+  <nav aria-label="Principal">
+    <a class="wide" href="index.html#depth">Profondeur de champ</a>
+    <a class="wide" href="index.html#editing">Retouche</a>
+    <a class="wide" href="index.html#video">Vidéo</a>
+    <a href="guide.html" aria-current="page">Guide</a>
+    <a href="../guide.html" hreflang="en" lang="en" aria-label="English version">EN</a>
+    <a class="button small" href="index.html#download">Télécharger</a>
+  </nav>
+</header>
+
+<main id="main">
+<div class="guide wrap">
+  <header>
+    <h1>Guide</h1>
+    <p>De la première capture à l'image exportée.</p>
+  </header>
+
+  <nav class="toc" aria-label="Dans ce guide">
+    <a href="#install">Installer</a>
+    <a href="#capture">Capturer</a>
+    <a href="#open">Ouvrir</a>
+    <a href="#develop">Développer</a>
+    <a href="#focus">Profondeur de champ</a>
+    <a href="#masks">Masques et détourage</a>
+    <a href="#export">Enregistrer et exporter</a>
+    <a href="#shortcuts">Raccourcis</a>
+    <a href="#help">En cas de problème</a>
+  </nav>
+
+  <div class="steps">
+    <section id="install">
+      <h2>Installer</h2>
+      <p>Ferme le jeu, et désinstalle le premier mod ED Screenshot si tu l'as. Lance ensuite l'installeur de la <a href="index.html#download">section de téléchargement</a>.</p>
+      <ol>
+        <li>L'installeur n'est pas signé. Si Windows affiche « Windows a protégé votre ordinateur », choisis « Informations complémentaires », puis « Exécuter quand même ».</li>
+        <li>Choisis ce que tu installes. Chaque programme fonctionne sans l'autre : Studio peut retoucher des captures prises sur un autre ordinateur.</li>
+        <li>Vérifie le dossier du jeu. C'est celui qui contient <code>EliteDangerous64.exe</code>.</li>
+        <li>Si ReShade manque, laisse l'installeur le télécharger. Il ne modifie jamais un ReShade déjà présent, ni les fichiers d'EDHM.</li>
+      </ol>
+      <div class="shots">
+        <img src="../media/guide/installer.webp" width="596" height="464" loading="lazy" alt="Page de l'installeur avec deux cases cochées : le mod et Studio.">
+        <img src="../media/guide/installer-game.webp" width="596" height="464" loading="lazy" alt="Page de l'installeur qui demande le dossier du jeu.">
+      </div>
+    </section>
+
+    <section id="capture">
+      <h2>Capturer</h2>
+      <dl class="keys">
+        <div><dt><kbd>F12</kbd></dt><dd>Prend une capture HDR avec sa profondeur. Le jeu ne se fige pas.</dd></div>
+        <div><dt><kbd>Alt</kbd> + <kbd>F10</kbd></dt><dd>Prend une capture en haute résolution. Le jeu enregistre toujours la sienne aussi. Une très grande image demande plusieurs gigaoctets de mémoire vidéo.</dd></div>
+        <div><dt><kbd>Origine</kbd></dt><dd>Ouvre ReShade. L'onglet ED Screenshot change la touche, le format, le dossier, et montre la dernière capture.</dd></div>
+      </dl>
+      <p>Les captures vont dans <code>Images\ED Screenshot</code>, en TIFF ou en OpenEXR. Pour des images plus nettes, mets le supersampling du jeu à 1.0 ou plus, dans ses options graphiques.</p>
+      <p>Tu peux laisser la profondeur de champ du jeu telle quelle : la capture est prise sans elle.</p>
+    </section>
+
+    <section id="open">
+      <h2>Ouvrir</h2>
+      <p>Dépose une capture sur la fenêtre de Studio, ou appuie sur <kbd>Ctrl</kbd> + <kbd>O</kbd>. La bibliothèque montre alors les autres captures du dossier, avec le lieu où elles ont été prises. Cherche un système, une station ou une date, et note tes images avec les touches <kbd>0</kbd> à <kbd>5</kbd>.</p>
+      <img class="window" src="../media/guide/library-fr.webp" width="1920" height="335" loading="lazy" alt="La bibliothèque : des miniatures avec le nom du système sous chacune.">
+      <p><em>Calque de profondeur</em>, en bas de la fenêtre, indique que la capture a sa profondeur.</p>
+    </section>
+
+    <section id="develop">
+      <h2>Développer</h2>
+      <div class="beside">
+        <div>
+          <p>Les captures paraissent souvent sombres au début : le mod les prend avant le tone mapping du jeu. Commence par ces réglages.</p>
+          <ol>
+            <li>Monte l'<em>Exposition</em>, puis récupère les <em>Hautes lumières</em> et les <em>Ombres</em>. Tu peux aussi glisser directement sur l'histogramme.</li>
+            <li>Essaie un <em>Mappage tonal</em>. AgX et ACES compriment les fortes lumières, comme une pellicule.</li>
+            <li>Ajuste la <em>Température</em> et la <em>Vibrance</em>, puis un peu de <em>Clarté</em>.</li>
+            <li>Plus bas se trouvent la courbe, le mélangeur de couleurs, les lueurs, le vignettage, et les effets d'objectif et de pellicule.</li>
+          </ol>
+          <p>Pressé ? Le menu <em>Préréglages</em> propose quatre rendus : Nébuleuse, Cockpit de nuit, Surface et Station.</p>
+        </div>
+        <img src="../media/guide/light-fr.webp" width="484" height="972" loading="lazy" alt="Panneau avec les sections Lumière, Couleur et Détail.">
+      </div>
+      <div class="compare" style="--p:50%">
+        <img src="../media/preset-after.webp" width="1280" height="720" loading="lazy" alt="Le cockpit avec le préréglage : les commandes et le pilote sont visibles.">
+        <img class="over" src="../media/preset-before.webp" width="1280" height="720" loading="lazy" alt="Le cockpit d'origine, sombre.">
+        <span class="tag left">Original</span><span class="tag right">Cockpit de nuit</span>
+        <input type="range" id="compare-preset" min="0" max="100" value="50" aria-label="Comparer l'original et le préréglage">
+      </div>
+    </section>
+
+    <section id="focus">
+      <h2>Profondeur de champ</h2>
+      <div class="beside">
+        <div>
+          <ol>
+            <li>Ouvre <em>Profondeur de champ</em> et monte le <em>Flou</em>.</li>
+            <li>Clique sur <em>Choisir la mise au point</em>, ou appuie sur <kbd>F</kbd>, puis clique sur ton sujet. Tu peux garder le bouton enfoncé et glisser : la mise au point suit.</li>
+            <li>Élargis la <em>Plage de netteté</em> si une partie du sujet reste floue, comme les ailes d'un vaisseau.</li>
+            <li>Sous <em>Diaphragme</em>, le nombre de lamelles dessine la forme des lumières de l'arrière-plan.</li>
+          </ol>
+          <p>Travaille avec la qualité <em>Rapide</em>, et choisis <em>Élevée</em> pour l'image finale.</p>
+        </div>
+        <img src="../media/guide/dof-fr.webp" width="484" height="495" loading="lazy" alt="Panneau Profondeur de champ : flou, plage de netteté, qualité, forme et lamelles.">
+      </div>
+      <figure>
+        <img class="window" src="../media/interface.webp" width="1920" height="1042" loading="lazy" alt="Studio avec la mise au point placée sur le vaisseau ; le commandant devant est flou.">
+        <figcaption>Le repère orange montre le point net. L'interface est ici en anglais.</figcaption>
+      </figure>
+    </section>
+
+    <section id="masks">
+      <h2>Masques et détourage</h2>
+      <p>Un masque limite les réglages à une partie de l'image. Dans le panneau <em>Masques</em>, ajoutes-en un à partir de la profondeur : l'espace, une plage de distances, ou les vaisseaux et les planètes. Le pinceau, le dégradé linéaire et le dégradé radial sont là pour le reste. <kbd>O</kbd> montre où le masque agit.</p>
+      <p>Le <em>Détourage</em> est dans le même panneau. Il garde ton sujet et rend le reste transparent.</p>
+      <p>Le <em>Brouillard</em>, sous la profondeur de champ, s'épaissit avec la distance. Il donne de l'échelle à un paysage.</p>
+    </section>
+
+    <section id="export">
+      <h2>Enregistrer et exporter</h2>
+      <p>Tu n'as pas besoin d'enregistrer : les réglages s'écrivent tout seuls dans le fichier, et les pixels restent ceux d'origine. <em>Édition &gt; Réinitialiser l'image</em> revient au point de départ.</p>
+      <p>Les autres applications montrent donc l'image d'origine. Pour partager l'image retouchée, appuie sur <kbd>Ctrl</kbd> + <kbd>E</kbd> et choisis JPEG, PNG, TIFF, OpenEXR, BMP ou TGA. <em>Tout exporter</em>, dans la bibliothèque, le fait pour plusieurs captures à la fois.</p>
+    </section>
+
+    <section id="shortcuts">
+      <h2>Raccourcis</h2>
+      <dl class="keys two">
+        <div><dt><kbd>B</kbd></dt><dd>Afficher l'image d'origine</dd></div>
+        <div><dt><kbd>F</kbd></dt><dd>Choisir la mise au point</dd></div>
+        <div><dt><kbd>R</kbd></dt><dd>Recadrer et pivoter</dd></div>
+        <div><dt><kbd>Q</kbd></dt><dd>Retoucher</dd></div>
+        <div><dt><kbd>O</kbd></dt><dd>Voir le masque, ou grille suivante pendant le recadrage</dd></div>
+        <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Capture précédente ou suivante</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>Z</kbd></dt><dd>Annuler</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>Y</kbd></dt><dd>Rétablir</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd></dt><dd>Copier les réglages</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd></dt><dd>Coller les réglages</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>0</kbd></dt><dd>Ajuster à l'écran</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>1</kbd></dt><dd>Taille réelle</dd></div>
+      </dl>
+    </section>
+
+    <section id="help">
+      <h2>En cas de problème</h2>
+      <details><summary>F12 ne fait rien en jeu</summary><p>Appuie sur <kbd>Origine</kbd>. Si ReShade ne s'ouvre pas, il n'est pas installé pour le jeu. S'il s'ouvre sans onglet ED Screenshot, ton ReShade n'a pas la prise en charge complète des add-ons : installe cette version depuis <a href="https://reshade.me">reshade.me</a>.</p></details>
+      <details><summary>La profondeur de champ et le brouillard sont désactivés</summary><p>L'image n'a pas de profondeur. Vérifie que le mod l'enregistre, dans son onglet ReShade. Les captures ordinaires du jeu n'en ont jamais.</p></details>
+      <details><summary>Une capture en haute résolution manque</summary><p>La carte graphique manque peut-être de mémoire. Baisse le supersampling ou le zoom, et lis les lignes qui commencent par <code>EDScreenshot:</code> dans <code>ReShade.log</code>.</p></details>
+      <details><summary>Et mon écran HDR ?</summary><p>Studio peut afficher l'image en HDR, mais cet affichage est expérimental : il n'a pas encore été vérifié sur un vrai écran HDR. Les images exportées n'en dépendent pas.</p></details>
+      <p>Pour le reste, <a href="https://github.com/Siegfried-Origin/ED-Screenshot-Studio/issues">ouvre un ticket sur GitHub</a>, avec <code>ReShade.log</code> si cela concerne le mod.</p>
+    </section>
+  </div>
+</div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>ED Screenshot est un outil non officiel, ni créé ni approuvé par Frontier Developments. Elite Dangerous est une marque de Frontier Developments plc. Les captures viennent du jeu.</p>
+    <ul>
+      <li><a href="https://github.com/Siegfried-Origin/ED-Screenshot-Studio">Code source</a></li>
+      <li><a href="https://github.com/Siegfried-Origin/ED-Screenshot-Studio/issues">Signaler un problème</a></li>
+      <li><a href="guide.html">Guide</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

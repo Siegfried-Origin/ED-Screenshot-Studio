@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ED Screenshot</title>
+<meta name="description" content="Capture mod and photo editor for Elite Dangerous. Change the depth of field after the shot.">
+<meta name="theme-color" content="#00246b">
+<link rel="canonical" href="https://siegfried-origin.github.io/ED-Screenshot-Studio/index.html">
+<link rel="alternate" hreflang="en" href="https://siegfried-origin.github.io/ED-Screenshot-Studio/index.html">
+<link rel="alternate" hreflang="fr" href="https://siegfried-origin.github.io/ED-Screenshot-Studio/fr/index.html">
+<link rel="alternate" hreflang="x-default" href="https://siegfried-origin.github.io/ED-Screenshot-Studio/index.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ED Screenshot">
+<meta property="og:description" content="Capture mod and photo editor for Elite Dangerous. Change the depth of field after the shot.">
+<meta property="og:image" content="https://siegfried-origin.github.io/ED-Screenshot-Studio/media/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="media/icon.png">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+<script src="js/main.js" defer></script>
+</head>
+<body class="home">
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="top">
+  <a class="brand" href="index.html"><img src="media/icon.png" alt="" width="28" height="28">ED Screenshot</a>
+  <nav aria-label="Main">
+    <a class="wide" href="index.html#depth">Depth of field</a>
+    <a class="wide" href="index.html#editing">Editing</a>
+    <a class="wide" href="index.html#video">Video</a>
+    <a href="guide.html">Guide</a>
+    <a href="fr/index.html" hreflang="fr" lang="fr" aria-label="Version française">FR</a>
+    <a class="button small" href="index.html#download">Download</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" data-focus>
+  <div class="stage">
+    <img src="media/focus-commander.webp" width="1920" height="1080" fetchpriority="high" alt="A commander in a wide hat stands on a pale desert. Behind them, an orange ship and a ringed planet are out of focus.">
+    <video src="media/focus.mp4" width="1920" height="1080" muted playsinline preload="auto" aria-hidden="true"></video>
+    <span class="reticle" aria-hidden="true"></span>
+    <button class="spot spot-commander" type="button" data-to="commander" tabindex="-1" aria-hidden="true"></button>
+    <button class="spot spot-ship" type="button" data-to="ship" tabindex="-1" aria-hidden="true"></button>
+  </div>
+  <div class="hero-text">
+    <h1>Choose the focus after the shot</h1>
+    <p>A capture mod and a photo editor for Elite Dangerous. The mod saves the depth of the scene with the image, so the depth of field can still change afterwards.</p>
+    <p class="actions"><a class="button" href="#download">Download</a><a class="quiet" href="#video">Watch the video</a></p>
+  </div>
+  <div class="focus-bar glass" role="group" aria-label="Focus on">
+    <span>Focus on</span>
+    <button type="button" data-to="commander" aria-pressed="true">Commander</button>
+    <button type="button" data-to="ship" aria-pressed="false">Ship</button>
+    <button type="button" data-to="sharp" aria-pressed="false">Everything</button>
+  </div>
+</section>
+
+<section class="sand">
+  <div class="wrap pair">
+    <div>
+      <h2>ED Screenshot, the mod</h2>
+      <p>It runs in ReShade and takes HDR captures of the game, before its bloom and its tone mapping. F12 saves the image with its depth. Alt + F10 does the same in high resolution.</p>
+    </div>
+    <div>
+      <h2>ED Screenshot Studio, the editor</h2>
+      <p>It opens these captures and develops them: light, color, depth of field, fog, masks, cutout. It does not need the game, and your original pixels never change.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="depth">
+  <div class="wrap">
+    <div class="lead">
+      <h2>Every pixel knows its distance</h2>
+      <p>With the colors, the mod records how far each point of the scene is. Slide to see what Studio receives: the light parts are close, the dark ones are far.</p>
+    </div>
+    <div class="compare big" style="--p:58%">
+      <img src="media/depth.webp" width="1920" height="1080" loading="lazy" alt="Depth of the same scene: the commander almost white, the ship dark blue, the sky black.">
+      <img class="over" src="media/capture.webp" width="1920" height="1080" loading="lazy" alt="The capture, sharp everywhere.">
+      <span class="tag left">Capture</span><span class="tag right">Depth</span>
+      <input type="range" id="compare-depth" min="0" max="100" value="58" aria-label="Compare the capture and its depth">
+    </div>
+  </div>
+</section>
+
+<section class="travel" data-travel>
+  <div class="pin">
+    <div class="sequence" data-frames="media/cockpit/" data-count="36">
+      <img src="media/cockpit/01.webp" width="1600" height="900" loading="lazy" alt="A pilot in the cockpit, a station and a planet beyond the canopy. The focus moves from the pilot to the station.">
+    </div>
+    <p class="say first">Focus on the pilot,</p>
+    <p class="say second">or on the station outside.</p>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <div class="lead">
+      <h2>The blur of a lens, set afterwards</h2>
+      <p>Click the image in Studio to set the focus. Then choose the strength of the blur, the range that stays sharp, and the number of blades which gives the lights their shape.</p>
+    </div>
+    <div class="duo">
+      <figure>
+        <video data-once src="media/asteroids.mp4" poster="media/asteroids.webp" width="1280" height="720" muted playsinline preload="none" aria-label="The focus moves between the asteroids of a ring"></video>
+        <figcaption>Between the asteroids of a ring</figcaption>
+      </figure>
+      <figure>
+        <video data-once src="media/exobiology.mp4" poster="media/exobiology.webp" width="1280" height="720" muted playsinline preload="none" aria-label="The background of an exobiology sample blurs"></video>
+        <figcaption>In front of an exobiology sample</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="star" id="editing" data-star>
+  <div class="sequence" data-frames="media/star/" data-count="26">
+    <img src="media/star/01.webp" width="1600" height="900" loading="lazy" alt="A commander in front of a giant star. Lowering the exposure brings back the details of its surface.">
+  </div>
+  <div class="star-text glass">
+    <h2>The star is not burnt</h2>
+    <p>HDR captures keep all of the highlights. Lower the exposure and the surface comes back.</p>
+    <label for="exposure">Exposure</label>
+    <input type="range" id="exposure" min="0" max="100" value="100">
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <div class="lead">
+      <h2>Masks that follow the scene</h2>
+      <p>Because the depth is known, Studio can select the sky, a range of distances, or the ships and planets. There is nothing to paint, although a brush is there too.</p>
+    </div>
+    <div class="duo">
+      <figure>
+        <div class="compare" style="--p:50%">
+          <img src="media/sky-after.webp" width="1280" height="720" loading="lazy" alt="The sky brightened, the ground unchanged.">
+          <img class="over" src="media/sky-before.webp" width="1280" height="720" loading="lazy" alt="The original night scene, very dark.">
+          <input type="range" id="compare-sky" min="0" max="100" value="50" aria-label="Compare without and with the sky mask">
+        </div>
+        <figcaption>Brighten the sky without touching the ground</figcaption>
+      </figure>
+      <figure>
+        <div class="compare" style="--p:50%">
+          <img src="media/fog-after.webp" width="1280" height="720" loading="lazy" alt="The hills fade into a blue fog.">
+          <img class="over" src="media/fog-before.webp" width="1280" height="720" loading="lazy" alt="The same hills in clear air.">
+          <input type="range" id="compare-fog" min="0" max="100" value="50" aria-label="Compare without and with the fog">
+        </div>
+        <figcaption>Add a fog that thickens with the distance</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="cutout sand">
+  <div class="wrap">
+    <img src="media/ship-cutout.webp" width="805" height="501" loading="lazy" alt="A white and red ship, cut out from its background with a thin white outline.">
+    <div>
+      <h2>Lift the ship out of the picture</h2>
+      <p>The cutout isolates a subject on a transparent background, with an outline if you want one. Export it as a PNG for a sticker or a thumbnail.</p>
+    </div>
+  </div>
+</section>
+
+<section class="highres">
+  <img src="media/highres.webp" width="1920" height="1080" loading="lazy" alt="A pink desert under a low sun, with a small figure on the left.">
+  <figure class="glass">
+    <img src="media/highres-detail.webp" width="1000" height="563" loading="lazy" alt="The same figure, enlarged: the backpack and the suit are sharp.">
+    <figcaption>
+      <h2>The same capture, closer</h2>
+      <p>Alt + F10 takes a high resolution capture, up to 16,384 pixels wide, with its depth.</p>
+    </figcaption>
+  </figure>
+</section>
+
+<section class="band studio">
+  <div class="wrap">
+    <div class="lead">
+      <h2>Everything in one window</h2>
+      <p>Exposure, white balance, tone curve, color mixer, bloom, grain, retouch and crop sit beside the image, in English or in French.</p>
+    </div>
+    <img class="window" src="media/interface.webp" width="1920" height="1042" loading="lazy" alt="The Studio window: histogram and controls on the left, the image in the center with the focus on the ship, the library below.">
+    <dl class="facts">
+      <div><dt>Nothing is permanent</dt><dd>The settings are saved in the metadata of the file. You can go back to the original at any time.</dd></div>
+      <div><dt>The library knows the place</dt><dd>It reads the journal of the game to find the system and the body of each capture.</dd></div>
+      <div><dt>Presets to start quickly</dt><dd>Nebula, night cockpit, surface and station are included. Save yours, and apply them to a batch.</dd></div>
+    </dl>
+    <p><a class="quiet" href="guide.html">Read the guide</a></p>
+  </div>
+</section>
+
+<section class="band video" id="video">
+  <div class="wrap">
+    <h2>See it in motion</h2>
+    <!-- To change the video, replace the identifier in data-video and in the link below. -->
+    <div class="player" data-video="92i7DqSiuNI" data-title="ED Screenshot presentation">
+      <img src="media/focus-ship.webp" width="1920" height="1080" loading="lazy" alt="">
+      <button type="button" class="play glass"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>Play the video</button>
+    </div>
+    <p class="note">The player loads from YouTube only when you start it. <a href="https://youtu.be/92i7DqSiuNI">Open on YouTube</a></p>
+  </div>
+</section>
+
+<section class="download" id="download">
+  <img src="media/pulsar.webp" width="1920" height="1080" loading="lazy" alt="">
+  <div class="wrap">
+    <div class="glass">
+      <h2>Download</h2>
+      <p>One installer offers the mod, Studio, or both. It is free and open source.</p>
+      <p class="actions">
+        <a class="button" href="https://github.com/Siegfried-Origin/ED-Screenshot-Studio/releases/latest" data-release="windows">Download for Windows</a>
+        <!-- Shown by main.js once the latest release has an AppImage. -->
+        <a class="button ghost" href="https://github.com/Siegfried-Origin/ED-Screenshot-Studio/releases/latest" data-release="linux" hidden>Studio for Linux</a>
+      </p>
+      <p class="note" data-release-info data-label="Version">Latest version, on GitHub</p>
+      <ul>
+        <li>Windows 10 or 11, 64-bit, and a graphics card with Vulkan 1.4 for Studio.</li>
+        <li>The mod needs ReShade 6.8.0 or later with full add-on support. The installer offers to download it if it is missing.</li>
+        <li>It works with EDHM. EDAA is a good companion, for antialiasing in your captures.</li>
+        <li>Uninstall the first ED Screenshot mod before this one.</li>
+        <li>The installer is not signed. If Windows shows a warning, choose More info, then Run anyway.</li>
+      </ul>
+      <p class="note">Like any community tool, you use it at your own risk.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>ED Screenshot is an unofficial tool, neither made nor endorsed by Frontier Developments. Elite Dangerous is a trademark of Frontier Developments plc. The captures come from the game.</p>
+    <ul>
+      <li><a href="https://github.com/Siegfried-Origin/ED-Screenshot-Studio">Source code</a></li>
+      <li><a href="https://github.com/Siegfried-Origin/ED-Screenshot-Studio/issues">Report a problem</a></li>
+      <li><a href="guide.html">Guide</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>
