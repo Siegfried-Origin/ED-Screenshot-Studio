@@ -13,9 +13,21 @@
 #include <mutex>
 #include <vector>
 
+// Pixels of an image: linear RGB colors, and raw ZBuffer depths, empty without
+// a ZBuffer.
+struct DocumentPixels
+{
+    std::vector<float> rgb;
+    std::vector<float> z;
+    uint32_t width = 0;
+    uint32_t height = 0;
+};
+
+
 class Document
 {
 public:
+    // Reads a file.
     Document(
         const GPU::Device& device,
         VkCommandBuffer commandBuffer,
@@ -23,6 +35,16 @@ public:
         VkQueue queue,
         std::mutex& queueMutex,
         const std::filesystem::path& filepath
+    );
+
+    // Same with an image already in memory.
+    Document(
+        const GPU::Device& device,
+        VkCommandBuffer commandBuffer,
+        VkFence fenceStaging,
+        VkQueue queue,
+        std::mutex& queueMutex,
+        DocumentPixels pixels
     );
 
     uint32_t width() const { return _pImageRGB->width(); }
@@ -57,9 +79,6 @@ public:
     DepthRange depthRange() const;
 
 private:
-    // Smallest width or height, in pixels
-    static constexpr uint32_t MinSize = 16;
-
     const GPU::Device& _device;
 
     std::unique_ptr<GPU::Image> _pImageRGB;

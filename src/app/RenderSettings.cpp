@@ -1,6 +1,52 @@
 #include <app/RenderSettings.h>
 
 
+ImageSettings documentSettings(const std::string& text, uint32_t width, uint32_t height)
+{
+    ImageViewer viewer;
+    viewer.reset((float)width, (float)height);
+
+    ImageSettings settings;
+    settings.focusPoint = ImVec2(0.5f * (float)width, 0.5f * (float)height);
+    settings.crop = viewer.cropState();
+
+    parseSettings(text, settings);
+
+    viewer.setCropState(settings.crop);
+    settings.crop = viewer.cropState();
+
+    return settings;
+}
+
+
+ImageSettings reducedSettings(const ImageSettings& settings, uint32_t width, uint32_t height)
+{
+    ImageSettings reduced = settings;
+    ImageViewer::CropGeometry& crop = reduced.crop.geometry;
+
+    const float scaleX = (float)width / crop.imageWidth;
+    const float scaleY = (float)height / crop.imageHeight;
+
+    reduced.focusPoint = ImVec2(reduced.focusPoint.x * scaleX, reduced.focusPoint.y * scaleY);
+
+    // In a space rotated by the quarter turns
+    const float cropScaleX = (crop.quarterTurns & 1) ? scaleY : scaleX;
+    const float cropScaleY = (crop.quarterTurns & 1) ? scaleX : scaleY;
+
+    crop.min = ImVec2(crop.min.x * cropScaleX, crop.min.y * cropScaleY);
+    crop.max = ImVec2(crop.max.x * cropScaleX, crop.max.y * cropScaleY);
+    crop.imageWidth  = (float)width;
+    crop.imageHeight = (float)height;
+
+    // The other sizes are relative to the one of the image.
+    reduced.grainSize           *= scaleY;
+    reduced.cutout.edgeShift    *= scaleY;
+    reduced.cutout.edgeFeather  *= scaleY;
+
+    return reduced;
+}
+
+
 void applyAdjustments(ImageProcessingRenderer& renderer, const ImageSettings& settings)
 {
     renderer.setRetouches(settings.retouches);
@@ -59,4 +105,13 @@ void applyVignetteFrame(ImageProcessingRenderer& renderer, const ImageViewer::Cr
         vec2(0.5f * (crop.max.x - crop.min.x), 0.5f * (crop.max.y - crop.min.y)),
         cosAngle, sinAngle
     );
+}
+
+
+void applyDocumentSettings(ImageProcessingRenderer& renderer, const Document& document, const ImageSettings& settings)
+{
+    applyAdjustments(renderer, settings);
+    applyVignetteFrame(renderer, settings.crop.geometry);
+    renderer.setLocalMasks(settings.masks);
+    renderer.setFocusDepth(document.focusDepthAt(settings.focusPoint.x, settings.focusPoint.y));
 }

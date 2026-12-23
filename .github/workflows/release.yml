@@ -1,9 +1,9 @@
-name: Release installer
+name: Release
 
 # Builds the Windows installer, with the application and the mod for the game,
-# and adds it to the release. Nothing runs on a push: only when a release is
-# published, or by hand from the Actions tab, to try the installer without a
-# release.
+# and the AppImage for Linux, with the application only, then adds them to the
+# release. Nothing runs on a push: only when a release is published, or by hand
+# from the Actions tab, to try them without a release.
 on:
   release:
     types: [published]
@@ -97,4 +97,45 @@ jobs:
         with:
           name: installer
           path: out/installer/*.exe
+          retention-days: 7
+
+  appimage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Version
+        run: |
+          version="${RELEASE_TAG#v}"
+          echo "APP_VERSION=${version:-0.0.0}" >> "$GITHUB_ENV"
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+
+      # In an old system, for the AppImage to run on the ones released since.
+      - name: Build
+        run: |
+          docker run --rm --volume "$PWD:/source" --workdir /source --env APP_VERSION ubuntu:22.04 bash -c '
+            set -e
+            installer/linux/install-dependencies.sh
+            installer/linux/build-appimage.sh "$APP_VERSION"
+          '
+
+      - name: Add the AppImage to the release
+        if: github.event_name == 'release'
+        run: gh release upload "$RELEASE_TAG" out/installer/*.AppImage --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+
+      - name: Keep the AppImage of a manual run
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: out/installer/*.AppImage
           retention-days: 7

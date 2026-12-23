@@ -99,7 +99,9 @@ bool Overlay::draw(reshade::api::effect_runtime* runtime, Config& config, const 
     ImGui::Separator();
 
     if (ImGui::Button("Reset to defaults")) {
+        const bool overlayDocked = config.overlayDocked;
         config = Config();
+        config.overlayDocked = overlayDocked;
         _editingKey = false;
         _editingFolder = false;
         changed = true;
@@ -115,7 +117,42 @@ bool Overlay::draw(reshade::api::effect_runtime* runtime, Config& config, const 
         ImGui::TextWrapped("Last screenshot: %s", status.lastResult.c_str());
     }
 
+    changed |= dock(config);
+
     return changed;
+}
+
+
+// ReShade only docks the windows of the add-ons when it creates its layout. An
+// add-on installed later has a floating window: it is docked here, only once so
+// that the user can still move it.
+bool Overlay::dock(Config& config)
+{
+    if (config.overlayDocked) {
+        return false;
+    }
+
+    if (!ImGui::IsWindowDocked()) {
+        // Windows of ReShade, already drawn in this frame: this only reads where
+        // they are. They have this ID in all the languages.
+        for (const char* const neighbor : { "###addons", "###home" }) {
+            ImGui::Begin(neighbor);
+            const ImGuiID dockId = ImGui::GetWindowDockID();
+            ImGui::End();
+
+            if (dockId != 0) {
+                // Moves the window in the next frame
+                ImGui::SetNextWindowDockID(dockId, ImGuiCond_Always);
+                ImGui::Begin(TITLE);
+                ImGui::End();
+                break;
+            }
+        }
+    }
+
+    config.overlayDocked = true;
+
+    return true;
 }
 
 

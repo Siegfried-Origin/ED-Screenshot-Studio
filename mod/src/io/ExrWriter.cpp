@@ -17,12 +17,28 @@
 #include <cstring>
 
 
+namespace
+{
+    // Does not copy the value
+    EXRAttribute makeAttribute(const char* name, const char* type, const void* value, size_t size)
+    {
+        EXRAttribute attribute = {};
+        std::snprintf(attribute.name, sizeof(attribute.name), "%s", name);
+        std::snprintf(attribute.type, sizeof(attribute.type), "%s", type);
+        attribute.value = (unsigned char*)const_cast<void*>(value);
+        attribute.size = (int)size;
+
+        return attribute;
+    }
+}
+
+
 bool ExrWriter::write(
     const std::filesystem::path& path,
     uint32_t width, uint32_t height,
     const std::vector<float>& rgb,
     const std::vector<float>& depth,
-    const std::string& camera,
+    const ImageMetadata& metadata,
     std::string& error)
 {
     const size_t numPixels = (size_t)width * height;
@@ -86,17 +102,26 @@ bool ExrWriter::write(
     header.requested_pixel_types = requestedPixelTypes.data();
     header.compression_type = TINYEXR_COMPRESSIONTYPE_ZIP;
 
-    EXRAttribute cameraAttribute = {};
+    // The values must stay in memory until the file is written
+    const std::string date = metadata.getLocalDate();
+    const float utcOffset = metadata.getUtcOffset();
+    std::vector<EXRAttribute> attributes;
 
-    if (!camera.empty()) {
-        std::snprintf(cameraAttribute.name, sizeof(cameraAttribute.name), "edScreenshotCamera");
-        std::snprintf(cameraAttribute.type, sizeof(cameraAttribute.type), "string");
-        cameraAttribute.value = (unsigned char*)const_cast<char*>(camera.data());
-        cameraAttribute.size = (int)camera.size();
-
-        header.custom_attributes = &cameraAttribute;
-        header.num_custom_attributes = 1;
+    if (!metadata.software.empty()) {
+        attributes.push_back(makeAttribute("software", "string", metadata.software.data(), metadata.software.size()));
     }
+
+    if (!date.empty()) {
+        attributes.push_back(makeAttribute("capDate", "string", date.data(), date.size()));
+        attributes.push_back(makeAttribute("utcOffset", "float", &utcOffset, sizeof(utcOffset)));
+    }
+
+    if (!metadata.camera.empty()) {
+        attributes.push_back(makeAttribute("edScreenshotCamera", "string", metadata.camera.data(), metadata.camera.size()));
+    }
+
+    header.custom_attributes = attributes.data();
+    header.num_custom_attributes = (int)attributes.size();
 
     const char* err = nullptr;
 

@@ -137,15 +137,15 @@ bool ImageWriter::write(ImageJob& job, std::string& result)
 
     switch (job.format) {
         case ImageFormat::Exr:
-            success = ExrWriter::write(tmpPath, width, height, rgb, depth, job.camera, error);
+            success = ExrWriter::write(tmpPath, width, height, rgb, depth, job.metadata, error);
             break;
 
         case ImageFormat::Tiff: {
             std::vector<TiffWriter::Page> pages;
-            pages.push_back({ width, height, 3, rgb.data(), "", job.camera });
+            pages.push_back({ width, height, 3, rgb.data(), "", job.metadata });
 
             if (!depth.empty()) {
-                pages.push_back({ width, height, 1, depth.data(), "ZBuffer", "" });
+                pages.push_back({ width, height, 1, depth.data(), "ZBuffer", {} });
             }
 
             success = TiffWriter::write(tmpPath, pages);

@@ -22,6 +22,7 @@
 #include <renderpass/Histogram.h>
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -264,6 +265,9 @@ private:
     // Gives back its default height to a docked library which is too low to
     // show its captures. To call in the window of the library.
     void restoreLibraryHeight();
+
+    // Shows the unsaved edits in the thumbnail of the image.
+    void updateThumbnailSettings();
 
     // Previous / next image and ratings. Also available while an image is
     // being loaded, to go through the library quickly.
@@ -642,6 +646,10 @@ private:
     bool _journalFound = false;
     LibraryPanel _libraryPanel;
     ThumbnailCache* _thumbnails = nullptr;
+
+    // Unsaved settings shown by the thumbnail of the image, nullptr without any.
+    std::shared_ptr<const ImageSettings> _thumbnailSettings;
+
     bool _showLibrary = true;
 
     // Captures to rename, waiting for the confirmation.

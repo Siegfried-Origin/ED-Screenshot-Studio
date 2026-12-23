@@ -135,13 +135,13 @@ namespace
         reshade::register_event<reshade::addon_event::copy_texture_region>(onCopyTextureRegion);
         reshade::register_event<reshade::addon_event::present>(onPresent);
         reshade::register_event<reshade::addon_event::reshade_present>(onReshadePresent);
-        reshade::register_overlay("ED Screenshot", onDrawOverlay);
+        reshade::register_overlay(Overlay::TITLE, onDrawOverlay);
     }
 
 
     void unregisterEvents()
     {
-        reshade::unregister_overlay("ED Screenshot", onDrawOverlay);
+        reshade::unregister_overlay(Overlay::TITLE, onDrawOverlay);
         reshade::unregister_event<reshade::addon_event::reshade_present>(onReshadePresent);
         reshade::unregister_event<reshade::addon_event::present>(onPresent);
         reshade::unregister_event<reshade::addon_event::copy_texture_region>(onCopyTextureRegion);

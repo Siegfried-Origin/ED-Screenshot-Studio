@@ -2,11 +2,9 @@
 
 #include <app/ExportSettings.h>
 #include <app/ImageSettings.h>
+#include <app/OffscreenRenderer.h>
 
-#include <io/Document.h>
 #include <io/Metadata.h>
-
-#include <renderer/ImageProcessingRenderer.h>
 
 #include <vkutils/Device.h>
 #include <vkutils/PipelineCache.h>
@@ -96,12 +94,9 @@ public:
     std::optional<Report> takeReport();
 
 private:
-    // GPU objects of a job
-    class Context;
-
     void run(const Job& job);
 
-    void exportItem(Context& context, const Item& item, const Job& job);
+    void exportItem(OffscreenRenderer& renderer, const Item& item, const Job& job);
 
     const GPU::Device& _device;
     const GPU::PipelineCache& _pipelineCache;

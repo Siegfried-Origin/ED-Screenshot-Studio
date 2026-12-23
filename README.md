@@ -62,10 +62,21 @@ The installer is not signed: Windows shows *Windows protected your PC* when it i
 started. *More info*, then *Run anyway*, starts it. Download it only from the
 releases of this repository.
 
+### Linux
+
+The releases also have an AppImage, with ED Screenshot Studio only: one file,
+which runs without being installed.
+
+```
+chmod +x ED-Screenshot-Studio-*-x86_64.AppImage
+./ED-Screenshot-Studio-*-x86_64.AppImage
+```
+
 ## Requirements
 
-- Windows 10 or 11, 64-bit
-- A graphics card and a driver compatible with Vulkan 1.4
+- Windows 10 or 11, or Linux with glibc 2.35 or later, 64-bit
+- A graphics card and a driver compatible with Vulkan 1.4: on Linux, Mesa 25.0 or
+  later, or the driver of NVIDIA 570 or later
 
 ## Images
 
@@ -126,8 +137,16 @@ ISCC /DAppVersion=1.0.0 installer\Setup.iss
 
 It is written in `out\installer`.
 
-GitHub Actions builds it and adds it to each published release, see
-[release.yml](.github/workflows/release.yml).
+On Linux, the AppImage is built on Ubuntu 22.04, for example in a container. The
+first script installs what is needed, as root:
+
+```
+installer/linux/install-dependencies.sh
+installer/linux/build-appimage.sh 1.0.0
+```
+
+GitHub Actions builds the installer and the AppImage, and adds them to each
+published release, see [release.yml](.github/workflows/release.yml).
 
 ## License
 

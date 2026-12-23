@@ -17,7 +17,7 @@ if (WIN32 AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "Elite Dangerous is 64-bit: configure with -A x64")
 endif()
 
-set(EDSCREENSHOT_AUTHOR "Siegfried-Origin")
+set(EDSCREENSHOT_AUTHOR "Siegfried Origin")
 set(EDSCREENSHOT_URL "https://github.com/Siegfried-Origin/ED-Screenshot-Studio")
 
 include(cmake/Version.cmake)

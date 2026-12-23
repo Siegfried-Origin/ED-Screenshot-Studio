@@ -82,6 +82,16 @@ struct RenderedImage
     std::vector<float> z;
 };
 
+// Crops a rendered image, not a HDR one, and reduces it to fit in the given
+// size. width and height receive the size of the result, whose RGBA pixels are
+// sRGB encoded.
+std::vector<uint8_t> cropAndReduce(
+    const RenderedImage& image,
+    const ImageViewer::CropGeometry& crop,
+    uint32_t maxWidth, uint32_t maxHeight,
+    uint32_t& width, uint32_t& height
+);
+
 // Crops a rendered image and writes it. The format depends on the extension of
 // the file and on the kind of image which was rendered. Throws an exception on
 // failure.

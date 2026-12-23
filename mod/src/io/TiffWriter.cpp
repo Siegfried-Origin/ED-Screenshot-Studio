@@ -28,6 +28,8 @@ namespace
         TAG_PLANAR_CONFIG     = 284,
         TAG_PAGE_NAME         = 285,
         TAG_PAGE_NUMBER       = 297,
+        TAG_SOFTWARE          = 305,
+        TAG_DATE_TIME         = 306,
         TAG_SAMPLE_FORMAT     = 339,
         TAG_CAMERA            = 65211 // Private. ED Screenshot Studio has its settings in 65210.
     };
@@ -182,10 +184,20 @@ namespace
                 entries.push_back(makeShorts(TAG_PAGE_NUMBER, { pageIndex, pageCount }));
             }
 
+            if (!page.metadata.software.empty()) {
+                entries.push_back(makeAscii(TAG_SOFTWARE, page.metadata.software));
+            }
+
+            const std::string date = page.metadata.getLocalDate();
+
+            if (!date.empty()) {
+                entries.push_back(makeAscii(TAG_DATE_TIME, date));
+            }
+
             entries.push_back(makeShorts(TAG_SAMPLE_FORMAT, sampleFormat));
 
-            if (!page.camera.empty()) {
-                entries.push_back(makeAscii(TAG_CAMERA, page.camera));
+            if (!page.metadata.camera.empty()) {
+                entries.push_back(makeAscii(TAG_CAMERA, page.metadata.camera));
             }
 
             writeIfd(entries);

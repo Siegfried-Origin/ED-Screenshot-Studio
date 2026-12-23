@@ -6,7 +6,49 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
+
+
+namespace {
+
+// Smallest width or height, in pixels
+constexpr uint32_t MIN_SIZE = 16;
+
+
+DocumentPixels readPixels(const GPU::Device& device, const std::filesystem::path& filepath)
+{
+    DocumentPixels pixels;
+    bool hasZBuffer = false;
+
+    const std::string ext = io::lowercaseExtension(filepath);
+
+    if (ext == ".tiff" || ext == ".tif") {
+        io::Image::load_tiff(filepath, pixels.rgb, pixels.z, pixels.width, pixels.height, hasZBuffer);
+    }
+    else if (ext == ".exr") {
+        io::Image::load_exr(filepath, pixels.rgb, pixels.z, pixels.width, pixels.height, hasZBuffer);
+    }
+    else {
+        throw std::runtime_error("Unsupported image format: " + filepath.u8string());
+    }
+
+    // The effects work on images reduced several times.
+    if (pixels.width < MIN_SIZE || pixels.height < MIN_SIZE) {
+        throw std::runtime_error("Image too small: " + filepath.u8string());
+    }
+
+    VkPhysicalDeviceProperties properties;
+    vkGetPhysicalDeviceProperties(device.physicalDevice(), &properties);
+
+    if (std::max(pixels.width, pixels.height) > properties.limits.maxImageDimension2D) {
+        throw std::runtime_error("Image too large for the graphics card: " + filepath.u8string());
+    }
+
+    return pixels;
+}
+
+} // namespace
 
 
 Document::Document(
@@ -16,36 +58,29 @@ Document::Document(
     VkQueue queue,
     std::mutex& queueMutex,
     const std::filesystem::path& filepath)
-    : _device(device)
+    : Document(device, commandBuffer, fenceStaging, queue, queueMutex, readPixels(device, filepath))
 {
-    std::vector<float> rgb;
-    std::vector<float> z;
+}
 
-    uint32_t width = 0;
-    uint32_t height = 0;
 
-    const std::string ext = io::lowercaseExtension(filepath);
+Document::Document(
+    const GPU::Device& device,
+    VkCommandBuffer commandBuffer,
+    VkFence fenceStaging,
+    VkQueue queue,
+    std::mutex& queueMutex,
+    DocumentPixels pixels)
+    : _device(device)
+    , _hasZBuffer(!pixels.z.empty())
+{
+    const std::vector<float>& rgb = pixels.rgb;
+    std::vector<float>& z = pixels.z;
 
-    if (ext == ".tiff" || ext == ".tif") {
-        io::Image::load_tiff(filepath, rgb, z, width, height, _hasZBuffer);
-    }
-    else if (ext == ".exr") {
-        io::Image::load_exr(filepath, rgb, z, width, height, _hasZBuffer);
-    }
-    else {
-        throw std::runtime_error("Unsupported image format: " + filepath.u8string());
-    }
+    const uint32_t width  = pixels.width;
+    const uint32_t height = pixels.height;
 
-    // The effects work on images reduced several times.
-    if (width < MinSize || height < MinSize) {
-        throw std::runtime_error("Image too small: " + filepath.u8string());
-    }
-
-    VkPhysicalDeviceProperties properties;
-    vkGetPhysicalDeviceProperties(_device.physicalDevice(), &properties);
-
-    if (std::max(width, height) > properties.limits.maxImageDimension2D) {
-        throw std::runtime_error("Image too large for the graphics card: " + filepath.u8string());
+    if (width < MIN_SIZE || height < MIN_SIZE) {
+        throw std::runtime_error("Image too small");
     }
 
     // Prepare data for GPU transfer

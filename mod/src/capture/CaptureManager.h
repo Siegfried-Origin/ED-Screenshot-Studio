@@ -14,7 +14,7 @@ public:
     CaptureManager(ImageWriter& writer);
 
     // Queues the copy of the scene targets. 'depth' may be null.
-    // 'quarterTurns' and 'camera': see ImageJob. Does not wait for the GPU.
+    // 'quarterTurns' and 'metadata': see ImageJob. Does not wait for the GPU.
     bool capture(
         ID3D11Device* device,
         ID3D11DeviceContext* context,
@@ -23,7 +23,7 @@ public:
         const std::filesystem::path& path,
         ImageFormat format,
         int quarterTurns,
-        const std::string& camera);
+        const ImageMetadata& metadata);
 
     // Called once per frame: hands the captures whose copy is done to the writer
     void update(ID3D11DeviceContext* context);

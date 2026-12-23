@@ -1,3 +1,4 @@
+#include <app/RenderSettings.h>
 #include <app/ThumbnailCache.h>
 
 #include <io/Image.h>
@@ -6,12 +7,22 @@
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
+#include <string>
 #include <utility>
 
 
-ThumbnailCache::ThumbnailCache(const GPU::Device& device, std::function<void()> wakeUp)
+ThumbnailCache::ThumbnailCache(
+    const GPU::Device& device,
+    const GPU::PipelineCache& pipelineCache,
+    uint32_t queueIndex,
+    std::mutex& queueMutex,
+    const std::filesystem::path& folder,
+    std::function<void()> wakeUp)
     : _device(device)
     , _wakeUp(std::move(wakeUp))
+    , _store(folder)
+    , _renderer(device, pipelineCache, queueIndex, queueMutex)
     , _cells((size_t)Columns * Rows)
 {
     _image = std::make_unique<GPU::Image>(
@@ -35,12 +46,26 @@ ThumbnailCache::ThumbnailCache(const GPU::Device& device, std::function<void()> 
     _descriptorSet = ImGui_ImplVulkan_AddTexture(_image->imageView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     for (int i = 0; i < ThreadCount; ++i) {
-        _threads.emplace_back([this]() { readThumbnails(); });
+        _threads.emplace_back([this, i]() {
+            if (i == 0) {
+                _store.removeOldest();
+            }
+
+            readThumbnails();
+        });
     }
 }
 
 
 ThumbnailCache::~ThumbnailCache()
+{
+    stop();
+
+    ImGui_ImplVulkan_RemoveTexture(_descriptorSet);
+}
+
+
+void ThumbnailCache::stop()
 {
     {
         std::scoped_lock lock(_mutex);
@@ -53,7 +78,7 @@ ThumbnailCache::~ThumbnailCache()
         thread.join();
     }
 
-    ImGui_ImplVulkan_RemoveTexture(_descriptorSet);
+    _threads.clear();
 }
 
 
@@ -62,7 +87,20 @@ void ThumbnailCache::readThumbnails()
     std::unique_lock lock(_mutex);
 
     for (;;) {
-        _condition.wait(lock, [this]() { return _stop || !_requests.empty(); });
+        const auto isNeeded = [this]() { return _stop || !_requests.empty(); };
+
+        if (!_rendererUsed) {
+            _condition.wait(lock, isNeeded);
+        }
+        else if (!_condition.wait_for(lock, RendererDelay, isNeeded)) {
+            // The other threads may still be rendering.
+            if (_reading.empty()) {
+                _rendererUsed = false;
+                _renderer.release();
+            }
+
+            continue;
+        }
 
         if (_stop) {
             return;
@@ -76,17 +114,10 @@ void ThumbnailCache::readThumbnails()
         lock.unlock();
 
         try {
-            io::Image::load_thumbnail(
-                result.request.filepath,
-                CellWidth, CellHeight,
-                result.pixels,
-                result.width, result.height,
-                result.edited
-            );
+            result.image = readThumbnail(result.request);
         }
         catch (const std::exception&) {
             // The library shows the name of the file alone.
-            result.pixels.clear();
         }
 
         lock.lock();
@@ -94,6 +125,71 @@ void ThumbnailCache::readThumbnails()
         _results.push_back(std::move(result));
         _wakeUp();
     }
+}
+
+
+ThumbnailImage ThumbnailCache::readThumbnail(const Request& request)
+{
+    const std::filesystem::path& filepath = request.filepath;
+
+    if (!request.settings) {
+        if (std::optional<ThumbnailImage> stored = _store.load(filepath, request.modifyTime)) {
+            return std::move(*stored);
+        }
+    }
+
+    ThumbnailImage thumbnail;
+    bool complete = true;
+
+    const std::string text = request.settings ? std::string() : io::Image::load_settings(filepath);
+
+    if (request.settings || !text.empty()) {
+        try {
+            {
+                std::scoped_lock lock(_mutex);
+                _rendererUsed = true;
+            }
+
+            thumbnail.pixels = _renderer.render(
+                filepath, request.modifyTime,
+                [&](uint32_t width, uint32_t height) {
+                    const ImageSettings settings = request.settings ? *request.settings : documentSettings(text, width, height);
+                    thumbnail.edited = settings != documentSettings({}, width, height);
+
+                    return settings;
+                },
+                CellWidth, CellHeight,
+                thumbnail.width, thumbnail.height
+            );
+        }
+        catch (const std::exception& e) {
+            // For example when the GPU is out of memory: the original image is
+            // better than nothing.
+            SDL_Log("Failed to render a thumbnail: %s", e.what());
+
+            thumbnail.pixels.clear();
+            thumbnail.edited = true;
+            complete = false;
+        }
+    }
+
+    if (thumbnail.pixels.empty()) {
+        bool hasSettings;
+
+        io::Image::load_thumbnail(
+            filepath,
+            CellWidth, CellHeight,
+            thumbnail.pixels,
+            thumbnail.width, thumbnail.height,
+            hasSettings
+        );
+    }
+
+    if (!request.settings && complete) {
+        _store.save(filepath, request.modifyTime, thumbnail);
+    }
+
+    return thumbnail;
 }
 
 
@@ -121,7 +217,7 @@ void ThumbnailCache::cmdUpdate(VkCommandBuffer commandBuffer)
     for (const Result& result : results) {
         const std::string key = result.request.filepath.u8string();
 
-        if (result.pixels.empty()) {
+        if (result.image.pixels.empty()) {
             Failure& failure = _failures[key];
 
             failure.count = (failure.modifyTime == result.request.modifyTime) ? failure.count + 1 : 1;
@@ -131,6 +227,8 @@ void ThumbnailCache::cmdUpdate(VkCommandBuffer commandBuffer)
         }
 
         _failures.erase(key);
+
+        const ThumbnailImage& image = result.image;
 
         // A file read again keeps its cell.
         const auto it = _cellIndices.find(key);
@@ -154,20 +252,21 @@ void ThumbnailCache::cmdUpdate(VkCommandBuffer commandBuffer)
 
         cell.key = key;
         cell.modifyTime = result.request.modifyTime;
+        cell.settings = result.request.settings;
         cell.lastFrame = _frame;
         cell.thumbnail.uvMin = ImVec2(((float)x + 0.5f) / imageWidth, ((float)y + 0.5f) / imageHeight);
-        cell.thumbnail.uvMax = ImVec2(((float)(x + result.width) - 0.5f) / imageWidth, ((float)(y + result.height) - 0.5f) / imageHeight);
-        cell.thumbnail.aspectRatio = (float)result.width / (float)result.height;
-        cell.thumbnail.edited = result.edited;
+        cell.thumbnail.uvMax = ImVec2(((float)(x + image.width) - 0.5f) / imageWidth, ((float)(y + image.height) - 0.5f) / imageHeight);
+        cell.thumbnail.aspectRatio = (float)image.width / (float)image.height;
+        cell.thumbnail.edited = image.edited;
 
         const size_t offset = copies.size() * CellSize;
-        std::memcpy(_stagingBuffer->mappedMemory() + offset, result.pixels.data(), result.pixels.size());
+        std::memcpy(_stagingBuffer->mappedMemory() + offset, image.pixels.data(), image.pixels.size());
 
         copies.push_back({
             offset, 0, 0,                               // bufferOffset, bufferRowLength, bufferImageHeight
             { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },     // imageSubresource
             { (int32_t)x, (int32_t)y, 0 },              // imageOffset
-            { result.width, result.height, 1 }          // imageExtent
+            { image.width, image.height, 1 }          // imageExtent
         });
     }
 
@@ -208,12 +307,27 @@ const ThumbnailCache::Thumbnail* ThumbnailCache::get(const std::filesystem::path
         cell->lastFrame = _frame;
     }
 
-    if (!cell || cell->modifyTime != modifyTime) {
-        _missing.push_back({ filepath, modifyTime });
+    const std::shared_ptr<const ImageSettings> settings = (filepath == _unsavedPath) ? _unsavedSettings : nullptr;
+
+    if (!cell || cell->modifyTime != modifyTime || cell->settings != settings) {
+        _missing.push_back({ filepath, modifyTime, settings });
     }
 
     // The outdated thumbnail is shown in the meantime.
     return cell ? &cell->thumbnail : nullptr;
+}
+
+
+void ThumbnailCache::setUnsavedSettings(const std::filesystem::path& filepath, std::shared_ptr<const ImageSettings> settings)
+{
+    _unsavedPath = filepath;
+    _unsavedSettings = std::move(settings);
+}
+
+
+void ThumbnailCache::settingsSaved(const std::filesystem::path& filepath, SDL_Time modifyTime)
+{
+    _renderer.settingsSaved(filepath, modifyTime);
 }
 
 
