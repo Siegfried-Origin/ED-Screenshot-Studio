@@ -1,14 +1,17 @@
 #include <io/Http.h>
 
+#include <memory>
 #include <stdexcept>
+#include <string>
 
 #ifdef WIN32
 #include <windows.h>
 #include <winhttp.h>
+#else
+#include <curl/curl.h>
+#include <dlfcn.h>
 #endif
 
-
-#ifdef WIN32
 
 namespace {
 
@@ -18,6 +21,12 @@ constexpr size_t MAX_BODY_SIZE = 1024 * 1024;
 constexpr int CONNECTION_TIMEOUT = 5000;
 constexpr int ANSWER_TIMEOUT = 10000;
 
+} // namespace
+
+
+#ifdef WIN32
+
+namespace {
 
 struct InternetHandle
 {
@@ -112,9 +121,108 @@ io::HttpResponse io::httpGet(const std::string& url, const std::string& userAgen
 
 #else
 
-io::HttpResponse io::httpGet(const std::string&, const std::string&)
+namespace {
+
+// The libcurl of the system, which knows where its certificates are. It is
+// loaded when it is needed: the application also runs without it.
+struct CurlLibrary
 {
-    throw std::runtime_error("The network is only supported on Windows");
+    void* const library = dlopen("libcurl.so.4", RTLD_NOW | RTLD_LOCAL);
+
+    decltype(&curl_easy_init) easyInit = nullptr;
+    decltype(&curl_easy_setopt) easySetopt = nullptr;
+    decltype(&curl_easy_perform) easyPerform = nullptr;
+    decltype(&curl_easy_getinfo) easyGetinfo = nullptr;
+    decltype(&curl_easy_strerror) easyStrerror = nullptr;
+    decltype(&curl_easy_cleanup) easyCleanup = nullptr;
+
+    CurlLibrary()
+    {
+        if (!library) {
+            throw std::runtime_error("libcurl is not installed");
+        }
+
+        load(easyInit, "curl_easy_init");
+        load(easySetopt, "curl_easy_setopt");
+        load(easyPerform, "curl_easy_perform");
+        load(easyGetinfo, "curl_easy_getinfo");
+        load(easyStrerror, "curl_easy_strerror");
+        load(easyCleanup, "curl_easy_cleanup");
+    }
+
+    // Never unloaded: the libraries it uses may not support it.
+
+private:
+    template<typename Function>
+    void load(Function& function, const char* name)
+    {
+        function = reinterpret_cast<Function>(dlsym(library, name));
+
+        if (!function) {
+            throw std::runtime_error(std::string("Not found in libcurl: ") + name);
+        }
+    }
+};
+
+
+// Returning less than the size received stops the download.
+size_t appendToBody(char* data, size_t, size_t size, void* userData)
+{
+    std::string& body = *static_cast<std::string*>(userData);
+
+    if (body.size() + size > MAX_BODY_SIZE) {
+        return 0;
+    }
+
+    body.append(data, size);
+
+    return size;
+}
+
+} // namespace
+
+
+io::HttpResponse io::httpGet(const std::string& url, const std::string& userAgent)
+{
+    static const CurlLibrary curl;
+
+    const std::unique_ptr<CURL, decltype(curl.easyCleanup)> request(curl.easyInit(), curl.easyCleanup);
+
+    if (!request) {
+        throw std::runtime_error("Failed to connect to the server");
+    }
+
+    HttpResponse response;
+
+    curl.easySetopt(request.get(), CURLOPT_URL, url.c_str());
+    curl.easySetopt(request.get(), CURLOPT_USERAGENT, userAgent.c_str());
+    curl.easySetopt(request.get(), CURLOPT_FOLLOWLOCATION, 1L);
+    curl.easySetopt(request.get(), CURLOPT_WRITEFUNCTION, appendToBody);
+    curl.easySetopt(request.get(), CURLOPT_WRITEDATA, &response.body);
+
+    // No signal: this is not called from the main thread.
+    curl.easySetopt(request.get(), CURLOPT_NOSIGNAL, 1L);
+    curl.easySetopt(request.get(), CURLOPT_CONNECTTIMEOUT_MS, (long)CONNECTION_TIMEOUT);
+
+    // Without an answer, or when it stops: less than 1 byte per second
+    curl.easySetopt(request.get(), CURLOPT_LOW_SPEED_LIMIT, 1L);
+    curl.easySetopt(request.get(), CURLOPT_LOW_SPEED_TIME, (long)ANSWER_TIMEOUT / 1000);
+
+    const CURLcode result = curl.easyPerform(request.get());
+
+    if (result == CURLE_WRITE_ERROR) {
+        throw std::runtime_error("The answer of the server is too large");
+    }
+
+    if (result != CURLE_OK) {
+        throw std::runtime_error(std::string("No answer from the server: ") + curl.easyStrerror(result));
+    }
+
+    long status = 0;
+    curl.easyGetinfo(request.get(), CURLINFO_RESPONSE_CODE, &status);
+    response.status = (int)status;
+
+    return response;
 }
 
 #endif
