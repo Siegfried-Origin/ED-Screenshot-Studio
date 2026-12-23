@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 
 namespace {
@@ -203,6 +204,21 @@ void ExportSettings::controls(bool transparent)
     }
 
     ImGui::EndDisabled();
+}
+
+
+std::vector<uint8_t> cropAndReduce(
+    const RenderedImage& image,
+    const ImageViewer::CropGeometry& crop,
+    uint32_t maxWidth, uint32_t maxHeight,
+    uint32_t& width, uint32_t& height)
+{
+    width  = image.width;
+    height = image.height;
+
+    std::vector<float> rgba = applyCrop(io::decodeSRGB(image.ldr), width, height, 4, crop);
+
+    return io::reduceToSRGB(std::move(rgba), width, height, maxWidth, maxHeight);
 }
 
 

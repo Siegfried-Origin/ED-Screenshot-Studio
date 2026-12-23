@@ -151,6 +151,33 @@ std::vector<float> resize(
 }
 
 
+// Resizes a linear, premultiplied RGBA image, then converts it to an sRGB
+// encoded one, not premultiplied.
+void resizeAndEncode(
+    std::vector<float>& rgba,
+    uint32_t width, uint32_t height,
+    uint32_t outWidth, uint32_t outHeight)
+{
+    // Resized in linear light, as the optics of a camera would do.
+    if (outWidth != width || outHeight != height) {
+        rgba = resize(rgba, width, height, outWidth, outHeight);
+
+        // The filter goes slightly out of range along the edges.
+        for (size_t i = ALPHA; i < rgba.size(); i += CHANNELS) {
+            rgba[i] = std::clamp(rgba[i], 0.0f, 1.0f);
+        }
+    }
+
+    unpremultiplyAlpha(rgba);
+
+    forEachPixel(rgba, [](float* pixel, size_t) {
+        for (size_t c = 0; c < COLORS; ++c) {
+            pixel[c] = linearToSRGB(std::clamp(pixel[c], 0.0f, 1.0f));
+        }
+    });
+}
+
+
 float sharpeningAmount(OutputSharpening sharpening)
 {
     switch (sharpening) {
@@ -383,6 +410,25 @@ std::vector<float> io::decodeSRGB(const std::vector<uint16_t>& rgba)
 }
 
 
+std::vector<uint8_t> io::reduceToSRGB(
+    std::vector<float> rgba,
+    uint32_t& width, uint32_t& height,
+    uint32_t maxWidth, uint32_t maxHeight)
+{
+    const double scale = std::min({ 1.0, (double)maxWidth / width, (double)maxHeight / height });
+
+    const uint32_t outWidth  = std::max((uint32_t)std::lround(width * scale), 1u);
+    const uint32_t outHeight = std::max((uint32_t)std::lround(height * scale), 1u);
+
+    resizeAndEncode(rgba, width, height, outWidth, outHeight);
+
+    width  = outWidth;
+    height = outHeight;
+
+    return quantize<uint8_t>(rgba);
+}
+
+
 void io::exportImage(
     const std::filesystem::path& filepath,
     std::vector<float> rgba,
@@ -398,23 +444,7 @@ void io::exportImage(
 
     fitLongEdge(outWidth, outHeight, options.longEdge);
 
-    // Resized in linear light, as the optics of a camera would do.
-    if (outWidth != width || outHeight != height) {
-        rgba = resize(rgba, width, height, outWidth, outHeight);
-
-        // The filter goes slightly out of range along the edges.
-        for (size_t i = ALPHA; i < rgba.size(); i += CHANNELS) {
-            rgba[i] = std::clamp(rgba[i], 0.0f, 1.0f);
-        }
-    }
-
-    unpremultiplyAlpha(rgba);
-
-    forEachPixel(rgba, [](float* pixel, size_t) {
-        for (size_t c = 0; c < COLORS; ++c) {
-            pixel[c] = linearToSRGB(std::clamp(pixel[c], 0.0f, 1.0f));
-        }
-    });
+    resizeAndEncode(rgba, width, height, outWidth, outHeight);
 
     const float amount = sharpeningAmount(options.sharpening);
 

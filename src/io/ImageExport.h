@@ -54,6 +54,15 @@ namespace io
     // Converts an sRGB encoded RGBA image to a linear, premultiplied one.
     std::vector<float> decodeSRGB(const std::vector<uint16_t>& rgba);
 
+    // Reduces a linear, premultiplied RGBA image to fit in the given size, and
+    // converts it to an sRGB encoded one, not premultiplied. width and height
+    // are updated.
+    std::vector<uint8_t> reduceToSRGB(
+        std::vector<float> rgba,
+        uint32_t& width, uint32_t& height,
+        uint32_t maxWidth, uint32_t maxHeight
+    );
+
     // Resizes, sharpens and writes a linear, premultiplied RGBA image in [0, 1]
     // as an sRGB encoded file. The format depends on the file extension. An
     // image which is not opaque is written with its alpha channel, or over

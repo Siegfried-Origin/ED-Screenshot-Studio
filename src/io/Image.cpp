@@ -240,13 +240,11 @@ bool writeTiffPixels(TIFF* tif, const float* pixels, uint32_t width, uint32_t he
 }
 
 
-// Reduces an image, given row by row, to a sRGB encoded RGBA one. Each pixel is
-// the average of the clipped colors it covers, as when the image is displayed
-// reduced.
-class ThumbnailBuilder
+// Averages of blocks of pixels of an image given row by row, to reduce it.
+class RowReducer
 {
 public:
-    ThumbnailBuilder(uint32_t srcWidth, uint32_t srcHeight, uint32_t maxWidth, uint32_t maxHeight)
+    RowReducer(uint32_t srcWidth, uint32_t srcHeight, uint32_t maxWidth, uint32_t maxHeight)
         : _srcWidth(srcWidth), _srcHeight(srcHeight)
     {
         const double scale = std::min({ 1.0, (double)maxWidth / srcWidth, (double)maxHeight / srcHeight });
@@ -255,16 +253,17 @@ public:
         _height = std::max(1u, (uint32_t)std::lround(srcHeight * scale));
 
         _sum.resize((size_t)_width * 3);
-        _pixels.resize((size_t)_width * _height * 4);
     }
 
     uint32_t width() const { return _width; }
     uint32_t height() const { return _height; }
 
-    // Source rows covered by a row of the thumbnail.
+    // Source rows covered by a row of the reduced image.
     uint32_t firstRow(uint32_t y) const { return (uint32_t)((uint64_t)y * _srcHeight / _height); }
 
-    void addRow(const float* row, size_t samplesPerPixel)
+    // Adds convert(value) of the three colors of the pixels.
+    template<typename Convert>
+    void addRow(const float* row, size_t samplesPerPixel, Convert convert)
     {
         for (uint32_t x = 0; x < _width; x++) {
             const uint32_t begin = (uint32_t)((uint64_t)x * _srcWidth / _width);
@@ -274,8 +273,7 @@ public:
                 float sum = 0.0f;
 
                 for (uint32_t srcX = begin; srcX < end; srcX++) {
-                    // In this order, an invalid value (NaN) gives 0.
-                    sum += std::min(std::max(0.0f, row[srcX * samplesPerPixel + c]), 1.0f);
+                    sum += convert(row[srcX * samplesPerPixel + c]);
                 }
 
                 _sum[3 * x + c] += sum / (float)(end - begin);
@@ -285,28 +283,18 @@ public:
         ++_rowCount;
     }
 
-    // Writes a row of the thumbnail from the source rows added since the last
-    // one.
-    void endRow(uint32_t y)
+    // Calls write(index of a value, average) for the three colors of the pixels
+    // of a reduced row, made of the source rows added since the last one.
+    template<typename Write>
+    void endRow(Write write)
     {
-        for (uint32_t x = 0; x < _width; x++) {
-            uint8_t* pixel = &_pixels[((size_t)y * _width + x) * 4];
-
-            for (size_t c = 0; c < 3; c++) {
-                const float linear = _sum[3 * x + c] / (float)std::max(_rowCount, 1u);
-                const float encoded = (linear <= 0.0031308f) ? 12.92f * linear : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
-
-                pixel[c] = (uint8_t)std::lround(encoded * 255.0f);
-            }
-
-            pixel[3] = 255;
+        for (size_t i = 0; i < _sum.size(); i++) {
+            write(i, _sum[i] / (float)std::max(_rowCount, 1u));
         }
 
         std::fill(_sum.begin(), _sum.end(), 0.0f);
         _rowCount = 0;
     }
-
-    std::vector<uint8_t> takePixels() { return std::move(_pixels); }
 
 private:
     uint32_t _srcWidth;
@@ -316,51 +304,205 @@ private:
 
     std::vector<float> _sum;
     uint32_t _rowCount = 0;
+};
 
+
+// Reduces an image, given row by row, to a sRGB encoded RGBA one. Each pixel is
+// the average of the clipped colors it covers, as when the image is displayed
+// reduced.
+class ThumbnailBuilder
+{
+public:
+    ThumbnailBuilder(uint32_t srcWidth, uint32_t srcHeight, uint32_t maxWidth, uint32_t maxHeight)
+        : _reducer(srcWidth, srcHeight, maxWidth, maxHeight)
+        , _pixels((size_t)_reducer.width() * _reducer.height() * 4, 255)
+    {
+    }
+
+    uint32_t width() const { return _reducer.width(); }
+    uint32_t height() const { return _reducer.height(); }
+    uint32_t firstRow(uint32_t y) const { return _reducer.firstRow(y); }
+
+    void addRow(const float* row, size_t samplesPerPixel)
+    {
+        // In this order, an invalid value (NaN) gives 0.
+        _reducer.addRow(row, samplesPerPixel, [](float value) { return std::min(std::max(0.0f, value), 1.0f); });
+    }
+
+    void endRow(uint32_t y)
+    {
+        uint8_t* row = &_pixels[(size_t)y * width() * 4];
+
+        _reducer.endRow([row](size_t i, float linear) {
+            const float encoded = (linear <= 0.0031308f) ? 12.92f * linear : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
+
+            row[i / 3 * 4 + i % 3] = (uint8_t)std::lround(encoded * 255.0f);
+        });
+    }
+
+    std::vector<uint8_t> takePixels() { return std::move(_pixels); }
+
+private:
+    RowReducer _reducer;
     std::vector<uint8_t> _pixels;
 };
 
 
-// Builds the thumbnail of the first directory of a TIFF file. The captures have
-// a strip per row: a few rows are enough for each one of the thumbnail, the
+// Reduces an image, given row by row, to a linear RGB one, to be rendered with
+// its settings.
+//
+// The values over 1 are compressed for the average: with their full energy, the
+// small stars and lights would be much brighter than in the whole image, which
+// is clipped before it is displayed reduced. An uniform area keeps its value.
+class ReducedImageBuilder
+{
+public:
+    ReducedImageBuilder(uint32_t srcWidth, uint32_t srcHeight, uint32_t maxWidth, uint32_t maxHeight)
+        : _reducer(srcWidth, srcHeight, maxWidth, maxHeight)
+        , _pixels((size_t)_reducer.width() * _reducer.height() * 3)
+    {
+    }
+
+    uint32_t width() const { return _reducer.width(); }
+    uint32_t height() const { return _reducer.height(); }
+    uint32_t firstRow(uint32_t y) const { return _reducer.firstRow(y); }
+
+    void addRow(const float* row, size_t samplesPerPixel)
+    {
+        _reducer.addRow(row, samplesPerPixel, [](float value) {
+            // In this order, an invalid value (NaN) gives 0.
+            value = std::max(0.0f, value);
+
+            return (value <= 1.0f) ? value : 2.0f - 1.0f / value;
+        });
+    }
+
+    void endRow(uint32_t y)
+    {
+        float* row = &_pixels[(size_t)y * width() * 3];
+
+        _reducer.endRow([row](size_t i, float value) {
+            row[i] = (value <= 1.0f) ? value : 1.0f / (2.0f - std::min(value, MaxCompressed));
+        });
+    }
+
+    std::vector<float> takePixels() { return std::move(_pixels); }
+
+private:
+    // Largest value kept: 10000
+    static constexpr float MaxCompressed = 2.0f - 1e-4f;
+
+    RowReducer _reducer;
+    std::vector<float> _pixels;
+};
+
+
+// Rows of the current directory of a TIFF file, read one strip at a time.
+class TiffRows
+{
+public:
+    TiffRows(TIFF* tif, uint32_t height)
+        : _tif(tif)
+        , _rowSize(TIFFScanlineSize(tif))
+        , _rowsPerStrip(height)
+        , _strip((size_t)TIFFStripSize(tif))
+    {
+        TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &_rowsPerStrip);
+        _rowsPerStrip = std::clamp(_rowsPerStrip, 1u, height);
+    }
+
+    // Valid until the next call, nullptr when the file cannot be read.
+    const float* read(uint32_t row)
+    {
+        const uint32_t iStrip = row / _rowsPerStrip;
+
+        if (iStrip != _loadedStrip) {
+            if (TIFFReadEncodedStrip(_tif, iStrip, _strip.data(), (tmsize_t)_strip.size()) < 0) {
+                return nullptr;
+            }
+
+            _loadedStrip = iStrip;
+        }
+
+        return reinterpret_cast<const float*>(&_strip[(size_t)(row % _rowsPerStrip) * _rowSize]);
+    }
+
+private:
+    TIFF* _tif;
+    tmsize_t _rowSize;
+    uint32_t _rowsPerStrip;
+    std::vector<uint8_t> _strip;
+    uint32_t _loadedStrip = UINT32_MAX;
+};
+
+
+// Gives the first directory of a TIFF file to a builder. The captures have a
+// strip per row: a few rows are enough for each one of the reduced image, the
 // others are not even read. Returns false when the file cannot be read.
-bool readTiffThumbnail(TIFF* tif, ThumbnailBuilder& thumbnail, uint32_t srcHeight, size_t samplesPerPixel)
+template<typename Builder>
+bool reduceTiff(TIFF* tif, Builder& builder, uint32_t srcHeight, size_t samplesPerPixel)
 {
     constexpr uint32_t MAX_ROWS = 4;
 
-    const tmsize_t rowSize = TIFFScanlineSize(tif);
+    TiffRows srcRows(tif, srcHeight);
 
-    std::vector<uint8_t> strip((size_t)TIFFStripSize(tif));
-    uint32_t loadedStrip = UINT32_MAX;
-
-    uint32_t rowsPerStrip = srcHeight;
-    TIFFGetFieldDefaulted(tif, TIFFTAG_ROWSPERSTRIP, &rowsPerStrip);
-    rowsPerStrip = std::clamp(rowsPerStrip, 1u, srcHeight);
-
-    for (uint32_t y = 0; y < thumbnail.height(); y++) {
-        const uint32_t begin = thumbnail.firstRow(y);
-        const uint32_t rows  = thumbnail.firstRow(y + 1) - begin;
+    for (uint32_t y = 0; y < builder.height(); y++) {
+        const uint32_t begin = builder.firstRow(y);
+        const uint32_t rows  = builder.firstRow(y + 1) - begin;
         const uint32_t count = std::min(rows, MAX_ROWS);
 
         for (uint32_t i = 0; i < count; i++) {
-            const uint32_t row = begin + i * rows / count;
-            const uint32_t iStrip = row / rowsPerStrip;
+            const float* row = srcRows.read(begin + i * rows / count);
 
-            if (iStrip != loadedStrip) {
-                if (TIFFReadEncodedStrip(tif, iStrip, strip.data(), (tmsize_t)strip.size()) < 0) {
-                    return false;
-                }
-
-                loadedStrip = iStrip;
+            if (!row) {
+                return false;
             }
 
-            thumbnail.addRow(reinterpret_cast<const float*>(&strip[(size_t)(row % rowsPerStrip) * rowSize]), samplesPerPixel);
+            builder.addRow(row, samplesPerPixel);
         }
 
-        thumbnail.endRow(y);
+        builder.endRow(y);
     }
 
     return true;
+}
+
+
+// Same with an image in memory.
+template<typename Builder>
+void reducePixels(const std::vector<float>& rgb, uint32_t srcWidth, Builder& builder)
+{
+    for (uint32_t y = 0; y < builder.height(); y++) {
+        for (uint32_t row = builder.firstRow(y); row < builder.firstRow(y + 1); row++) {
+            builder.addRow(&rgb[(size_t)row * srcWidth * 3], 3);
+        }
+
+        builder.endRow(y);
+    }
+}
+
+
+// Reduces a ZBuffer, whose rows are given by row(y). Each depth is the one of
+// the center of the pixel: an average would be a depth between two objects,
+// where there is nothing. Empty when a row is nullptr.
+template<typename Row>
+std::vector<float> reduceDepth(uint32_t srcWidth, uint32_t srcHeight, uint32_t width, uint32_t height, size_t samplesPerPixel, Row row)
+{
+    std::vector<float> z((size_t)width * height);
+
+    for (uint32_t y = 0; y < height; y++) {
+        const float* src = row((uint32_t)((2 * (uint64_t)y + 1) * srcHeight / (2 * (uint64_t)height)));
+
+        if (!src) {
+            return {};
+        }
+
+        for (uint32_t x = 0; x < width; x++) {
+            z[(size_t)y * width + x] = src[(2 * (uint64_t)x + 1) * srcWidth / (2 * (uint64_t)width) * samplesPerPixel];
+        }
+    }
+
+    return z;
 }
 
 
@@ -1313,13 +1455,7 @@ void Image::load_thumbnail(
 
         ThumbnailBuilder thumbnail(srcWidth, srcHeight, maxWidth, maxHeight);
 
-        for (uint32_t y = 0; y < thumbnail.height(); y++) {
-            for (uint32_t row = thumbnail.firstRow(y); row < thumbnail.firstRow(y + 1); row++) {
-                thumbnail.addRow(&rgb[(size_t)row * srcWidth * 3], 3);
-            }
-
-            thumbnail.endRow(y);
-        }
+        reducePixels(rgb, srcWidth, thumbnail);
 
         width  = thumbnail.width();
         height = thumbnail.height();
@@ -1351,13 +1487,91 @@ void Image::load_thumbnail(
 
     ThumbnailBuilder thumbnail(srcWidth, srcHeight, maxWidth, maxHeight);
 
-    if (!readTiffThumbnail(tif.get(), thumbnail, srcHeight, samplesPerPixel)) {
+    if (!reduceTiff(tif.get(), thumbnail, srcHeight, samplesPerPixel)) {
         throw std::runtime_error("Failed to read TIFF file: " + filepath.u8string());
     }
 
     width  = thumbnail.width();
     height = thumbnail.height();
     rgba   = thumbnail.takePixels();
+}
+
+
+void Image::load_reduced(
+    const std::filesystem::path& filepath,
+    uint32_t maxSize,
+    std::vector<float>& rgb,
+    std::vector<float>& z,
+    uint32_t& width, uint32_t& height,
+    uint32_t& srcWidth, uint32_t& srcHeight)
+{
+    z.clear();
+
+    if (lowercaseExtension(filepath) == ".exr") {
+        std::vector<float> srcRgb;
+        std::vector<float> srcZ;
+        bool hasZBuffer;
+
+        load_exr(filepath, srcRgb, srcZ, srcWidth, srcHeight, hasZBuffer);
+
+        ReducedImageBuilder image(srcWidth, srcHeight, maxSize, maxSize);
+        reducePixels(srcRgb, srcWidth, image);
+
+        width  = image.width();
+        height = image.height();
+        rgb    = image.takePixels();
+
+        if (hasZBuffer) {
+            z = reduceDepth(srcWidth, srcHeight, width, height, 1, [&](uint32_t row) { return &srcZ[(size_t)row * srcWidth]; });
+        }
+
+        return;
+    }
+
+    const TiffPointer tif(openTiff(filepath, "r"), TIFFClose);
+
+    if (!tif) {
+        throw std::runtime_error("Failed to open TIFF file: " + filepath.u8string());
+    }
+
+    uint16_t samplesPerPixel = 1;
+
+    srcWidth = 0;
+    srcHeight = 0;
+
+    TIFFGetField(tif.get(), TIFFTAG_IMAGEWIDTH, &srcWidth);
+    TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &srcHeight);
+    TIFFGetFieldDefaulted(tif.get(), TIFFTAG_SAMPLESPERPIXEL, &samplesPerPixel);
+
+    if (!isFloatTiffDirectory(tif.get()) || TIFFIsTiled(tif.get()) || samplesPerPixel < 3 || srcWidth == 0 || srcHeight == 0) {
+        throw std::runtime_error("Unsupported TIFF format, 32 bit float RGB expected: " + filepath.u8string());
+    }
+
+    ReducedImageBuilder image(srcWidth, srcHeight, maxSize, maxSize);
+
+    if (!reduceTiff(tif.get(), image, srcHeight, samplesPerPixel)) {
+        throw std::runtime_error("Failed to read TIFF file: " + filepath.u8string());
+    }
+
+    width  = image.width();
+    height = image.height();
+    rgb    = image.takePixels();
+
+    // Optional depth image, as in load_tiff()
+    if (TIFFReadDirectory(tif.get())) {
+        uint32_t depthWidth = 0;
+        uint32_t depthHeight = 0;
+
+        TIFFGetField(tif.get(), TIFFTAG_IMAGEWIDTH, &depthWidth);
+        TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &depthHeight);
+        TIFFGetFieldDefaulted(tif.get(), TIFFTAG_SAMPLESPERPIXEL, &samplesPerPixel);
+
+        if (isFloatTiffDirectory(tif.get()) && !TIFFIsTiled(tif.get()) && depthWidth == srcWidth && depthHeight == srcHeight) {
+            TiffRows rows(tif.get(), srcHeight);
+
+            z = reduceDepth(srcWidth, srcHeight, width, height, samplesPerPixel, [&](uint32_t row) { return rows.read(row); });
+        }
+    }
 }
 
 

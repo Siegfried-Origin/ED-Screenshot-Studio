@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <utility>
 
 
@@ -83,6 +84,7 @@ void GUI::libraryPanel()
     }
 
     if (open) {
+        updateThumbnailSettings();
         action = _libraryPanel.draw(_library, *_thumbnails, _documentPath);
     }
 
@@ -129,6 +131,20 @@ void GUI::libraryPanel()
             break;
         }
     }
+}
+
+
+void GUI::updateThumbnailSettings()
+{
+    if (!hasUnsavedChanges()) {
+        _thumbnailSettings.reset();
+    }
+    else if (!ImGui::IsAnyItemActive() && (!_thumbnailSettings || *_thumbnailSettings != _settings)) {
+        // Once a slider is released: the image itself follows it.
+        _thumbnailSettings = std::make_shared<const ImageSettings>(_settings);
+    }
+
+    _thumbnails->setUnsavedSettings(_documentPath, _thumbnailSettings);
 }
 
 

@@ -113,6 +113,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/LanguageMenu.cpp
     app/LibraryPanel.cpp
     app/MaskTool.cpp
+    app/OffscreenRenderer.cpp
     app/PanelSections.cpp
     app/Preferences.cpp
     app/PresetLibrary.cpp
@@ -122,6 +123,8 @@ set(ED_SCREENSHOT_STUDIO_SRC
     app/RetouchTool.cpp
     app/SessionRecovery.cpp
     app/ThumbnailCache.cpp
+    app/ThumbnailRenderer.cpp
+    app/ThumbnailStore.cpp
     app/ToneCurveEditor.cpp
     app/Translation.cpp
     app/TranslationFrench.cpp

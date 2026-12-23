@@ -93,6 +93,19 @@ namespace io
             bool& hasSettings
         );
 
+        // Reads a reduced version of the image and of the ZBuffer of a TIFF or
+        // EXR file, whose longest side is at most maxSize, to be rendered with
+        // its settings. z is empty without a ZBuffer. srcWidth and srcHeight
+        // receive the size of the whole image.
+        static void load_reduced(
+            const std::filesystem::path& filepath,
+            uint32_t maxSize,
+            std::vector<float>& rgb,
+            std::vector<float>& z,
+            uint32_t& width, uint32_t& height,
+            uint32_t& srcWidth, uint32_t& srcHeight
+        );
+
         // Write a sRGB encoded image with 8 bits per channel, in PNG, JPEG,
         // BMP, TGA or TIFF format depending on the file extension. channels: 3
         // for RGB, 4 for RGBA (PNG and TIFF only), not premultiplied.

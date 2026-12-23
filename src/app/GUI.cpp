@@ -2,6 +2,7 @@
 #include <app/AppIcon.h>
 #include <app/FileManager.h>
 #include <app/LanguageMenu.h>
+#include <app/Preferences.h>
 #include <app/RenderSettings.h>
 #include <app/Translation.h>
 #include <app/Widgets.h>
@@ -216,9 +217,18 @@ GUI::GUI()
 
     _histogram = new Histogram(device(), *pipelineCache());
 
-    _thumbnails = new ThumbnailCache(device(), [this]() { wakeUp(); });
-
     // On the transfer queue, not to slow down the rendering of the interface.
+    const std::filesystem::path preferences = preferencesDirectory();
+
+    _thumbnails = new ThumbnailCache(
+        device(),
+        *pipelineCache(),
+        Queue::Transfer,
+        queueMutex(Queue::Transfer),
+        preferences.empty() ? preferences : preferences / "Thumbnails",
+        [this]() { wakeUp(); }
+    );
+
     _batchExporter = new BatchExporter(
         device(),
         *pipelineCache(),
@@ -247,6 +257,7 @@ GUI::~GUI()
     }
 
     delete _batchExporter;
+    _thumbnails->stop();
 
     // Not clean but we need to wait for the command buffer to finish before
     // destroying the image descriptor set while not having the handle for 
@@ -3153,14 +3164,18 @@ void GUI::eventBeforeFrame()
 
         if (saveResult->documentIndex == _documentIndex) {
             if (saveResult->success) {
-                const bool wasEdited = _savedSettings != _defaultSettings;
+                const bool sameFile = _documentPath == saveResult->filepath;
 
                 _autoSaveFailed = false;
                 _savedSettings = saveResult->settings;
                 _documentPath = saveResult->filepath;
 
-                if (wasEdited != (_savedSettings != _defaultSettings)) {
-                    _library.fileChanged(_documentPath);
+                _library.fileChanged(_documentPath);
+
+                const Capture* capture = _library.find(_documentPath);
+
+                if (sameFile && capture) {
+                    _thumbnails->settingsSaved(_documentPath, capture->modifyTime);
                 }
             }
             else if (saveResult->filepath == _documentPath) {
