@@ -55,6 +55,7 @@ Config Config::load()
     config.captureHd = getValue<bool>("CaptureHD", config.captureHd);
     config.includeUi = getValue<bool>("IncludeUI", config.includeUi);
     config.outputFolder = getString("OutputFolder", config.outputFolder);
+    config.overlayDocked = getValue<bool>("OverlayDocked", config.overlayDocked);
 
 #ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     const std::string roll = getString("CameraRoll", "off");
@@ -106,6 +107,7 @@ void Config::save() const
     reshade::set_config_value(nullptr, SECTION, "CaptureHD", captureHd);
     reshade::set_config_value(nullptr, SECTION, "IncludeUI", includeUi);
     reshade::set_config_value(nullptr, SECTION, "OutputFolder", outputFolder.c_str());
+    reshade::set_config_value(nullptr, SECTION, "OverlayDocked", overlayDocked);
 #ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     reshade::set_config_value(nullptr, SECTION, "CameraRoll", CAMERA_ROLLS[(int)cameraRoll]);
     reshade::set_config_value(nullptr, SECTION, "FixedRoll", fixedRoll);
