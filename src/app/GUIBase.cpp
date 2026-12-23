@@ -5,6 +5,7 @@
 #include <fonts/icons.h>
 #include <fonts/inter.h>
 #include <fonts/IconsMaterialDesign.h>
+#include <resources/icon.png.h>
 
 #include <vkutils/util.h>
 
@@ -19,6 +20,23 @@
 #include <utility>
 
 #include <config.h>
+
+
+namespace {
+
+// On Windows, SDL uses the icon of the executable, which has all the sizes. Not
+// worth a failure elsewhere: some systems have no icon for the windows.
+void setWindowIcon([[maybe_unused]] SDL_Window* window)
+{
+#ifndef WIN32
+    if (SDL_Surface* icon = SDL_LoadPNG_IO(SDL_IOFromConstMem(ICON_PNG, sizeof(ICON_PNG)), true)) {
+        SDL_SetWindowIcon(window, icon);
+        SDL_DestroySurface(icon);
+    }
+#endif
+}
+
+} // namespace
 
 
 GUIBase::GUIBase()
@@ -390,6 +408,9 @@ void GUIBase::maximizeRestoreWindow()
 
 void GUIBase::createSDL()
 {
+    // Before the initialization, which may already use the identifier.
+    SDL_SetAppMetadata(APP_NAME_STR, APP_VERSION_STR, APP_IDENTIFIER_STR);
+
     // Init SDL
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::stringstream ss;
@@ -402,8 +423,6 @@ void GUIBase::createSDL()
     if (_wakeUpEvent == 0) {
         throw std::runtime_error("Could not register an SDL event");
     }
-
-    SDL_SetAppMetadata(APP_NAME_STR, APP_VERSION_STR, APP_IDENTIFIER_STR);
 
     _windowPlacement = WindowPlacement::load();
 
@@ -419,6 +438,7 @@ void GUIBase::createSDL()
         throw std::runtime_error(ss.str());
     }
 
+    setWindowIcon(_window);
     SDL_SetWindowHitTest(_window, sdlHitTest, this);
 
     // Do not cover the taskbar when maximized.

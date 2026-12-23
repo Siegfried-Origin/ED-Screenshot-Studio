@@ -219,6 +219,7 @@ set(ED_SCREENSHOT_STUDIO_SRC
 
 # Images shown by the application
 embed_file(resources/author.jpg resources/author.jpg.h AUTHOR_JPG)
+embed_file(resources/icon.png resources/icon.png.h ICON_PNG)
 
 if (WIN32)
     # Icon of the executable (also used by SDL as the window icon)
@@ -249,6 +250,11 @@ if (WIN32)
 
     # WinHttpOpen (io/Http.cpp)
     target_link_libraries(EDScreenshotStudio PRIVATE winhttp)
+else()
+    # Only the headers: the library is loaded when it is needed (io/Http.cpp).
+    find_package(CURL REQUIRED)
+    target_include_directories(EDScreenshotStudio PRIVATE ${CURL_INCLUDE_DIRS})
+    target_link_libraries(EDScreenshotStudio PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr)
@@ -256,6 +262,33 @@ target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdpar
 target_include_directories(EDScreenshotStudio PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/smaa)
 
 # Files of the installer: cmake --install <build> --component Application
-install(TARGETS EDScreenshotStudio zlib RUNTIME DESTINATION . COMPONENT Application)
-install(FILES ${CMAKE_SOURCE_DIR}/LICENSE DESTINATION . RENAME LICENSE.txt COMPONENT Application)
-install(FILES ${CMAKE_SOURCE_DIR}/THIRD-PARTY-NOTICES.txt DESTINATION . COMPONENT Application)
+if (WIN32)
+    set(DOCUMENTATION_DIR .)
+
+    install(TARGETS EDScreenshotStudio zlib RUNTIME DESTINATION . COMPONENT Application)
+else()
+    # Content of the AppImage, see installer/linux/build-appimage.sh
+    set(DOCUMENTATION_DIR share/doc/ed-screenshot-studio)
+
+    set_target_properties(EDScreenshotStudio PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+
+    install(TARGETS EDScreenshotStudio RUNTIME DESTINATION bin COMPONENT Application)
+    install(TARGETS zlib LIBRARY DESTINATION lib COMPONENT Application NAMELINK_SKIP)
+
+    # Named after the identifier of the application, which links its window to
+    # its icon.
+    install(
+        FILES ${CMAKE_SOURCE_DIR}/installer/linux/${APP_IDENTIFIER_STR}.desktop
+        DESTINATION share/applications
+        COMPONENT Application
+    )
+    install(
+        FILES resources/icon.png
+        DESTINATION share/icons/hicolor/256x256/apps
+        RENAME ${APP_IDENTIFIER_STR}.png
+        COMPONENT Application
+    )
+endif()
+
+install(FILES ${CMAKE_SOURCE_DIR}/LICENSE DESTINATION ${DOCUMENTATION_DIR} RENAME LICENSE.txt COMPONENT Application)
+install(FILES ${CMAKE_SOURCE_DIR}/THIRD-PARTY-NOTICES.txt DESTINATION ${DOCUMENTATION_DIR} COMPONENT Application)

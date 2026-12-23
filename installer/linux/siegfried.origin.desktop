@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ED Screenshot Studio
+Comment=Photo editor for the screenshots of Elite Dangerous
+Comment[fr]=Éditeur photo pour les captures d'Elite Dangerous
+Exec=EDScreenshotStudio %f
+Icon=siegfried.origin
+StartupWMClass=siegfried.origin
+Categories=Graphics;2DGraphics;RasterGraphics;Photography;
+MimeType=image/tiff;image/x-exr;
+Terminal=false
