@@ -36,9 +36,7 @@
 [Setup]
 AppId={{{#ModGuid}}
 AppName={#AppName}
-AppVersion={#AppVersion}
-AppPublisher=Siegfried Origin
-AppPublisherURL=https://github.com/Siegfried-Origin/ED-Screenshot-Studio
+#include "AppInfo.iss"
 UninstallDisplayName={#AppName} - {cm:ModDescription}
 
 DefaultDirName={code:DefaultGameFolder}

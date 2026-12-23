@@ -28,9 +28,7 @@
 [Setup]
 AppId={{{#StudioGuid}}
 AppName={#AppName}
-AppVersion={#AppVersion}
-AppPublisher=Siegfried Origin
-AppPublisherURL=https://github.com/Siegfried-Origin/ED-Screenshot-Studio
+#include "AppInfo.iss"
 
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
