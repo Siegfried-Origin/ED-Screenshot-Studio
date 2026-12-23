@@ -49,7 +49,7 @@ set(SHADERS
     shader/mix.frag
     shader/quad.vert
     shader/standard_adjustments.frag
-    shader/to_HDR.frag
+    shader/to_hdr.frag
     shader/to_extended_sRGB.frag
     shader/to_sRGB.frag
 

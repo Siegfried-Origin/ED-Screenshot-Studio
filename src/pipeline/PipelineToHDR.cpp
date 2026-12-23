@@ -1,7 +1,7 @@
 #include <pipeline/PipelineToHDR.h>
 
-#include <shader/to_HDR.frag.h>
-#include <shader/bindings/to_HDR.h>
+#include <shader/to_hdr.frag.h>
+#include <shader/bindings/to_hdr.h>
 
 #include <cassert>
 
@@ -16,8 +16,8 @@ PipelineToHDR::PipelineToHDR(
         device,
         pipelineCache,
         { format },
-        to_HDR_frag_size,
-        to_HDR_frag,
+        to_hdr_frag_size,
+        to_hdr_frag,
         {
             DescriptorSetCombinedImageSampler:: layoutBindings(stageFlags[INPUT_RENDER]),
             DescriptorSetUniformBuffer::        layoutBindings(stageFlags[FINISHING_PARAMS])
