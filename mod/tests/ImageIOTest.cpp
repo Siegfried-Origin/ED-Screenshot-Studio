@@ -17,6 +17,11 @@
 
 namespace
 {
+    // Tags of the metadata in the TIFF files
+    constexpr uint16_t TAG_SOFTWARE  = 305;
+    constexpr uint16_t TAG_DATE_TIME = 306;
+    constexpr uint16_t TAG_CAMERA    = 65211;
+
     int failures = 0;
 
 
@@ -197,6 +202,37 @@ namespace
     }
 
 
+    // The local date and the offset must give back the time, in any time zone
+    void testDate()
+    {
+        check(ImageMetadata().getLocalDate().empty(), "no date without a time");
+
+        // In winter, in summer, and around the new year in UTC
+        for (const std::time_t time : { (std::time_t)1766407248, (std::time_t)1782132048, (std::time_t)1767225600, (std::time_t)1767225599 }) {
+            ImageMetadata metadata;
+            metadata.time = time;
+
+            const std::string date = metadata.getLocalDate();
+            check(date.size() == 19 && date[4] == ':' && date[10] == ' ', "format of the date");
+
+            std::tm local = {};
+            local.tm_year = std::stoi(date.substr(0, 4)) - 1900;
+            local.tm_mon = std::stoi(date.substr(5, 2)) - 1;
+            local.tm_mday = std::stoi(date.substr(8, 2));
+            local.tm_hour = std::stoi(date.substr(11, 2));
+            local.tm_min = std::stoi(date.substr(14, 2));
+            local.tm_sec = std::stoi(date.substr(17, 2));
+
+#ifdef _WIN32
+            const std::time_t asUtc = _mkgmtime(&local);
+#else
+            const std::time_t asUtc = timegm(&local);
+#endif
+            check(asUtc + (std::time_t)metadata.getUtcOffset() == time, "UTC offset of the date");
+        }
+    }
+
+
     std::string readFile(const std::filesystem::path& path)
     {
         std::ifstream file(path, std::ios::binary);
@@ -204,12 +240,12 @@ namespace
     }
 
 
-    // Texts of the tag 65211 in the pages of a TIFF file, which must have
-    // their tags in ascending order
-    std::vector<std::string> readTiffCameras(const std::filesystem::path& path)
+    // Texts of a tag in the pages of a TIFF file, which must have their tags in
+    // ascending order. The texts must be longer than 3 characters.
+    std::vector<std::string> readTiffTexts(const std::filesystem::path& path, uint16_t searchedTag)
     {
         const std::string data = readFile(path);
-        std::vector<std::string> cameras;
+        std::vector<std::string> texts;
 
         auto read16 = [&data](size_t offset) { uint16_t v; std::memcpy(&v, &data.at(offset), 2); return v; };
         auto read32 = [&data](size_t offset) { uint32_t v; std::memcpy(&v, &data.at(offset), 4); return v; };
@@ -217,7 +253,7 @@ namespace
         for (uint32_t ifd = read32(4); ifd != 0;) {
             const uint16_t count = read16(ifd);
             uint16_t previousTag = 0;
-            std::string camera;
+            std::string text;
 
             for (uint16_t i = 0; i < count; i++) {
                 const size_t entry = ifd + 2 + 12 * (size_t)i;
@@ -226,25 +262,25 @@ namespace
                 check(tag > previousTag, "TIFF tags in ascending order");
                 previousTag = tag;
 
-                if (tag == 65211) {
-                    check(read16(entry + 2) == 2, "TIFF camera in ASCII");
-                    camera = data.substr(read32(entry + 8), read32(entry + 4) - 1);
+                if (tag == searchedTag) {
+                    check(read16(entry + 2) == 2, "TIFF text in ASCII");
+                    text = data.substr(read32(entry + 8), read32(entry + 4) - 1);
                 }
             }
 
-            cameras.push_back(camera);
+            texts.push_back(text);
             ifd = read32(ifd + 2 + 12 * (size_t)count);
         }
 
-        return cameras;
+        return texts;
     }
 
 
-    // Value of the edScreenshotCamera attribute of an EXR file
-    std::string readExrCamera(const std::filesystem::path& path)
+    // Value of an attribute of an EXR file
+    std::string readExrAttribute(const std::filesystem::path& path, const std::string& name, const std::string& type)
     {
         const std::string data = readFile(path);
-        const std::string attribute("edScreenshotCamera\0string\0", 26);
+        const std::string attribute = name + '\0' + type + '\0';
         const size_t start = data.find(attribute);
 
         if (start == std::string::npos) {
@@ -282,27 +318,51 @@ namespace
         }
 
         std::vector<TiffWriter::Page> pages = {
-            { width, height, 3, rgb.data(), "", "" },
-            { width, height, 1, depth.data(), "ZBuffer", "" }
+            { width, height, 3, rgb.data(), "", {} },
+            { width, height, 1, depth.data(), "ZBuffer", {} }
         };
 
         check(TiffWriter::write(folder / "test.tiff", pages), "TIFF write");
 
         std::string error;
-        check(ExrWriter::write(folder / "test.exr", width, height, rgb, depth, "", error), "EXR write");
-        check(ExrWriter::write(folder / "test-nodepth.exr", width, height, rgb, {}, "", error), "EXR write without depth");
+        check(ExrWriter::write(folder / "test.exr", width, height, rgb, depth, {}, error), "EXR write");
+        check(ExrWriter::write(folder / "test-nodepth.exr", width, height, rgb, {}, {}, error), "EXR write without depth");
 
-        // Without a camera, the images have no trace of it
-        check(readTiffCameras(folder / "test.tiff") == std::vector<std::string>({ "", "" }), "TIFF without camera");
-        check(readExrCamera(folder / "test.exr").empty(), "EXR without camera");
+        // Without metadata, the images have no trace of it
+        const std::vector<std::string> noTexts = { "", "" };
 
-        const std::string camera = makeCamera().toText();
-        pages[0].camera = camera;
+        for (const uint16_t tag : { TAG_SOFTWARE, TAG_DATE_TIME, TAG_CAMERA }) {
+            check(readTiffTexts(folder / "test.tiff", tag) == noTexts, "TIFF without metadata");
+        }
 
-        check(TiffWriter::write(folder / "test-camera.tiff", pages), "TIFF write with a camera");
-        check(ExrWriter::write(folder / "test-camera.exr", width, height, rgb, depth, camera, error), "EXR write with a camera");
-        check(readTiffCameras(folder / "test-camera.tiff") == std::vector<std::string>({ camera, "" }), "TIFF camera");
-        check(readExrCamera(folder / "test-camera.exr") == camera, "EXR camera");
+        check(readExrAttribute(folder / "test.exr", "software", "string").empty(), "EXR without software");
+        check(readExrAttribute(folder / "test.exr", "capDate", "string").empty(), "EXR without date");
+        check(readExrAttribute(folder / "test.exr", "edScreenshotCamera", "string").empty(), "EXR without camera");
+
+        ImageMetadata metadata;
+        metadata.software = "ED Screenshot 1.2.3";
+        metadata.time = makeCamera().time;
+        metadata.camera = makeCamera().toText();
+        pages[0].metadata = metadata;
+
+        const std::string date = metadata.getLocalDate();
+        const std::filesystem::path tiff = folder / "test-camera.tiff";
+        const std::filesystem::path exr = folder / "test-camera.exr";
+
+        check(TiffWriter::write(tiff, pages), "TIFF write with metadata");
+        check(ExrWriter::write(exr, width, height, rgb, depth, metadata, error), "EXR write with metadata");
+
+        // Only in the first page
+        check(readTiffTexts(tiff, TAG_SOFTWARE) == std::vector<std::string>({ metadata.software, "" }), "TIFF software");
+        check(readTiffTexts(tiff, TAG_DATE_TIME) == std::vector<std::string>({ date, "" }), "TIFF date");
+        check(readTiffTexts(tiff, TAG_CAMERA) == std::vector<std::string>({ metadata.camera, "" }), "TIFF camera");
+
+        const float utcOffset = metadata.getUtcOffset();
+
+        check(readExrAttribute(exr, "software", "string") == metadata.software, "EXR software");
+        check(readExrAttribute(exr, "capDate", "string") == date, "EXR date");
+        check(readExrAttribute(exr, "utcOffset", "float") == std::string((const char*)&utcOffset, 4), "EXR UTC offset");
+        check(readExrAttribute(exr, "edScreenshotCamera", "string") == metadata.camera, "EXR camera");
     }
 }
 
@@ -316,6 +376,7 @@ int main(int argc, char* argv[])
     testRgbz();
     testRotate();
     testCameraMetadata();
+    testDate();
     testWriters(folder);
 
     if (failures == 0) {

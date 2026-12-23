@@ -20,7 +20,7 @@ BEGIN
             VALUE "FileDescription",  "HDR screenshots with depth for Elite Dangerous"
             VALUE "FileVersion",      "@EDSCREENSHOT_VERSION_STRING@"
             VALUE "InternalName",     "EDScreenshot"
-            VALUE "LegalCopyright",   "Copyright (c) @EDSCREENSHOT_AUTHOR@"
+            VALUE "LegalCopyright",   "Copyright (c) 2026 @EDSCREENSHOT_AUTHOR@"
             VALUE "OriginalFilename", "EDScreenshot.addon64"
             VALUE "ProductName",      "ED Screenshot"
             VALUE "ProductVersion",   "@EDSCREENSHOT_VERSION_STRING@"

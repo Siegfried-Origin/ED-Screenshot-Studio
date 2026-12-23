@@ -11,6 +11,9 @@
 class Overlay
 {
 public:
+    // Title of the window, given to reshade::register_overlay()
+    static constexpr const char* TITLE = "ED Screenshot";
+
     struct Status
     {
         std::string capture;     // Capture in progress, empty when idle
@@ -42,6 +45,9 @@ public:
 #endif
 
 private:
+    // Puts the window with the tabs of ReShade, the first time it is drawn
+    static bool dock(Config& config);
+
     bool drawKey(reshade::api::effect_runtime* runtime, Config& config);
     bool drawOutputFolder(Config& config);
 #ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA

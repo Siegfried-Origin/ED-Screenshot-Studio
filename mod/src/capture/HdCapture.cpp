@@ -136,7 +136,7 @@ bool HdCapture::begin(
     bool withDepth,
     uint32_t tileWidth, uint32_t tileHeight,
     uint32_t zoom,
-    const std::string& camera)
+    const ImageMetadata& metadata)
 {
     abort();
 
@@ -184,7 +184,7 @@ bool HdCapture::begin(
     _job = ImageJob();
     _job.path = path;
     _job.format = format;
-    _job.camera = camera;
+    _job.metadata = metadata;
 
     _state = State::Accumulating;
 

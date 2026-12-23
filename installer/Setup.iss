@@ -60,9 +60,7 @@
 
 [Setup]
 AppName={#AppName}
-AppVersion={#AppVersion}
-AppPublisher=Siegfried Origin
-AppPublisherURL=https://github.com/Siegfried-Origin/ED-Screenshot-Studio
+#include "AppInfo.iss"
 
 ; Each program has its own uninstaller
 Uninstallable=no

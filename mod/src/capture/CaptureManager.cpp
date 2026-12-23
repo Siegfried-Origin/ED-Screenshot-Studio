@@ -25,14 +25,14 @@ bool CaptureManager::capture(
     const std::filesystem::path& path,
     ImageFormat format,
     int quarterTurns,
-    const std::string& camera)
+    const ImageMetadata& metadata)
 {
     auto pending = std::make_unique<PendingCapture>();
 
     pending->job.path = path;
     pending->job.format = format;
     pending->job.quarterTurns = quarterTurns;
-    pending->job.camera = camera;
+    pending->job.metadata = metadata;
     pending->color = GpuReadback::create(device, context, color);
 
     if (!pending->color) {

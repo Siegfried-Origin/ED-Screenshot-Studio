@@ -61,7 +61,11 @@ supersampling if the log reports a lack of memory.
 
 ### Camera of the captures
 
-Each image has the camera of the game in its metadata, as text with one
+Each image has the name and version of the mod and the local date of the capture:
+the tags `Software` and `DateTime` of the TIFF files, the attributes `software`,
+`capDate` and `utcOffset` of the OpenEXR files.
+
+It also has the camera of the game in its metadata, as text with one
 `key = value` line per value: the string attribute `edScreenshotCamera` of the
 OpenEXR files, the private tag 65211 (ASCII) of the first page of the TIFF files.
 
@@ -97,7 +101,9 @@ Settings are saved in `ReShade.ini`, section `[EDScreenshot]`:
 | `Format` | `tiff` | `tiff` or `exr` |
 | `CaptureDepth` | `1` | `0` to save the color only |
 | `CaptureHD` | `1` | `0` to ignore the high resolution screenshots (Alt+F10) |
+| `IncludeUI` | `0` | `1` to capture the cockpit HUD and the holograms too |
 | `OutputFolder` | empty | Empty for `%USERPROFILE%\Pictures\ED Screenshot` |
+| `OverlayDocked` | `0` | Set to `1` once the window is docked with the tabs of ReShade; `0` docks it again |
 
 The add-on writes what it does in `ReShade.log`, lines starting with `EDScreenshot:`.
 

@@ -29,6 +29,7 @@ struct Config
     bool captureHd = true;         // Assemble the tiles of the game's high resolution screenshots
     bool includeUi = false;        // Capture after the cockpit HUD and holograms are drawn
     std::string outputFolder;      // UTF-8, empty for the default folder
+    bool overlayDocked = false;    // The overlay was put with the ones of ReShade once, see Overlay
 #ifdef EDSCREENSHOT_EXPERIMENTAL_CAMERA
     CameraRoll cameraRoll = CameraRoll::Off;
     float fixedRoll = 0;           // Degrees, for CameraRoll::Fixed
