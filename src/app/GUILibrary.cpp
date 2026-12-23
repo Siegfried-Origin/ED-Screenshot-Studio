@@ -25,6 +25,9 @@ constexpr float LibraryRatio     = 0.28f;
 constexpr float LibraryMaxHeight = 16.0f;
 constexpr float LibraryMinHeight = 7.0f;
 
+// Width of the texts of the menu of the journal, in font sizes.
+constexpr float JournalMenuWidth = 26.0f;
+
 
 // Translated text with a number: whole sentences, as the plural differs between
 // the languages.
@@ -310,6 +313,52 @@ Capture GUI::documentCapture() const
     capture.name = _documentPath.filename().u8string();
 
     return capture;
+}
+
+
+// ----------------------------------------------------------------------------
+// Journal of the game
+// ----------------------------------------------------------------------------
+
+void GUI::journalMenu()
+{
+    if (!ImGui::BeginMenu(trLabel(ICON_MD_MENU_BOOK, "Commander's Journal"))) {
+        return;
+    }
+
+    const std::filesystem::path& folder = _library.journalFolder();
+
+    if (ImGui::IsWindowAppearing()) {
+        _journalFound = io::GameJournal::isJournalDirectory(folder);
+    }
+
+    // The path is long, above all on Linux: the menu would hide the other ones.
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + JournalMenuWidth * ImGui::GetFontSize());
+
+    if (!folder.empty()) {
+        ImGui::TextUnformatted(folder.u8string().c_str());
+    }
+
+    if (!_journalFound) {
+        ImGui::TextDisabled("%s", tr("No journal found: the places of the captures are unknown"));
+    }
+
+    ImGui::PopTextWrapPos();
+    ImGui::Separator();
+
+    // Also looks for the folder again
+    if (ImGui::MenuItem(trLabel(ICON_MD_SEARCH, "Find the Folder Automatically"), nullptr, _library.isJournalFolderAutomatic())) {
+        _library.setJournalFolder({});
+    }
+
+    if (ImGui::MenuItem(trLabel(ICON_MD_FOLDER_OPEN, "Choose the Folder..."))) {
+        std::error_code error;
+        const std::string start = std::filesystem::is_directory(folder, error) ? folder.u8string() : std::string();
+
+        SDL_ShowOpenFolderDialog(GUI::onJournalFolder, this, window(), start.empty() ? nullptr : start.c_str(), false);
+    }
+
+    ImGui::EndMenu();
 }
 
 
@@ -644,6 +693,24 @@ void SDLCALL GUI::onLibraryFolder(
     // SDL strings are UTF-8
     std::scoped_lock lock(pGUI->_dialogMutex);
     pGUI->_dialogLibraryFolder = std::filesystem::u8path(filelist[0]);
+    pGUI->wakeUp();
+}
+
+
+void SDLCALL GUI::onJournalFolder(
+    void* userdata,
+    const char* const* filelist,
+    int filter)
+{
+    if (!userdata || !filelist || !filelist[0]) {
+        return;
+    }
+
+    GUI* pGUI = static_cast<GUI*>(userdata);
+
+    // SDL strings are UTF-8
+    std::scoped_lock lock(pGUI->_dialogMutex);
+    pGUI->_dialogJournalFolder = std::filesystem::u8path(filelist[0]);
     pGUI->wakeUp();
 }
 

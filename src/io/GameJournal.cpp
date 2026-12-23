@@ -249,6 +249,88 @@ std::optional<DateTime> parseJournalFileName(const std::string& name)
 }
 
 
+// Date of a journal file, empty for the other files.
+std::optional<DateTime> journalFileDate(const std::filesystem::path& filepath)
+{
+    return (filepath.extension() == ".log") ? parseJournalFileName(filepath.stem().u8string()) : std::nullopt;
+}
+
+
+// From the Saved Games folder
+std::filesystem::path journalSubdirectory()
+{
+    return std::filesystem::path("Frontier Developments") / "Elite Dangerous";
+}
+
+
+#ifndef WIN32
+
+// Folders where Steam installs its games: its own one, and the ones added by
+// the user, often on another drive.
+std::vector<std::filesystem::path> steamLibraries(const std::filesystem::path& steam)
+{
+    std::vector<std::filesystem::path> libraries = { steam };
+
+    // Lines such as: "path"  "/mnt/games/SteamLibrary"
+    std::ifstream file(steam / "steamapps" / "libraryfolders.vdf");
+    std::string line;
+
+    while (std::getline(file, line)) {
+        constexpr std::string_view KEY = "\"path\"";
+
+        const size_t key = line.find(KEY);
+        const size_t start = (key == std::string::npos) ? key : line.find('"', key + KEY.size());
+
+        if (start == std::string::npos) {
+            continue;
+        }
+
+        const size_t end = skipString(line, start);
+        std::string path;
+
+        for (size_t i = start + 1; i + 1 < end; ++i) {
+            if (line[i] == '\\') {
+                ++i;
+            }
+
+            path += line[i];
+        }
+
+        libraries.push_back(std::filesystem::u8path(path));
+    }
+
+    return libraries;
+}
+
+
+// Directories where the game, run by Proton, may write its journal.
+std::vector<std::filesystem::path> protonDirectories(const std::filesystem::path& home)
+{
+    const std::filesystem::path savedGames =
+        std::filesystem::path("steamapps") / "compatdata" / "359320" / "pfx" / "drive_c" / "users" / "steamuser" / "Saved Games";
+
+    // Native, Flatpak and Snap packages of Steam
+    const std::filesystem::path installations[] = {
+        home / ".local" / "share" / "Steam",
+        home / ".steam" / "steam",
+        home / ".var" / "app" / "com.valvesoftware.Steam" / ".local" / "share" / "Steam",
+        home / "snap" / "steam" / "common" / ".local" / "share" / "Steam"
+    };
+
+    std::vector<std::filesystem::path> directories;
+
+    for (const std::filesystem::path& steam : installations) {
+        for (const std::filesystem::path& library : steamLibraries(steam)) {
+            directories.push_back(library / savedGames / journalSubdirectory());
+        }
+    }
+
+    return directories;
+}
+
+#endif
+
+
 constexpr std::string_view EVENT_MEMBER = "\"event\":\"";
 
 // Time of a line of the journal, whose event is at the given position. The
@@ -334,11 +416,7 @@ GameJournal::GameJournal(const std::filesystem::path& directory)
     std::error_code error;
 
     for (std::filesystem::directory_iterator it(directory, error), end; !error && it != end; it.increment(error)) {
-        if (it->path().extension() != ".log") {
-            continue;
-        }
-
-        if (const std::optional<DateTime> dateTime = parseJournalFileName(it->path().stem().u8string())) {
+        if (const std::optional<DateTime> dateTime = journalFileDate(it->path())) {
             files[timeFromUTC(*dateTime)].push_back(it->path());
         }
     }
@@ -352,6 +430,7 @@ GameJournal::GameJournal(const std::filesystem::path& directory)
 
 std::filesystem::path GameJournal::defaultDirectory()
 {
+#ifdef WIN32
     // Owned by SDL
     const char* savedGames = SDL_GetUserFolder(SDL_FOLDER_SAVEDGAMES);
 
@@ -359,7 +438,50 @@ std::filesystem::path GameJournal::defaultDirectory()
         return {};
     }
 
-    return std::filesystem::u8path(savedGames) / "Frontier Developments" / "Elite Dangerous";
+    return std::filesystem::u8path(savedGames) / journalSubdirectory();
+#else
+    // Owned by SDL
+    const char* home = SDL_GetUserFolder(SDL_FOLDER_HOME);
+
+    if (!home) {
+        return {};
+    }
+
+    // A game moved to another library leaves its old journal behind: the last
+    // directory where a file was created is the right one.
+    std::filesystem::path found;
+    std::filesystem::file_time_type foundTime;
+
+    for (const std::filesystem::path& directory : protonDirectories(std::filesystem::u8path(home))) {
+        if (!isJournalDirectory(directory)) {
+            continue;
+        }
+
+        std::error_code error;
+        const std::filesystem::file_time_type time = std::filesystem::last_write_time(directory, error);
+
+        if (!error && (found.empty() || time > foundTime)) {
+            found = directory;
+            foundTime = time;
+        }
+    }
+
+    return found;
+#endif
+}
+
+
+bool GameJournal::isJournalDirectory(const std::filesystem::path& directory)
+{
+    std::error_code error;
+
+    for (std::filesystem::directory_iterator it(directory, error), end; !error && it != end; it.increment(error)) {
+        if (journalFileDate(it->path())) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 

@@ -2621,6 +2621,8 @@ void GUI::editMenu()
         ));
 
         automaticUpdateMenuItem();
+        ImGui::Separator();
+        journalMenu();
         ImGui::EndMenu();
     }
 }
@@ -3101,6 +3103,7 @@ void GUI::eventBeforeFrame()
 {
     std::filesystem::path savePath;
     std::filesystem::path exportPath;
+    std::filesystem::path journalFolder;
     bool saveCancelled = false;
 
     {
@@ -3114,6 +3117,7 @@ void GUI::eventBeforeFrame()
 
         savePath.swap(_dialogSavePath);
         exportPath.swap(_dialogExportPath);
+        journalFolder.swap(_dialogJournalFolder);
         saveCancelled = std::exchange(_dialogSaveCancelled, false);
 
         if (!_dialogLibraryFolder.empty()) {
@@ -3122,6 +3126,15 @@ void GUI::eventBeforeFrame()
 
         if (!_dialogBatchFolder.empty()) {
             _batchFolder = std::exchange(_dialogBatchFolder, {});
+        }
+    }
+
+    if (!journalFolder.empty()) {
+        if (io::GameJournal::isJournalDirectory(journalFolder)) {
+            _library.setJournalFolder(journalFolder);
+        }
+        else {
+            setErrorMessage(tr("There is no journal of Elite Dangerous in this folder: ") + journalFolder.u8string());
         }
     }
 

@@ -37,6 +37,28 @@ std::filesystem::path lastFolderFile()
 }
 
 
+// File which remembers the folder of the journal, when it is chosen by the
+// user. Empty without a preferences directory.
+std::filesystem::path journalFolderFile()
+{
+    const std::filesystem::path preferences = preferencesDirectory();
+
+    return preferences.empty() ? preferences : preferences / "journal.txt";
+}
+
+
+// Folder of the journal chosen by the user, empty without any.
+std::filesystem::path loadJournalFolder()
+{
+    try {
+        return std::filesystem::u8path(io::readTextFile(journalFolderFile()));
+    }
+    catch (const std::exception&) {
+        return {};
+    }
+}
+
+
 SDL_Time modifyTime(const std::filesystem::path& filepath)
 {
     SDL_PathInfo info;
@@ -85,8 +107,16 @@ std::time_t exactTime(const Capture& capture, const io::DateTime& nameTime)
 
 CaptureLibrary::CaptureLibrary(std::function<void()> wakeUp)
     : _wakeUp(std::move(wakeUp))
-    , _journalFolder(io::GameJournal::defaultDirectory())
+    , _journalFolder(loadJournalFolder())
 {
+    // The folder chosen by the user is kept even if it is missing: it may be on
+    // a drive which is not connected.
+    _journalFolderAutomatic = _journalFolder.empty();
+
+    if (_journalFolderAutomatic) {
+        _journalFolder = io::GameJournal::defaultDirectory();
+    }
+
     try {
         const std::filesystem::path folder = std::filesystem::u8path(io::readTextFile(lastFolderFile()));
 
@@ -126,6 +156,33 @@ void CaptureLibrary::setFolder(const std::filesystem::path& folder)
     catch (const std::exception& e) {
         // The folder will have to be opened again next time.
         SDL_Log("Failed to remember the folder of the library: %s", e.what());
+    }
+}
+
+
+void CaptureLibrary::setJournalFolder(const std::filesystem::path& folder)
+{
+    _journalFolderAutomatic = folder.empty();
+    _journalFolder = _journalFolderAutomatic ? io::GameJournal::defaultDirectory() : folder;
+
+    // The places already known come from the other journal.
+    for (Capture& capture : _captures) {
+        capture.location = io::GameLocation();
+    }
+
+    applyFilter();
+
+    if (!_folder.empty()) {
+        startScan();
+    }
+
+    try {
+        // Empty for the automatic folder
+        io::writeTextFile(journalFolderFile(), folder.u8string());
+    }
+    catch (const std::exception& e) {
+        // The folder will have to be chosen again next time.
+        SDL_Log("Failed to remember the folder of the journal: %s", e.what());
     }
 }
 

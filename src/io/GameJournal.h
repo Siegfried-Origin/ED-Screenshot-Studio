@@ -43,9 +43,13 @@ namespace io
     public:
         explicit GameJournal(const std::filesystem::path& directory);
 
-        // Directory where the game writes its journal. Empty when there is
-        // none.
+        // Directory where the game writes its journal: in the Saved Games of
+        // Windows, or in the ones of Proton in any Steam library on Linux. Empty
+        // when it is not found.
         static std::filesystem::path defaultDirectory();
+
+        // True if the directory has at least one journal file.
+        static bool isJournalDirectory(const std::filesystem::path& directory);
 
         // Location of the player, empty when it is unknown or when the game was
         // not running. Asking for the times in order is faster.

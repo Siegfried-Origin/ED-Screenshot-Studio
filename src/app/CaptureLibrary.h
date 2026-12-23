@@ -58,6 +58,17 @@ public:
     void setFolder(const std::filesystem::path& folder);
     const std::filesystem::path& folder() const { return _folder; }
 
+    // Reads the places of the captures in the journal of another folder, also
+    // remembered for the next time. An empty path goes back to the folder where
+    // the game writes it.
+    void setJournalFolder(const std::filesystem::path& folder);
+
+    // Empty when the journal of the game is not found.
+    const std::filesystem::path& journalFolder() const { return _journalFolder; }
+
+    // False for a folder chosen by the user.
+    bool isJournalFolderAutomatic() const { return _journalFolderAutomatic; }
+
     // Looks for the changes of the folder. To call at each frame.
     void update();
 
@@ -128,6 +139,7 @@ private:
     std::function<void()> _wakeUp;
 
     std::filesystem::path _journalFolder;
+    bool _journalFolderAutomatic = true;
 
     std::filesystem::path _folder;
     SDL_Time _folderModifyTime = 0;

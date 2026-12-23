@@ -243,6 +243,9 @@ private:
     void updateNotification(float right);
     void updatePopup();
 
+    // Menu choosing the folder of the journal of the game, for the preferences.
+    void journalMenu();
+
     // Edit menu: history, copy and paste of the settings.
     void editMenu();
 
@@ -391,6 +394,12 @@ private:
         int filter
     );
 
+    static void SDLCALL onJournalFolder(
+        void* userdata,
+        const char* const* filelist,
+        int filter
+    );
+
     static void SDLCALL onBatchFolder(
         void* userdata,
         const char* const* filelist,
@@ -459,6 +468,7 @@ private:
     std::filesystem::path _dialogSavePath;
     std::filesystem::path _dialogExportPath;
     std::filesystem::path _dialogLibraryFolder;
+    std::filesystem::path _dialogJournalFolder;
     std::filesystem::path _dialogBatchFolder;
     bool _dialogSaveCancelled = false;
 
@@ -627,6 +637,9 @@ private:
 
     // Library
     CaptureLibrary _library;
+
+    // The folder of the journal has some files, checked when its menu opens.
+    bool _journalFound = false;
     LibraryPanel _libraryPanel;
     ThumbnailCache* _thumbnails = nullptr;
     bool _showLibrary = true;

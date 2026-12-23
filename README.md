@@ -16,7 +16,9 @@ for effects that a usual photo editor cannot do.
   for a sticker or a thumbnail.
 - **Crop and retouch**: composition grids, straighten tool, heal and clone.
 - **Library**: thumbnails and ratings of the captures, with the place where they
-  were taken, found in the journal of the game.
+  were taken, found in the journal of the game. Its folder is detected, on
+  Windows and with Steam on Linux; *Edit > Preferences > Commander's Journal*
+  chooses another one.
 - **Presets**, for one image or for a batch export.
 - **Export** to JPEG, PNG, TIFF, OpenEXR, BMP and TGA.
 
