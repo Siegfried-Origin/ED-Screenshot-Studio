@@ -4,6 +4,12 @@ Photo editor for the high dynamic range screenshots of Elite Dangerous. It opens
 TIFF and OpenEXR captures and, when they contain the depth of the scene, uses it
 for effects that a usual photo editor cannot do.
 
+[Web site](https://siegfried-origin.github.io/ED-Screenshot-Studio/) and
+[guide](https://siegfried-origin.github.io/ED-Screenshot-Studio/guide.html), in
+English and in French.
+
+[![Watch the presentation video on YouTube](site/media/video-en.jpg)](https://www.youtube.com/watch?v=Kko7HG9eRh4)
+
 ## Features
 
 - **Adjustments**: exposure, white balance, tone curve, color mixer, clarity,
