@@ -491,17 +491,21 @@ std::filesystem::path Addon::reserveScreenshotPath() const
 }
 
 
-// Text saved with an image, empty when its camera is unknown
-std::string Addon::describeCamera(const CameraTracker::Camera& camera, uint32_t hdZoom) const
+// Metadata of an image, without camera when it is unknown
+ImageMetadata Addon::describeImage(const CameraTracker::Camera& camera, uint32_t hdZoom) const
 {
+    ImageMetadata image;
+    image.software = "ED Screenshot " EDSCREENSHOT_VERSION_STRING;
+    image.time = std::time(nullptr);
+
     if (!camera.valid) {
         Log::warning("camera not found, the screenshot is saved without it");
-        return {};
+        return image;
     }
 
     CameraMetadata metadata;
     metadata.modVersion = EDSCREENSHOT_VERSION_STRING;
-    metadata.time = std::time(nullptr);
+    metadata.time = image.time;
     std::copy_n(&camera.regs[0][0], 16, &metadata.viewProj[0][0]);
     std::copy_n(camera.regs[4], 4, metadata.register274);
     metadata.nearPlane = camera.nearPlane;
@@ -523,7 +527,9 @@ std::string Addon::describeCamera(const CameraTracker::Camera& camera, uint32_t 
     }
 #endif
 
-    return metadata.toText();
+    image.camera = metadata.toText();
+
+    return image;
 }
 
 
@@ -542,7 +548,7 @@ void Addon::captureScene(command_list* cmdList, const CameraTracker::Camera& cam
         path,
         _config.format,
         getQuarterTurns(),
-        describeCamera(camera, 1));
+        describeImage(camera, 1));
 
     if (success) {
         Log::info("capturing " + path.u8string() + " (" +
@@ -607,7 +613,7 @@ void Addon::captureTile(command_list* cmdList, const CameraTracker::Camera& tile
 
         // The camera of the whole image is the one of the normal frames
         if (!_hdCapture.begin(nativeDevice, reserveScreenshotPath(), _config.format, _config.captureDepth,
-                width, height, roundedZoom, describeCamera(reference, roundedZoom))) {
+                width, height, roundedZoom, describeImage(reference, roundedZoom))) {
             return;
         }
 

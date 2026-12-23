@@ -30,7 +30,7 @@ public:
     void release();
 
     // Allocates the accumulation buffer for an image of 'zoom' times the tile size.
-    // 'camera': see ImageJob, for the whole image.
+    // 'metadata': see ImageJob, for the whole image.
     bool begin(
         ID3D11Device* device,
         const std::filesystem::path& path,
@@ -38,7 +38,7 @@ public:
         bool withDepth,
         uint32_t tileWidth, uint32_t tileHeight,
         uint32_t zoom,
-        const std::string& camera);
+        const ImageMetadata& metadata);
 
     // Blends a tile at 'offsetX, offsetY' (pixels, may be negative) in the output image.
     // Returns false if the tile was already added.

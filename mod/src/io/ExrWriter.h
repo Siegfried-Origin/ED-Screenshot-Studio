@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ImageMetadata.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -7,8 +9,8 @@
 
 
 // OpenEXR writer (tinyexr): RGB stored as half floats, the optional depth
-// as a full precision "Z" channel. The camera, if any, is the text of the
-// edScreenshotCamera attribute (see CameraMetadata).
+// as a full precision "Z" channel. The metadata is in the attributes software,
+// capDate, utcOffset and edScreenshotCamera.
 struct ExrWriter
 {
     static bool write(
@@ -16,6 +18,6 @@ struct ExrWriter
         uint32_t width, uint32_t height,
         const std::vector<float>& rgb,
         const std::vector<float>& depth,
-        const std::string& camera,
+        const ImageMetadata& metadata,
         std::string& error);
 };

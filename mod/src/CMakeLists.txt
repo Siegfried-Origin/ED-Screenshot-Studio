@@ -1,6 +1,7 @@
 # Image decoding and file writers: no Windows dependency, shared with the tests
 add_library(EDScreenshotIO STATIC
     io/CameraMetadata.cpp
+    io/ImageMetadata.cpp
     io/PixelDecode.cpp
     io/ImageRotate.cpp
     io/TiffWriter.cpp
