@@ -36,142 +36,195 @@
 </header>
 
 <main id="main">
-<div class="guide wrap">
-  <header>
+<header class="opening">
+  <img src="media/pulsar.webp" width="1920" height="1080" fetchpriority="high" alt="">
+  <div class="wrap">
     <h1>Guide</h1>
     <p>From the first capture to the exported image.</p>
-  </header>
+  </div>
+</header>
 
-  <nav class="toc" aria-label="In this guide">
-    <a href="#install">Install</a>
-    <a href="#capture">Capture</a>
-    <a href="#open">Open</a>
-    <a href="#develop">Develop</a>
-    <a href="#focus">Depth of field</a>
-    <a href="#masks">Masks and cutout</a>
-    <a href="#export">Save and export</a>
-    <a href="#shortcuts">Shortcuts</a>
-    <a href="#help">If something fails</a>
-  </nav>
+<nav class="toc" aria-label="In this guide">
+  <a href="#install">Install</a>
+  <a href="#capture">Capture</a>
+  <a href="#open">Open</a>
+  <a href="#develop">Develop</a>
+  <a href="#focus">Depth of field</a>
+  <a href="#masks">Masks and cutout</a>
+  <a href="#export">Save and export</a>
+  <a href="#shortcuts">Shortcuts</a>
+  <a href="#help">If something fails</a>
+</nav>
 
-  <div class="steps">
-    <section id="install">
+<section id="install" class="chapter">
+  <div class="wrap split">
+    <div>
       <h2>Install</h2>
       <p>Close the game, and uninstall the first ED Screenshot mod if you have it. Then start the installer from the <a href="index.html#download">download section</a>.</p>
-      <ol>
+      <ol class="steps">
         <li>The installer is not signed. If Windows shows <em>Windows protected your PC</em>, choose <em>More info</em>, then <em>Run anyway</em>.</li>
         <li>Choose what to install. Each program works without the other: Studio can edit captures taken on another computer.</li>
         <li>Check the folder of the game. It is the one which contains <code>EliteDangerous64.exe</code>.</li>
         <li>If ReShade is missing, let the installer download it. It never changes a ReShade already there, nor the files of EDHM.</li>
       </ol>
-      <div class="shots">
-        <img src="media/guide/installer.webp" width="596" height="464" loading="lazy" alt="Installer page with two checked boxes: the mod and Studio.">
-        <img src="media/guide/installer-game.webp" width="596" height="464" loading="lazy" alt="Installer page asking for the folder of the game.">
-      </div>
-    </section>
+    </div>
+    <img class="screen" src="media/guide/installer.webp" width="596" height="464" loading="lazy" alt="Installer page with two checked boxes: the mod and Studio.">
+  </div>
+</section>
 
-    <section id="capture">
+<section id="capture" class="chapter sand">
+  <div class="wrap">
+    <div class="intro">
       <h2>Capture</h2>
-      <dl class="keys">
-        <div><dt><kbd>F12</kbd></dt><dd>Takes an HDR capture with its depth. The game does not freeze.</dd></div>
-        <div><dt><kbd>Alt</kbd> + <kbd>F10</kbd></dt><dd>Takes a high resolution capture. The game still saves its own screenshot too. A very large image needs several gigabytes of video memory.</dd></div>
-        <div><dt><kbd>Home</kbd></dt><dd>Opens ReShade. The ED Screenshot tab changes the key, the format, the folder, and shows the last capture.</dd></div>
-      </dl>
       <p>The captures go to <code>Pictures\ED Screenshot</code>, in TIFF or OpenEXR. For sharper images, set the supersampling of the game to 1.0 or higher, in its graphics options.</p>
-      <p>You can leave the depth of field of the game as it is: the capture is taken without it.</p>
-    </section>
+    </div>
+    <dl class="columns keycaps">
+      <div><dt><kbd>F12</kbd></dt><dd>Takes an HDR capture with its depth. The game does not freeze.</dd></div>
+      <div><dt><kbd>Alt</kbd> + <kbd>F10</kbd></dt><dd>Takes a high resolution capture. The game still saves its own screenshot too. A very large image needs several gigabytes of video memory.</dd></div>
+      <div><dt><kbd>Home</kbd></dt><dd>Opens ReShade. The ED Screenshot tab changes the key, the format, the folder, and shows the last capture.</dd></div>
+    </dl>
+    <p class="aside">You can leave the depth of field of the game as it is: the capture is taken without it.</p>
+  </div>
+</section>
 
-    <section id="open">
-      <h2>Open</h2>
+<section id="open" class="chapter">
+  <div class="wrap intro">
+    <h2>Open</h2>
+    <div>
       <p>Drop a capture on the window of Studio, or press <kbd>Ctrl</kbd> + <kbd>O</kbd>. The library then shows the other captures of the folder, with the place where they were taken. Search a system, a station or a date, and rate your images with the keys <kbd>0</kbd> to <kbd>5</kbd>.</p>
-      <img class="window" src="media/guide/library-en.webp" width="1920" height="335" loading="lazy" alt="The library: thumbnails with the name of the system under each one.">
       <p><em>Depth layer</em>, at the bottom of the window, tells you that the capture has its depth.</p>
-    </section>
+    </div>
+  </div>
+  <img class="strip" src="media/guide/library-en.webp" width="1920" height="326" loading="lazy" alt="The library: thumbnails with the name of the system under each one.">
+</section>
 
-    <section id="develop">
-      <h2>Develop</h2>
-      <div class="beside">
-        <div>
-          <p>Captures often look dark at first: the mod takes them before the tone mapping of the game. Start with these controls.</p>
-          <ol>
-            <li>Raise the <em>Exposure</em>, then bring back the <em>Highlights</em> and the <em>Shadows</em>. You can also drag directly on the histogram.</li>
-            <li>Try a <em>Tone Mapping</em>. AgX and ACES compress the strong lights, as film does.</li>
-            <li>Adjust the <em>Temperature</em> and the <em>Vibrance</em>, then a little <em>Clarity</em>.</li>
-            <li>Further down are the tone curve, the color mixer, the glow, the vignette, and the lens and film effects.</li>
-          </ol>
-          <p>In a hurry? The <em>Presets</em> menu has four looks: Nebula, Night Cockpit, Surface and Station.</p>
-        </div>
-        <img src="media/guide/light-en.webp" width="484" height="972" loading="lazy" alt="Panel with the Light, Color and Detail sections.">
+<section id="develop" class="chapter">
+  <div class="wrap">
+    <div class="split">
+      <div>
+        <h2>Develop</h2>
+        <p>Captures often look dark at first: the mod takes them before the tone mapping of the game. Start with these controls.</p>
+        <ol class="steps">
+          <li>Raise the <em>Exposure</em>, then bring back the <em>Highlights</em> and the <em>Shadows</em>. You can also drag directly on the histogram.</li>
+          <li>Try a <em>Tone Mapping</em>. AgX and ACES compress the strong lights, as film does.</li>
+          <li>Adjust the <em>Temperature</em> and the <em>Vibrance</em>, then a little <em>Clarity</em>.</li>
+          <li>Further down are the tone curve, the color mixer, the glow, the vignette, and the lens and film effects.</li>
+        </ol>
       </div>
+      <img class="screen" src="media/guide/develop-en.webp" width="1560" height="1180" loading="lazy" alt="Studio: the Light, Color and Detail controls next to the capture.">
+    </div>
+    <div class="split turned">
       <div class="compare" style="--p:50%">
         <img src="media/preset-after.webp" width="1280" height="720" loading="lazy" alt="The cockpit with the preset: the controls and the pilot are visible.">
         <img class="over" src="media/preset-before.webp" width="1280" height="720" loading="lazy" alt="The original cockpit, dark.">
         <span class="tag left">Original</span><span class="tag right">Night Cockpit</span>
         <input type="range" id="compare-preset" min="0" max="100" value="50" aria-label="Compare the original and the preset">
       </div>
-    </section>
-
-    <section id="focus">
-      <h2>Depth of field</h2>
-      <div class="beside">
-        <div>
-          <ol>
-            <li>Open <em>Depth of Field</em> and raise the <em>Blur</em>.</li>
-            <li>Click <em>Pick Focus Point</em>, or press <kbd>F</kbd>, then click your subject. You can keep the button down and drag: the focus follows.</li>
-            <li>Widen the <em>Focus Range</em> if a part of the subject is still soft, such as the wings of a ship.</li>
-            <li>Under <em>Aperture</em>, the number of blades draws the shape of the lights in the background.</li>
-          </ol>
-          <p>Work with the <em>Fast</em> quality, and choose <em>High</em> for the final image.</p>
-        </div>
-        <img src="media/guide/dof-en.webp" width="484" height="495" loading="lazy" alt="Depth of Field panel: blur, focus range, quality, shape and blades.">
+      <div>
+        <h3>In a hurry?</h3>
+        <p>The <em>Presets</em> menu has four looks: Nebula, Night Cockpit, Surface and Station. Each one stays adjustable, and you can save your own.</p>
       </div>
+    </div>
+  </div>
+</section>
+
+<section id="focus" class="chapter sky">
+  <div class="wrap">
+    <div class="intro">
+      <h2>Depth of field</h2>
+      <p>Choose what the eye sees first. The orange marker shows the point in focus.</p>
+    </div>
+    <img class="window" src="media/guide/focus-en.webp" width="2560" height="1440" loading="lazy" alt="Studio with the focus point placed on the commander, who is sharp; the ship behind is blurred.">
+    <ol class="columns steps">
+      <li>Open <em>Depth of Field</em> and raise the <em>Blur</em>.</li>
+      <li>Click <em>Pick Focus Point</em>, or press <kbd>F</kbd>, then click your subject. You can keep the button down and drag: the focus follows.</li>
+      <li>Widen the <em>Focus Range</em> if a part of the subject is still soft, such as the wings of a ship.</li>
+      <li>Under <em>Aperture</em>, the number of blades draws the shape of the lights in the background.</li>
+    </ol>
+    <p class="aside">Work with the <em>Fast</em> quality, and choose <em>High</em> for the final image.</p>
+  </div>
+</section>
+
+<section id="masks" class="chapter">
+  <div class="wrap">
+    <div class="split">
+      <div>
+        <h2>Masks and cutout</h2>
+        <p>A mask limits the adjustments to a part of the image. In the <em>Masks</em> panel, add one from the depth: the space, a range of distances, or the ships and planets. The brush, the linear gradient and the radial one are there for the rest. <kbd>O</kbd> shows where the mask acts.</p>
+      </div>
+      <div class="shot">
+        <img src="media/guide/mask.webp" width="1360" height="1000" loading="lazy" alt="A mask on the space: the sky is covered in red, the commander and the ship are not.">
+        <img src="media/guide/mask-menu-en.webp" width="248" height="197" loading="lazy" alt="The types of masks: space, ships and planets, depth range, gradients, brush.">
+      </div>
+    </div>
+    <div class="duo">
       <figure>
-        <img class="window" src="media/interface.webp" width="1920" height="1042" loading="lazy" alt="Studio with the focus point placed on the ship; the commander in front is blurred.">
-        <figcaption>The orange marker shows the point in focus.</figcaption>
+        <div class="subject"><img src="media/ship-cutout.webp" width="805" height="501" loading="lazy" alt="A white and red ship, cut out from its background with a thin white outline."></div>
+        <figcaption>The <em>Cutout</em> is in the same panel. It keeps your subject and makes the rest transparent.</figcaption>
       </figure>
-    </section>
+      <figure>
+        <div class="compare" style="--p:50%">
+          <img src="media/fog-after.webp" width="1280" height="720" loading="lazy" alt="The hills fade into a blue fog.">
+          <img class="over" src="media/fog-before.webp" width="1280" height="720" loading="lazy" alt="The same hills in clear air.">
+          <input type="range" id="compare-fog" min="0" max="100" value="50" aria-label="Compare without and with the fog">
+        </div>
+        <figcaption>The <em>Fog</em>, below the depth of field, thickens with the distance. It gives scale to a landscape.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
 
-    <section id="masks">
-      <h2>Masks and cutout</h2>
-      <p>A mask limits the adjustments to a part of the image. In the <em>Masks</em> panel, add one from the depth: the space, a range of distances, or the ships and planets. The brush, the linear gradient and the radial one are there for the rest. <kbd>O</kbd> shows where the mask acts.</p>
-      <p>The <em>Cutout</em> is in the same panel. It keeps your subject and makes the rest transparent.</p>
-      <p>The <em>Fog</em>, below the depth of field, thickens with the distance. It gives scale to a landscape.</p>
-    </section>
-
-    <section id="export">
+<section id="export" class="chapter sand">
+  <div class="wrap split">
+    <div>
       <h2>Save and export</h2>
       <p>You do not need to save: the settings are written in the file by themselves, and the pixels stay the original ones. <em>Edit &gt; Reset Image</em> goes back to the start.</p>
       <p>Other applications therefore show the original image. To share the edited one, press <kbd>Ctrl</kbd> + <kbd>E</kbd> and choose JPEG, PNG, TIFF, OpenEXR, BMP or TGA. <em>Export All</em>, in the library, does it for many captures at once.</p>
-    </section>
+    </div>
+    <img class="screen" src="media/guide/export-en.webp" width="598" height="459" loading="lazy" alt="Export window: format, quality, size and sharpening.">
+  </div>
+</section>
 
-    <section id="shortcuts">
-      <h2>Shortcuts</h2>
-      <dl class="keys two">
+<section id="shortcuts" class="chapter">
+  <div class="wrap">
+    <h2>Shortcuts</h2>
+    <div class="columns">
+      <div><h3>View</h3><dl class="keys">
         <div><dt><kbd>B</kbd></dt><dd>Show the original image</dd></div>
+        <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next capture</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>0</kbd></dt><dd>Fit on screen</dd></div>
+        <div><dt><kbd>Ctrl</kbd> + <kbd>1</kbd></dt><dd>Actual pixels</dd></div>
+      </dl></div>
+      <div><h3>Tools</h3><dl class="keys">
         <div><dt><kbd>F</kbd></dt><dd>Pick the focus</dd></div>
         <div><dt><kbd>R</kbd></dt><dd>Crop and rotate</dd></div>
         <div><dt><kbd>Q</kbd></dt><dd>Retouch</dd></div>
         <div><dt><kbd>O</kbd></dt><dd>Mask overlay, or next grid while cropping</dd></div>
-        <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next capture</dd></div>
+      </dl></div>
+      <div><h3>Settings</h3><dl class="keys">
         <div><dt><kbd>Ctrl</kbd> + <kbd>Z</kbd></dt><dd>Undo</dd></div>
         <div><dt><kbd>Ctrl</kbd> + <kbd>Y</kbd></dt><dd>Redo</dd></div>
         <div><dt><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd></dt><dd>Copy the settings</dd></div>
         <div><dt><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd></dt><dd>Paste the settings</dd></div>
-        <div><dt><kbd>Ctrl</kbd> + <kbd>0</kbd></dt><dd>Fit on screen</dd></div>
-        <div><dt><kbd>Ctrl</kbd> + <kbd>1</kbd></dt><dd>Actual pixels</dd></div>
-      </dl>
-    </section>
+      </dl></div>
+    </div>
+  </div>
+</section>
 
-    <section id="help">
+<section id="help" class="chapter">
+  <div class="wrap split even">
+    <div>
       <h2>If something fails</h2>
+      <p>For anything else, <a href="https://github.com/Siegfried-Origin/ED-Screenshot-Studio/issues">open an issue on GitHub</a> and attach <code>ReShade.log</code> if it concerns the mod.</p>
+    </div>
+    <div>
       <details><summary>F12 does nothing in the game</summary><p>Press <kbd>Home</kbd>. If ReShade does not open, it is not installed for the game. If it opens without an ED Screenshot tab, your ReShade does not have full add-on support: install that version from <a href="https://reshade.me">reshade.me</a>.</p></details>
       <details><summary>Depth of field and fog are disabled</summary><p>The image has no depth. Check that the mod saves it, in its ReShade tab. Ordinary screenshots of the game never have it.</p></details>
       <details><summary>A high resolution capture is missing</summary><p>The graphics card may lack memory. Lower the supersampling or the zoom, and read the lines which start with <code>EDScreenshot:</code> in <code>ReShade.log</code>.</p></details>
       <details><summary>What about my HDR screen?</summary><p>Studio can show the image in HDR, but this display is experimental: it has not been checked on a real HDR screen yet. Exported images do not depend on it.</p></details>
-      <p>For anything else, <a href="https://github.com/Siegfried-Origin/ED-Screenshot-Studio/issues">open an issue on GitHub</a> and attach <code>ReShade.log</code> if it concerns the mod.</p>
-    </section>
+    </div>
   </div>
-</div>
+</section>
 </main>
 
 <footer class="foot">

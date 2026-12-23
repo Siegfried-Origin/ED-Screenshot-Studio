@@ -293,10 +293,15 @@ async function setUpRelease(info) {
 function setUpSummary(summary) {
   const links = [...summary.querySelectorAll("a")];
   const sections = links.map((link) => document.querySelector(link.hash));
+  let shown;
   const update = () => {
     const end = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
     const index = end ? sections.length - 1 : sections.findLastIndex((section) => section.getBoundingClientRect().top < 160);
     links.forEach((link, i) => (i === index ? link.setAttribute("aria-current", "true") : link.removeAttribute("aria-current")));
+    if (index === shown) return;
+    shown = index;
+    const link = links[Math.max(index, 0)];  // on a narrow screen, the contents scroll sideways
+    summary.scrollTo({ left: link.offsetLeft - (summary.clientWidth - link.offsetWidth) / 2 });
   };
   addEventListener("scroll", update, { passive: true });
   update();
